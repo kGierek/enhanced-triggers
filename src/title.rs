@@ -215,6 +215,7 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
     let by_class = || match CLASS.load(Relaxed) {
         7 => Kind::Motorcycle,
         8 => Kind::Bicycle,
+        9 => Kind::Boat,
         _ => Kind::Other,
     };
     let kind = if in_vehicle { crate::ride::kind().unwrap_or_else(by_class) } else { Kind::Other };
@@ -236,7 +237,7 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
     }
     // Only with the engine on: before that R2 may be the minigame's.
     let (slow, hard) = crate::ride::launch(pulls[1]);
-    let pulls_away = runs && in_vehicle && kind == Kind::Other;
+    let pulls_away = in_vehicle && (runs && kind == Kind::Other || kind == Kind::Boat);
     Now {
         titles,
         starting,

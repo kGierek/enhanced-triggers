@@ -37,7 +37,7 @@ enum Row {
 }
 
 /// The main page, each part under its heading.
-const PARTS: [(&str, &[Row]); 5] = [
+const PARTS: [(&str, &[Row]); 6] = [
     ("All", &[Row::Choice(s::STYLE)]),
     ("Weapons", &[
         Row::Choice(s::WEAPON_STRENGTH),
@@ -48,7 +48,7 @@ const PARTS: [(&str, &[Row]); 5] = [
         Row::Choice(s::GRENADE),
         Row::Choice(s::WHEEL),
     ]),
-    ("Cars and boats", &[
+    ("Cars", &[
         Row::Choice(s::CAR_STRENGTH),
         Row::Choice(s::START_CAR),
         Row::Choice(s::GAS),
@@ -66,15 +66,16 @@ const PARTS: [(&str, &[Row]); 5] = [
         Row::Choice(s::BIKE_BUZZ),
         Row::Choice(s::PEDALS),
     ]),
+    ("Boats", &[Row::Choice(s::BOAT_GAS), Row::Choice(s::BOAT_ENGINE), Row::Choice(s::BOAT_FREE)]),
     ("Menu", &[Row::Open(Page::Menu)]),
 ];
 const MENU_ROWS: [Row; 8] =
     [Row::Choice(s::LANGUAGE), Row::Choice(s::COLOURS), Row::Choice(s::SIZE), Row::Choice(s::PLACE), Row::Choice(s::OPACITY), Row::Key, Row::Pad, Row::Reset];
 
-const ROW: f32 = 0.026;
-const HEADING: f32 = 0.025;
+const ROW: f32 = 0.024;
+const HEADING: f32 = 0.022;
 /// The list's height on every page, so nothing jumps: the main page's.
-const BODY: f32 = ROW * 23.0 + HEADING * 5.0;
+const BODY: f32 = ROW * 26.0 + HEADING * 6.0;
 /// Rows on screen at once where there are no headings; a longer list scrolls.
 const VISIBLE: usize = (BODY / ROW) as usize;
 
@@ -541,7 +542,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 23), (Page::Menu, 8)] {
+            for (page, rows) in [(Page::Main, 26), (Page::Menu, 8)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();

@@ -51,8 +51,11 @@ pub(crate) const CAR_STRENGTH: usize = 23;
 pub(crate) const BIKE_STRENGTH: usize = 24;
 pub(crate) const BIKE_BRAKE: usize = 25;
 pub(crate) const BIKE_BUZZ: usize = 26;
+pub(crate) const BOAT_GAS: usize = 27;
+pub(crate) const BOAT_ENGINE: usize = 28;
+pub(crate) const BOAT_FREE: usize = 29;
 
-pub(crate) const CHOICES: [Choice; 27] = [
+pub(crate) const CHOICES: [Choice; 30] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -82,6 +85,9 @@ pub(crate) const CHOICES: [Choice; 27] = [
     choice("motorcycle_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
     choice("motorcycle_brake", "Brake: L2 resistance", &["off", "light", "medium", "firm"], 2, "Grows the further you press, like a pedal."),
     choice("motorcycle_brake_buzz", "Brake at the end: L2 buzz", BUZZES, 2, "L2 buzzes gently once it is pressed all the way."),
+    choice("boat_throttle", "Throttle lever: R2 resistance", &["off", "light", "medium"], 1, "The spring of the throttle lever."),
+    choice("boat_engine_buzz", "Engine: R2 buzz", BUZZES, 2, "The engine at full throttle, until the boat is fast."),
+    choice("boat_no_brake", "No brake: L2 free", SWITCH, 1, "A boat has no brake. Off: L2 as in a car."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -159,6 +165,9 @@ pub(crate) fn options() -> Options {
         launch: value(LAUNCH),
         slow_throttle: on(SLOW_GAS),
         pedals: on(PEDALS),
+        boat_throttle: value(BOAT_GAS),
+        boat_engine: value(BOAT_ENGINE),
+        boat_free: on(BOAT_FREE),
     }
 }
 
