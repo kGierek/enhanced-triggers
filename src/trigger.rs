@@ -280,12 +280,18 @@ pub(crate) struct Options {
     /// L2 while aiming: 0 off, 1 light (the same for all), 2 adaptive (heavier
     /// with heavier weapons).
     pub aim: u8,
-    /// A vehicle's brake (L2): 0 off, 1 light, 2 medium, 3 firm.
+    /// How strong the resistance and clicks are: of weapons, of cars and all that
+    /// is not a two-wheeler, of motorcycles and bicycles. Buzzes have their own.
+    pub strength: [Intensity; 3],
+    /// A car's brake (L2): 0 off, 1 light, 2 medium, 3 firm; and a two-wheeler's.
     pub brake: u8,
+    pub bike_brake: u8,
     /// A vehicle's throttle (R2): 0 off, 1 the lightest resistance all the way.
     pub throttle: u8,
-    /// A vehicle's brake buzzes gently once pressed to its end.
-    pub brake_buzz: bool,
+    /// A car's brake buzzes once pressed to its end: 0 off, 1 light, 2 normal,
+    /// 3 strong; and a motorcycle's.
+    pub brake_buzz: u8,
+    pub bike_brake_buzz: u8,
     /// A grenade's R2 clicks at its very end ([`idle_r2`]).
     pub throw_click: bool,
     /// Both triggers are free while the weapon wheel is held open (L1).
@@ -301,8 +307,9 @@ pub(crate) struct Options {
     pub start_bike: bool,
     /// A motorcycle's throttle (R2): 0 off, 1 light, 2 firmer.
     pub bike_throttle: u8,
-    /// R2 buzzes ([`LAUNCH`]) while a car pulls away at full gas.
-    pub launch: bool,
+    /// R2 buzzes ([`LAUNCH`]) while a car pulls away at full gas: as
+    /// [`Options::brake_buzz`].
+    pub launch: u8,
     /// The lightest resistance on R2, only while a car pulls away.
     pub slow_throttle: bool,
     /// The lightest resistance on R2 while pedalling a bicycle.
@@ -315,9 +322,12 @@ impl Default for Options {
             weapons: 2,
             bursts: 2,
             aim: 2,
+            strength: [Intensity::Strong; 3],
             brake: 2,
+            bike_brake: 2,
             throttle: 0,
-            brake_buzz: true,
+            brake_buzz: 2,
+            bike_brake_buzz: 2,
             throw_click: true,
             wheel_free: true,
             reverse: true,
@@ -325,7 +335,7 @@ impl Default for Options {
             start_car: true,
             start_bike: true,
             bike_throttle: 1,
-            launch: true,
+            launch: 2,
             slow_throttle: false,
             pedals: true,
         }
@@ -408,6 +418,22 @@ pub(crate) fn throttle(options: Options) -> Option<Trigger> {
     match options.throttle {
         0 => None,
         _ => Some(THROTTLE),
+    }
+}
+
+/// `effect` (a buzz) as strong as an option asks: 1 light, 2 as it is, 3 strong.
+pub(crate) fn buzz(effect: Trigger, level: u8) -> Trigger {
+    match effect {
+        Trigger::MultiVibration { frequency, amplitudes } => Trigger::MultiVibration {
+            frequency,
+            amplitudes: amplitudes.map(|a| match level {
+                0 => 0,
+                1 => a.min(1),
+                2 => a,
+                _ => (a * 2).min(8),
+            }),
+        },
+        other => other,
     }
 }
 

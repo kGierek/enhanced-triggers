@@ -13,7 +13,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Driving:** the brake gets firmer the further you press and buzzes gently at the end; R2 buzzes when you pull away hard
 - **Motorcycles and bicycles:** a throttle spring on motorcycles, light pedals on bicycles
 - **Free when it should be:** no resistance in the weapon wheel, and the car-starting minigame keeps the game's own triggers
-- **Everything is optional:** each effect can be switched off, most have several strengths, and there is one strength for all of them
+- **Everything is optional:** each effect can be switched off; weapons, cars and motorcycles each have their own strength, and so does every vibration
 - **Menu for keyboard and controller:** 5 colour themes, adjustable size, position and background
 - **7 languages:** English, Spanish, Portuguese (Brazil), French, German, Italian and Polish
 
@@ -23,7 +23,7 @@ The mod changes only the triggers, not the vibration motors or the controller's 
 
 1. Install **ViceHook**: https://github.com/0x000NULL/vicehook
 2. Copy `EnhancedTriggers.asi` into your layer's mods folder, next to `ViceHook.dll`.
-3. Leave your launcher's own DualSense trigger option **ON** (in VODKA: **DualSense Adaptive Triggers**, on by default). The mod replaces its effects and does not clash with it.
+3. Your launcher's own DualSense trigger option (in VODKA: **DualSense Adaptive Triggers**) can stay on or off. The mod replaces its effects.
 4. Start the game, load your save and press **F3**, or hold **R1** and press **D-pad Down**.
 
 | Layer | Usual mods folder |
@@ -39,8 +39,7 @@ To remove it, delete `EnhancedTriggers.asi`, `.ini` and `.log`. It does not writ
 
 ## What has been tested
 
-- In game: VODKA 0.7.6, over USB and Bluetooth, with VODKA's own triggers on.
-- Only in a simulation so far: VODKA's own triggers off. With them off, the effects may start only after the controller has vibrated once.
+- In game: VODKA 0.7.6, over USB and Bluetooth, with VODKA's own triggers on and off.
 - Not yet: larp, VIctory and darner. Reports are welcome.
 
 ## Settings

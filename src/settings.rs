@@ -20,9 +20,12 @@ const fn choice(key: &'static str, label: &'static str, choices: &'static [&'sta
 }
 
 const SWITCH: &[&str] = &["off", "on"];
+const STRENGTHS: &[&str] = &["weak", "medium", "strong"];
+const BUZZES: &[&str] = &["off", "light", "normal", "strong"];
+const STRENGTH_HELP: &str = "How strong the resistance and clicks are here. Buzzes have their own.";
 
 pub(crate) const STYLE: usize = 0;
-pub(crate) const STRENGTH: usize = 1;
+pub(crate) const WEAPON_STRENGTH: usize = 1;
 pub(crate) const PULL: usize = 2;
 pub(crate) const FIRE: usize = 3;
 pub(crate) const AIM: usize = 4;
@@ -44,11 +47,15 @@ pub(crate) const GRIP: usize = 19;
 pub(crate) const LAUNCH: usize = 20;
 pub(crate) const SLOW_GAS: usize = 21;
 pub(crate) const PEDALS: usize = 22;
+pub(crate) const CAR_STRENGTH: usize = 23;
+pub(crate) const BIKE_STRENGTH: usize = 24;
+pub(crate) const BIKE_BRAKE: usize = 25;
+pub(crate) const BIKE_BUZZ: usize = 26;
 
-pub(crate) const CHOICES: [Choice; 23] = [
+pub(crate) const CHOICES: [Choice; 27] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
-    choice("strength", "Strength of everything", &["weak", "medium", "strong"], 2, "Makes every resistance and buzz below weaker."),
+    choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
     choice("weapon_pull", "Firing: R2 resistance", &["off", "light", "by weapon"], 2,
         "By weapon: a pistol, a rifle and a shotgun each feel their own way."),
     choice("weapon_fire", "Firing: R2 buzz", &["off", "light", "normal", "strong"], 2, "The shaking of R2 while an automatic weapon fires."),
@@ -57,7 +64,7 @@ pub(crate) const CHOICES: [Choice; 23] = [
     choice("wheel_free", "Free in the weapon wheel", SWITCH, 1, "No resistance while L1 holds the weapon wheel open."),
     choice("throttle", "Car gas: R2 resistance", &["off", "light"], 0, "Off: R2 is free in cars. Light: the lightest the pad can do."),
     choice("brake", "Brake: L2 resistance", &["off", "light", "medium", "firm"], 2, "Grows the further you press, like a pedal."),
-    choice("brake_buzz", "Brake: buzz at the end", SWITCH, 1, "L2 buzzes gently once it is pressed all the way."),
+    choice("brake_buzz", "Brake at the end: L2 buzz", BUZZES, 2, "L2 buzzes gently once it is pressed all the way."),
     choice("reverse", "Reverse: L2 like the gas", SWITCH, 1, "When L2 drives backwards it feels like the gas, not the brake."),
     choice("menu_size", "Size", &["70%", "80%", "90%", "100%", "110%", "120%", "130%"], 3, "How big this menu is."),
     choice("menu_place", "Place", &["top left", "bottom left", "middle", "top right", "bottom right"], 0, "Where this menu is on the screen."),
@@ -68,9 +75,13 @@ pub(crate) const CHOICES: [Choice; 23] = [
     choice("start_car", "Car start: double click", SWITCH, 1, "L2 and R2: light, with two clicks, like a key in the ignition."),
     choice("start_motorcycle", "Motorcycle start: kick", SWITCH, 1, "L2 and R2: a lever pushed by foot, heavier and heavier, then a click."),
     choice("motorcycle_throttle", "Motorcycle gas: R2 resistance", &["off", "light", "medium"], 1, "The spring of the throttle grip while you ride."),
-    choice("hard_start_buzz", "Pulling away hard: R2 buzz", SWITCH, 1, "A car at full gas from a standstill, until it is rolling fast."),
+    choice("hard_start_buzz", "Pulling away hard: R2 buzz", BUZZES, 2, "A car at full gas from a standstill, until it is rolling fast."),
     choice("pull_away_resistance", "Pulling away: light R2 resistance", SWITCH, 0, "The lightest there is, in a car, until it is rolling fast."),
     choice("bicycle_pedals", "Bicycle: light R2 resistance", SWITCH, 1, "The pedals push back a little."),
+    choice("car_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
+    choice("motorcycle_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
+    choice("motorcycle_brake", "Brake: L2 resistance", &["off", "light", "medium", "firm"], 2, "Grows the further you press, like a pedal."),
+    choice("motorcycle_brake_buzz", "Brake at the end: L2 buzz", BUZZES, 2, "L2 buzzes gently once it is pressed all the way."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -122,8 +133,8 @@ pub(crate) fn style() -> Style {
     [Style::Off, Style::Game, Style::Enhanced][usize::from(value(STYLE)).min(2)]
 }
 
-pub(crate) fn strength() -> Intensity {
-    [Intensity::Weak, Intensity::Medium, Intensity::Strong][usize::from(value(STRENGTH)).min(2)]
+fn strength(i: usize) -> Intensity {
+    [Intensity::Weak, Intensity::Medium, Intensity::Strong][usize::from(value(i)).min(2)]
 }
 
 pub(crate) fn options() -> Options {
@@ -132,9 +143,12 @@ pub(crate) fn options() -> Options {
         weapons: value(PULL),
         bursts: value(FIRE),
         aim: value(AIM),
+        strength: [strength(WEAPON_STRENGTH), strength(CAR_STRENGTH), strength(BIKE_STRENGTH)],
         brake: value(BRAKE),
+        bike_brake: value(BIKE_BRAKE),
         throttle: value(GAS),
-        brake_buzz: on(BUZZ),
+        brake_buzz: value(BUZZ),
+        bike_brake_buzz: value(BIKE_BUZZ),
         throw_click: on(GRENADE),
         wheel_free: on(WHEEL),
         reverse: on(REVERSE),
@@ -142,7 +156,7 @@ pub(crate) fn options() -> Options {
         start_car: on(START_CAR),
         start_bike: on(START_BIKE),
         bike_throttle: value(GRIP),
-        launch: on(LAUNCH),
+        launch: value(LAUNCH),
         slow_throttle: on(SLOW_GAS),
         pedals: on(PEDALS),
     }
@@ -223,11 +237,17 @@ mod tests {
 
     #[test]
     fn the_file_gives_back_what_was_chosen() {
-        assert_eq!((options(), style(), strength()), (Options::default(), Style::Enhanced, Intensity::Strong));
+        assert_eq!((options(), style()), (Options::default(), Style::Enhanced));
         step(BRAKE, 1);
         step(STYLE, -1);
         let kept = text();
         assert!(kept.contains("brake = firm\r\n") && kept.contains("triggers = unchanged\r\n"), "{kept}");
+        reset();
+        // As 0.1.13 wrote them: what is gone or was a switch gives the default.
+        read("strength = weak\r\nbrake_buzz = on\r\nhard_start_buzz = on\r\n");
+        assert_eq!(options(), Options::default());
+        read("hard_start_buzz = off\r\n");
+        assert_eq!(options().launch, 0);
         reset();
         read("brake = nonsense\r\njunk\r\n= \r\n");
         assert_eq!(options(), Options::default());
