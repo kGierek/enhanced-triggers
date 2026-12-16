@@ -1,0 +1,350 @@
+//! What the title does: the effects it requests for the triggers, the weapon in the
+//! player's hands and whether the player is driving. The same locations as in VODKA's pull
+//! request #2443; anything another layer has installed there is preserved and called.
+
+use std::ffi::c_void;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
+
+use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READ, PAGE_READWRITE, VirtualAlloc, VirtualProtect};
+use windows_sys::Win32::System::SystemInformation::GetTickCount64;
+
+use crate::feel::{Now, Start};
+use crate::loader::{image_size, patch, readable, redirect};
+use crate::ride::Kind;
+use crate::trigger::{self, Trigger};
+
+/// The vtable slot of the title's `pad` class apply, and what it holds at first.
+const APPLY_SLOT: usize = 0x65F_1CF0;
+const APPLY: usize = 0xC1_6250;
+/// The per-frame trigger code's calls: its vehicle part and the weapon's key.
+const VEHICLE_CALL: usize = 0xD1_AB6A;
+const WEAPON_CALL: usize = 0xD1_ACE2;
+/// Title functions: a ped's holder by id, a weapon's group by hash.
+const PLAYER_VEHICLE: usize = 0x4DD_7540;
+const GROUP_OF: usize = 0x213_C320;
+
+type ApplyFn = unsafe extern "system" fn(*mut c_void, *const c_void) -> u8;
+type VehicleFn = unsafe extern "system" fn(usize, usize) -> u8;
+type WeaponFn = unsafe extern "system" fn(*mut u32, usize) -> u32;
+
+static BASE: AtomicUsize = AtomicUsize::new(0);
+static SIZE: AtomicUsize = AtomicUsize::new(0);
+static APPLY_WAS: AtomicUsize = AtomicUsize::new(0);
+static VEHICLE_WAS: AtomicUsize = AtomicUsize::new(0);
+static WEAPON_WAS: AtomicUsize = AtomicUsize::new(0);
+
+static TITLES: Mutex<[Option<Trigger>; 2]> = Mutex::new([None; 2]);
+/// When the title last let R2 go (ms).
+static R2_OFF_AT: AtomicU64 = AtomicU64::new(0);
+static DRIVING: AtomicBool = AtomicBool::new(false);
+/// The vehicle's class; observed: 0 (cars), 7 (motorcycle), 8 (bicycle), 9 (boats).
+static CLASS: AtomicU32 = AtomicU32::new(0);
+static MOUNT: Mutex<Mount> = Mutex::new(Mount { since: 0, asked: false, started: true, ran: false, second: [false; 2] });
+
+/// A vehicle just got into. Its triggers do nothing until it runs; the title
+/// shows that: first [`trigger::STARTING`] for the start, then the brake's or
+/// the throttle's effect (at once where it was running).
+struct Mount {
+    since: u64,
+    asked: bool,
+    started: bool,
+    /// It has shown that it runs, not only that time has passed.
+    ran: bool,
+    /// L2 and R2: past the first of a car's two clicks.
+    second: [bool; 2],
+}
+
+impl Mount {
+    /// Takes the title's effects now and since when R2's has been off; whether
+    /// the vehicle is still to start.
+    fn step(&mut self, at: u64, titles: &[Option<Trigger>; 2], off_at: u64, pulls: [u8; 2], bike: bool) -> bool {
+        self.second = std::array::from_fn(|i| trigger::second_click(self.second[i], pulls[i]));
+        let asks = titles[1] == Some(trigger::STARTING);
+        self.asked |= asks;
+        let runs = titles[0].is_some_and(trigger::is_vehicle_brake) || titles[1].is_some_and(trigger::is_throttle_notch);
+        // The title lets go for a moment between two tries.
+        let over = self.asked && !asks && at.wrapping_sub(off_at) >= 100;
+        self.ran |= runs || over;
+        self.started |= self.ran || (!asks && at.wrapping_sub(self.since) > 8000);
+        // A car's comes with the title's; a motorcycle has a second of nothing
+        // first, and the lever is there from the start.
+        !self.started && (asks || bike || self.asked)
+    }
+}
+
+/// When the vehicle part last ran (ms).
+static DRIVING_AT: AtomicU64 = AtomicU64::new(0);
+/// The last answer, for the log.
+static CANNOT_FIRE: AtomicBool = AtomicBool::new(false);
+static STARTING: AtomicU32 = AtomicU32::new(0);
+static HASH: AtomicU32 = AtomicU32::new(0);
+static GROUP: AtomicU32 = AtomicU32::new(0);
+
+fn read<T: Copy>(at: usize) -> Option<T> {
+    // SAFETY: checked just before; plain data at every use.
+    (at > 0xFFFF && readable(at, size_of::<T>())).then(|| unsafe { (at as *const T).read_unaligned() })
+}
+
+/// The effects in the title's list `{ pointer, count }`; whether a trigger's was there.
+fn note(list: usize) -> bool {
+    let (Some(objects), Some(count)) = (read::<usize>(list), read::<u32>(list + 8)) else { return false };
+    if count == 0 || count > 64 {
+        return false;
+    }
+    let (base, size) = (BASE.load(Relaxed), SIZE.load(Relaxed));
+    let in_title = |a: usize| a >= base && a < base + size;
+    let mut any = false;
+    for i in 0..count as usize {
+        let Some(object) = read::<usize>(objects + i * 8) else { return any };
+        let Some((table, target)) = read::<usize>(object).zip(read::<u32>(object + 8)) else { continue };
+        if !in_title(table) || !(2..=3).contains(&target) {
+            continue;
+        }
+        let Some(kind) = read::<usize>(table + 8).filter(|&f| in_title(f)) else { continue };
+        let Some(values) = read::<[u8; 16]>(object + 0x10) else { continue };
+        // SAFETY: the object's own "which kind" method, as the title calls it.
+        let kind = unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(usize) -> i32>(kind)(object) };
+        if let Some(effect) = trigger::decode(kind, &values) {
+            let slot = (target - 2) as usize;
+            let was = TITLES.lock().unwrap_or_else(|e| e.into_inner())[slot].replace(effect);
+            any |= was != Some(effect);
+            if slot == 1 && effect == Trigger::Off && was != Some(effect) {
+                R2_OFF_AT.store(unsafe { GetTickCount64() }, Relaxed);
+            }
+        }
+    }
+    any
+}
+
+unsafe extern "system" fn apply(pad: *mut c_void, list: *const c_void) -> u8 {
+    // Before the layer sees them: its report for them may go out at once.
+    if note(list as usize) {
+        crate::out::title_changed();
+    }
+    unsafe { std::mem::transmute::<usize, ApplyFn>(APPLY_WAS.load(Acquire))(pad, list) }
+}
+
+unsafe extern "system" fn vehicle(owner: usize, player: usize) -> u8 {
+    let done = unsafe { std::mem::transmute::<usize, VehicleFn>(VEHICLE_WAS.load(Acquire))(owner, player) };
+    let driving = || {
+        let id = read::<u32>(player + 156)?;
+        // SAFETY: the title's lookup its own vehicle part makes, on its thread.
+        let holder = unsafe {
+            std::mem::transmute::<usize, unsafe extern "system" fn(u32) -> usize>(BASE.load(Relaxed) + PLAYER_VEHICLE)(id)
+        };
+        let vehicle = read::<usize>(holder + 2200).filter(|&v| v != 0 && read::<u8>(holder + 16).is_some_and(|f| f & 0x20 != 0))?;
+        CLASS.store(u32::from(read::<u8>(vehicle + 250)?), Relaxed);
+        Some(true)
+    };
+    let driving = owner != 0 && player != 0 && driving().unwrap_or(false);
+    DRIVING_AT.store(unsafe { GetTickCount64() }, Relaxed);
+    if DRIVING.swap(driving, Relaxed) != driving {
+        let class = CLASS.load(Relaxed);
+        if driving {
+            tracing::info!("player: in a vehicle of class {class}");
+            *MOUNT.lock().unwrap_or_else(|e| e.into_inner()) =
+                Mount { since: unsafe { GetTickCount64() }, asked: false, started: false, ran: false, second: [false; 2] };
+        } else {
+            tracing::info!("player: on foot");
+        }
+    }
+    done
+}
+
+unsafe extern "system" fn weapon(out: *mut u32, held: usize) -> u32 {
+    let done = unsafe { std::mem::transmute::<usize, WeaponFn>(WEAPON_WAS.load(Acquire))(out, held) };
+    let hash = read::<usize>(held.wrapping_add(0x28)).and_then(|d| read::<u32>(d.wrapping_add(0x20))).unwrap_or(0);
+    if HASH.swap(hash, Relaxed) != hash {
+        // SAFETY: the lookup behind the title's GET_WEAPONTYPE_GROUP; it only reads.
+        let group = if hash == 0 {
+            0
+        } else {
+            unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(u32) -> u32>(BASE.load(Relaxed) + GROUP_OF)(hash) }
+        };
+        GROUP.store(group, Relaxed);
+        tracing::info!("weapon: {hash:#010x} {} ({group:#010x})", group_name(group));
+    }
+    done
+}
+
+pub(crate) fn group_name(group: u32) -> &'static str {
+    use trigger::group as g;
+    match group {
+        0 => "none",
+        g::PISTOL => "pistol",
+        g::REVOLVER => "revolver",
+        g::SMG => "SMG",
+        g::RIFLE => "rifle",
+        g::REPEATER => "repeater",
+        g::MG | g::HEAVY => "machine gun",
+        g::SHOTGUN => "shotgun",
+        g::SNIPER => "sniper rifle",
+        g::LAUNCHER => "launcher",
+        g::THROWN => "thrown",
+        g::MELEE => "melee",
+        _ => "other",
+    }
+}
+
+/// Whether the player is in a vehicle, as the title last had it.
+pub(crate) fn driving() -> bool {
+    DRIVING.load(Relaxed)
+}
+
+/// The weapon in hand: its hash, and whether it is a gun.
+pub(crate) fn gun() -> (u32, bool) {
+    (HASH.load(Relaxed), trigger::weapon_profile(GROUP.load(Relaxed)).is_some())
+}
+
+/// Everything but what the pad tells; `pulls` is how far L2 and R2 are pressed.
+pub(crate) fn now(pulls: [u8; 2]) -> Now {
+    // Not in a menu or a loading screen, where the title's part does not run.
+    let at = unsafe { GetTickCount64() };
+    let titles = *TITLES.lock().unwrap_or_else(|e| e.into_inner());
+    // The title gives R2 its pull with L2's aim and takes it away when the
+    // weapon cannot fire. A moment's wait: not at every change of weapon.
+    let aiming = matches!(titles[0], Some(t) if t != Trigger::Off && !trigger::is_vehicle_brake(t));
+    let cannot_fire = aiming && titles[1] == Some(Trigger::Off) && at.wrapping_sub(R2_OFF_AT.load(Relaxed)) >= 120;
+    if CANNOT_FIRE.swap(cannot_fire, Relaxed) != cannot_fire {
+        tracing::info!("weapon: {}", if cannot_fire { "aimed, but the title lets R2 go (empty or loading)" } else { "not empty any more, or not aimed" });
+    }
+    let fresh = at.wrapping_sub(DRIVING_AT.load(Relaxed)) < 1000;
+    let in_vehicle = fresh && DRIVING.load(Relaxed);
+    // Without the natives, by the classes observed in game.
+    let by_class = || match CLASS.load(Relaxed) {
+        7 => Kind::Motorcycle,
+        8 => Kind::Bicycle,
+        _ => Kind::Other,
+    };
+    let kind = if in_vehicle { crate::ride::kind().unwrap_or_else(by_class) } else { Kind::Other };
+    let bike = kind == Kind::Motorcycle;
+    let runs;
+    let starting = {
+        let mut mount = MOUNT.lock().unwrap_or_else(|e| e.into_inner());
+        let still = in_vehicle && kind != Kind::Bicycle && mount.step(at, &titles, R2_OFF_AT.load(Relaxed), pulls, bike);
+        runs = mount.ran;
+        still.then_some(if bike { Start::Bike } else { Start::Car(mount.second) })
+    };
+    let told = match starting {
+        None => 0,
+        Some(Start::Car(_)) => 1,
+        Some(Start::Bike) => 2,
+    };
+    if STARTING.swap(told, Relaxed) != told {
+        tracing::info!("vehicle: {}", ["started, or left", "a car starts", "a motorcycle starts"][told as usize]);
+    }
+    // Only with the engine on: before that R2 may be the minigame's.
+    let (slow, hard) = crate::ride::launch(pulls[1]);
+    let pulls_away = runs && in_vehicle && kind == Kind::Other;
+    Now {
+        titles,
+        starting,
+        cannot_fire,
+        group: GROUP.load(Relaxed),
+        hash: HASH.load(Relaxed),
+        in_vehicle,
+        kind,
+        rolls: crate::ride::rolls(),
+        slow: slow && pulls_away,
+        launch: hard && pulls_away,
+        ..Now::default()
+    }
+}
+
+/// A page of jumps that a call at `near` reaches.
+fn page_near(near: usize) -> Option<usize> {
+    const STEP: usize = 0x1_0000;
+    let near = near & !(STEP - 1);
+    (1..0x7000usize).flat_map(|i| [near.checked_sub(i * STEP), near.checked_add(i * STEP)]).flatten().find_map(|at| {
+        // SAFETY: asks for free memory only.
+        let p = unsafe { VirtualAlloc(at as *const c_void, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) } as usize;
+        (p != 0).then_some(p)
+    })
+}
+
+/// Where the call at `at` goes, with its bytes.
+fn call(at: usize) -> Option<([u8; 5], usize)> {
+    let b = read::<[u8; 5]>(at).filter(|b| b[0] == 0xE8)?;
+    Some((b, (at + 5).wrapping_add_signed(i32::from_le_bytes([b[1], b[2], b[3], b[4]]) as isize)))
+}
+
+/// Hooks the title. An error leaves what was not reached as it was; nothing
+/// here changes what the title does.
+///
+/// # Safety
+/// `base` is the mapped title of the build the offsets are for; this module
+/// stays loaded.
+pub(crate) unsafe fn install(base: usize) -> Result<(), String> {
+    let size = image_size(base);
+    if size < APPLY_SLOT + 8 {
+        return Err("not the title's image".into());
+    }
+    BASE.store(base, Relaxed);
+    SIZE.store(size, Relaxed);
+    let sites = [
+        ("vehicle", base + VEHICLE_CALL, vehicle as *const () as usize, &VEHICLE_WAS),
+        ("weapon", base + WEAPON_CALL, weapon as *const () as usize, &WEAPON_WAS),
+    ];
+    // All checked before anything is written.
+    let mut calls = Vec::new();
+    for (name, at, _, _) in &sites {
+        calls.push(call(*at).ok_or_else(|| format!("{name}: other code there"))?);
+    }
+    let slot = base + APPLY_SLOT;
+    let now = read::<usize>(slot).filter(|&f| f == base + APPLY || readable(f, 16)).ok_or("the apply slot is not a function")?;
+    let page = page_near(base + VEHICLE_CALL).ok_or("no memory near the title")?;
+    unsafe {
+        for (i, (_, _, to, _)) in sites.iter().enumerate() {
+            let jump = page + i * 16;
+            // jmp [rip+0]; the address
+            (jump as *mut [u8; 6]).write([0xFF, 0x25, 0, 0, 0, 0]);
+            ((jump + 6) as *mut usize).write_unaligned(*to);
+        }
+        let mut was = 0;
+        if VirtualProtect(page as *const c_void, 4096, PAGE_EXECUTE_READ, &mut was) == 0 {
+            return Err("the jumps cannot be made to run".into());
+        }
+        for (i, ((name, at, _, original), (old, goes))) in sites.iter().zip(&calls).enumerate() {
+            original.store(*goes, Release);
+            let far = i32::try_from((page + i * 16) as isize - (at + 5) as isize).map_err(|_| "too far")?.to_le_bytes();
+            patch(*at, old, &[0xE8, far[0], far[1], far[2], far[3]]).map_err(|e| format!("{name}: {e}"))?;
+        }
+        tracing::info!("title: effects {}", if now == base + APPLY { "the title's own" } else { "already read by the layer" });
+        if !redirect(slot, apply as *const () as usize, &APPLY_WAS) {
+            return Err("the apply slot cannot be written".into());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The title's effects after entering a vehicle, as recorded in an in-game log.
+    #[test]
+    fn a_start_lasts_until_the_vehicle_runs() {
+        let off = [Some(Trigger::Off); 2];
+        let asks = [Some(trigger::STARTING); 2];
+        let runs = [Some(Trigger::MultiFeedback([0, 0, 0, 0, 0, 0, 0, 2, 1, 1])), Some(Trigger::Off)];
+        let new = || Mount { since: 1000, asked: false, started: false, ran: false, second: [false; 2] };
+        let mut car = new();
+        assert!(!car.step(1010, &off, 900, [0, 0], false), "not before the title says so: it may be running");
+        assert!(car.step(1440, &asks, 900, [0, 0], false) && car.step(4000, &asks, 900, [0, 200], false) && car.second == [false, true]);
+        assert!(car.step(4100, &asks, 900, [200, 0], false) && car.second == [true, false], "each trigger its own");
+        assert!(car.step(5160, &off, 5160, [0, 0], false), "a moment's gap between two tries");
+        assert!(car.step(5161, &asks, 5160, [0, 0], false));
+        assert!(!car.step(5400, &off, 5300, [0, 0], false) && !car.step(5500, &runs, 5300, [0, 0], false));
+        assert!(!car.step(5600, &off, 5300, [0, 0], false) && car.ran, "once only");
+        let mut quiet = new();
+        assert!(!quiet.step(40_000, &off, 900, [0, 255], false) && !quiet.ran, "time alone does not start an engine");
+        let mut bike = new();
+        assert!(bike.step(1010, &off, 900, [0, 0], true), "the lever is there from mounting on");
+        assert!(bike.step(2300, &asks, 900, [0, 255], true) && bike.step(2400, &asks, 900, [0, 0], true), "as often as he kicks");
+        assert!(!bike.step(3800, &off, 3650, [0, 0], true));
+        let mut running = new();
+        assert!(running.step(1500, &off, 900, [0, 0], true) && !running.step(2600, &runs, 900, [0, 0], true));
+        assert!(!new().step(9100, &off, 900, [0, 0], true), "never for ever");
+    }
+}

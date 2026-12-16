@@ -1,0 +1,562 @@
+//! The menu: drawn on ViceHook's overlay, worked with the keyboard or a pad.
+
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use windows_sys::Win32::Foundation::RECT;
+use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, GetForegroundWindow, GetWindowThreadProcessId};
+
+use crate::lang::{self, tr};
+use crate::settings::{self, CHOICES};
+use crate::vh::Api;
+use crate::Problem;
+use crate::{inputs, pad, settings as s};
+
+const VK_BACK: u32 = 0x08;
+const VK_RETURN: u32 = 0x0D;
+const VK_LEFT: u32 = 0x25;
+const VK_UP: u32 = 0x26;
+const VK_RIGHT: u32 = 0x27;
+const VK_DOWN: u32 = 0x28;
+const VK_DELETE: u32 = 0x2E;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Page {
+    Main,
+    Menu,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Row {
+    Choice(usize),
+    Key,
+    Pad,
+    Open(Page),
+    Reset,
+}
+
+/// The main page, each part under its heading.
+const PARTS: [(&str, &[Row]); 4] = [
+    ("All", &[Row::Choice(s::STYLE), Row::Choice(s::STRENGTH)]),
+    ("Weapons", &[
+        Row::Choice(s::PULL),
+        Row::Choice(s::FIRE),
+        Row::Choice(s::EMPTY),
+        Row::Choice(s::AIM),
+        Row::Choice(s::GRENADE),
+        Row::Choice(s::WHEEL),
+    ]),
+    ("Vehicles", &[
+        Row::Choice(s::START_CAR),
+        Row::Choice(s::START_BIKE),
+        Row::Choice(s::GAS),
+        Row::Choice(s::GRIP),
+        Row::Choice(s::LAUNCH),
+        Row::Choice(s::SLOW_GAS),
+        Row::Choice(s::PEDALS),
+        Row::Choice(s::BRAKE),
+        Row::Choice(s::BUZZ),
+        Row::Choice(s::REVERSE),
+    ]),
+    ("Menu", &[Row::Open(Page::Menu)]),
+];
+const MENU_ROWS: [Row; 8] =
+    [Row::Choice(s::LANGUAGE), Row::Choice(s::COLOURS), Row::Choice(s::SIZE), Row::Choice(s::PLACE), Row::Choice(s::OPACITY), Row::Key, Row::Pad, Row::Reset];
+
+const ROW: f32 = 0.028;
+const HEADING: f32 = 0.026;
+/// The list's height on every page, so nothing jumps: the main page's.
+const BODY: f32 = ROW * 19.0 + HEADING * 4.0;
+/// Rows on screen at once where there are no headings; a longer list scrolls.
+const VISIBLE: usize = (BODY / ROW) as usize;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Do {
+    Up,
+    Down,
+    Left,
+    Right,
+    Ok,
+    Back,
+    Default,
+    Toggle,
+}
+
+struct Menu {
+    open: bool,
+    page: Page,
+    sel: usize,
+    /// Where the main page was left.
+    main_sel: usize,
+    top: usize,
+    dirty: bool,
+    problem: Option<Problem>,
+    /// Said under the list until the next press.
+    said: &'static str,
+    /// Reset was pressed once: the next press does it.
+    sure: bool,
+    /// A pad direction held: since when it repeats.
+    repeat: Option<(u32, Instant)>,
+}
+
+static MENU: Mutex<Menu> = Mutex::new(Menu {
+    open: false,
+    page: Page::Main,
+    sel: 0,
+    main_sel: 0,
+    top: 0,
+    dirty: false,
+    problem: None,
+    said: "",
+    sure: false,
+    repeat: None,
+});
+
+impl Menu {
+    fn rows(&self) -> Vec<Row> {
+        match self.page {
+            Page::Main => PARTS.iter().flat_map(|(_, rows)| rows.iter().copied()).collect(),
+            Page::Menu => MENU_ROWS.to_vec(),
+        }
+    }
+
+    fn go(&mut self, page: Page) {
+        if self.page == Page::Main {
+            self.main_sel = self.sel;
+        }
+        self.page = page;
+        self.top = 0;
+        self.sel = match page {
+            Page::Main => self.main_sel,
+            Page::Menu => 0,
+        };
+    }
+
+    fn close(&mut self) {
+        self.open = false;
+        self.repeat = None;
+        if std::mem::take(&mut self.dirty) {
+            settings::save();
+        }
+    }
+
+    fn act(&mut self, what: Do) {
+        if what == Do::Toggle {
+            if self.open { self.close() } else { self.open = true }
+            return;
+        }
+        if !self.open {
+            return;
+        }
+        self.said = "";
+        let sure = std::mem::take(&mut self.sure);
+        let rows = self.rows();
+        self.sel = self.sel.min(rows.len() - 1);
+        let by = if what == Do::Left { -1 } else { 1 };
+        match what {
+            Do::Up => self.sel = (self.sel + rows.len() - 1) % rows.len(),
+            Do::Down => self.sel = (self.sel + 1) % rows.len(),
+            Do::Back if self.page == Page::Main => self.close(),
+            Do::Back => self.go(Page::Main),
+            Do::Default => {
+                let changed = match rows[self.sel] {
+                    Row::Choice(i) => settings::to_default(i),
+                    Row::Key => inputs::set_key(inputs::defaults().0),
+                    Row::Pad => inputs::set_pad(inputs::defaults().1),
+                    _ => return,
+                };
+                self.dirty |= changed;
+                self.said = "Back to the default.";
+            }
+            Do::Left | Do::Right | Do::Ok => match rows[self.sel] {
+                Row::Choice(i) => {
+                    settings::step(i, by);
+                    self.dirty = true;
+                }
+                Row::Key | Row::Pad => {
+                    if rows[self.sel] == Row::Key { inputs::step_key(by) } else { inputs::step_pad(by) }
+                    self.dirty = true;
+                }
+                Row::Open(page) if what != Do::Left => self.go(page),
+                Row::Reset if what == Do::Ok => {
+                    if sure {
+                        settings::reset();
+                        self.dirty = true;
+                        self.said = "Everything is as on the first start.";
+                    } else {
+                        self.sure = true;
+                        self.said = "Press again to reset all settings of this mod.";
+                    }
+                }
+                _ => {}
+            },
+            Do::Toggle => {}
+        }
+    }
+
+    /// The pad: presses, and a held direction repeating.
+    fn pad(&mut self, pressed: u32, held: u32, now: Instant) {
+        if pressed & pad::TOGGLE != 0 {
+            self.act(Do::Toggle);
+            return;
+        }
+        const WHAT: [(u32, Do); 7] = [
+            (pad::UP, Do::Up),
+            (pad::DOWN, Do::Down),
+            (pad::LEFT, Do::Left),
+            (pad::RIGHT, Do::Right),
+            (pad::A, Do::Ok),
+            (pad::B, Do::Back),
+            (pad::X, Do::Default),
+        ];
+        for (bit, what) in WHAT {
+            if pressed & bit != 0 {
+                self.act(what);
+                if !matches!(what, Do::Ok | Do::Back | Do::Default) {
+                    self.repeat = Some((bit, now + Duration::from_millis(400)));
+                }
+            }
+        }
+        if let Some((bit, at)) = self.repeat {
+            if held & bit == 0 || !self.open {
+                self.repeat = None;
+            } else if now >= at {
+                self.repeat = Some((bit, now + Duration::from_millis(90)));
+                // Round the list's end only on a new press.
+                let last = self.rows().len() - 1;
+                if !((bit == pad::UP && self.sel == 0) || (bit == pad::DOWN && self.sel >= last)) {
+                    self.act(WHAT.iter().find(|w| w.0 == bit).map_or(Do::Up, |w| w.1));
+                }
+            }
+        }
+    }
+
+    /// Label, value and help in the menu's language, and whether the value is
+    /// not the default.
+    fn label(&self, row: Row) -> (String, String, String, bool) {
+        let all = |label: &str, value: String, help: &str, changed| (tr(label).to_owned(), value, tr(help).to_owned(), changed);
+        let shown = |v: &str| tr(v).to_owned();
+        // Said beside every value that is the default.
+        let marked = |v: String, changed: bool| if changed { v } else { format!("{v} ({})", tr("default")) };
+        match row {
+            Row::Choice(i) => {
+                let c = &CHOICES[i];
+                let v = settings::value(i);
+                let value = if i == s::LANGUAGE { lang::name(v) } else { shown(c.choices[usize::from(v)]) };
+                all(c.label, marked(value, v != c.default), c.help, v != c.default)
+            }
+            Row::Key => {
+                let now = inputs::key().0;
+                let changed = now != inputs::defaults().0;
+                all("Menu key", marked(now, changed), "Any other key: in EnhancedTriggers.ini.", changed)
+            }
+            Row::Pad => {
+                let now = inputs::pad().0;
+                let changed = now != inputs::defaults().1;
+                all("Menu on the pad", marked(now, changed), "Hold, then press. Others: in EnhancedTriggers.ini.", changed)
+            }
+            Row::Open(Page::Menu) => all("Menu settings", ">".into(), "Colours, language, size, place, keys, reset.", false),
+            Row::Reset => all("Reset everything", "Enter".into(), "All settings of this mod back to their defaults.", false),
+            Row::Open(Page::Main) => Default::default(),
+        }
+    }
+}
+
+/// Keys, on the script thread. `down`: it was down already (held).
+pub(crate) fn key(key: u32, down: bool, up: bool) {
+    if up {
+        return;
+    }
+    let mut menu = MENU.lock().unwrap_or_else(|e| e.into_inner());
+    if key == inputs::key().1 {
+        if !down {
+            menu.act(Do::Toggle);
+        }
+        return;
+    }
+    let what = match key {
+        VK_UP => Do::Up,
+        VK_DOWN => Do::Down,
+        VK_LEFT => Do::Left,
+        VK_RIGHT => Do::Right,
+        VK_RETURN if !down => Do::Ok,
+        VK_BACK if !down => Do::Back,
+        VK_DELETE if !down => Do::Default,
+        _ => return,
+    };
+    menu.act(what);
+}
+
+pub(crate) fn set_problem(problem: Option<Problem>) {
+    MENU.lock().unwrap_or_else(|e| e.into_inner()).problem = problem;
+}
+
+/// Once per frame, from the script.
+pub(crate) fn frame(api: &Api) {
+    let mut menu = MENU.lock().unwrap_or_else(|e| e.into_inner());
+    pad::set(menu.open, inputs::pad().1);
+    let (pressed, held) = pad::poll(api);
+    menu.pad(pressed, held, Instant::now());
+    pad::set(menu.open, inputs::pad().1);
+    if menu.open {
+        api.block(&[VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_BACK, VK_DELETE].map(|k| k as i32));
+        draw(&mut menu, api);
+    }
+}
+
+/// The key that closes the menu (Backspace when there is none).
+fn close_with() -> String {
+    let (name, code) = inputs::key();
+    if code == 0 { "Backspace".to_owned() } else { name }
+}
+
+/// The pad and what the player is holding, for the top of the menu.
+fn now_lines() -> [String; 2] {
+    let pad = match crate::out::pad() {
+        (0, _) => tr("Pad: no DualSense found yet").to_owned(),
+        (pid, bluetooth) => format!("{} ({})", crate::out::name(pid), if bluetooth { "Bluetooth" } else { "USB" }),
+    };
+    let now = crate::now();
+    let what = if now.in_vehicle { tr("in a vehicle").to_owned() } else { tr(crate::title::group_name(now.group)).to_owned() };
+    [pad, format!("{}: {what}", tr("Now"))]
+}
+
+/// Width over height of the game's window (16:9 until it is in front).
+fn aspect() -> f32 {
+    static LAST: Mutex<f32> = Mutex::new(16.0 / 9.0);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: plain queries.
+    unsafe {
+        let window = GetForegroundWindow();
+        let (mut pid, mut r) = (0, RECT::default());
+        if !window.is_null()
+            && GetWindowThreadProcessId(window, &mut pid) != 0
+            && pid == GetCurrentProcessId()
+            && GetClientRect(window, &mut r) != 0
+            && r.right > 0
+            && r.bottom > 0
+        {
+            *last = r.right as f32 / r.bottom as f32;
+        }
+    }
+    *last
+}
+
+/// Colours as 0xRRGGBB.
+struct Theme {
+    back: u32,
+    /// The bar at the top runs from the first to the second; headings have the
+    /// first, the selected row the second.
+    from: u32,
+    to: u32,
+    ink: u32,
+    dim: u32,
+    /// The weather lines, and values that are not the default.
+    now: u32,
+    changed: u32,
+}
+
+/// By `menu_colours`' choices.
+const THEMES: [Theme; 5] = [
+    // vice city: hot pink and turquoise on deep violet.
+    Theme { back: 0x1A0B2E, from: 0xFF4FA3, to: 0x22D3EE, ink: 0xE9DDF7, dim: 0xB39BCB, now: 0x5EEAF5, changed: 0xFF8AC4 },
+    // sunset: orange into pink on plum.
+    Theme { back: 0x24101F, from: 0xFF9A3D, to: 0xFF4D7E, ink: 0xF7E3DC, dim: 0xC7A2A6, now: 0xFFC27A, changed: 0xFFA25E },
+    // ocean: the first version's.
+    Theme { back: 0x0E1218, from: 0x35B6C9, to: 0x35B6C9, ink: 0xC9D1D9, dim: 0x9AA7B4, now: 0x35B6C9, changed: 0x6FE3B4 },
+    // palm: greens.
+    Theme { back: 0x0B1A16, from: 0x3DDC97, to: 0xD7F25C, ink: 0xD9EBE2, dim: 0x93B3A5, now: 0x7CF0BE, changed: 0xD7F25C },
+    // plain: greys.
+    Theme { back: 0x141414, from: 0xE0E0E0, to: 0x8A8A8A, ink: 0xD6D6D6, dim: 0xA0A0A0, now: 0xFFFFFF, changed: 0xFFD866 },
+];
+
+/// `t` of the way from one colour to another.
+fn mix(from: u32, to: u32, t: f32) -> u32 {
+    [16, 8, 0].iter().fold(0, |all, &s| {
+        let (a, b) = ((from >> s & 255) as f32, (to >> s & 255) as f32);
+        all | ((a + (b - a) * t).round() as u32) << s
+    })
+}
+
+/// Draws in the menu's own units (parts of the window's height, from its top
+/// left corner), at its size and place.
+struct Pen<'a> {
+    api: &'a Api,
+    /// The corner, in parts of the window; `k` scales, `a` is the window's shape.
+    x: f32,
+    y: f32,
+    k: f32,
+    a: f32,
+    /// The menu's width where it is mirrored (a language from right to left).
+    mirror: Option<f32>,
+}
+
+impl Pen<'_> {
+    fn rect(&self, x: f32, y: f32, w: f32, h: f32, rgba: u32) {
+        let (kx, k) = (self.k / self.a, self.k);
+        let x = self.mirror.map_or(x, |m| m - x - w);
+        self.api.rect(self.x + x * kx, self.y + y * k, w * kx, h * k, rgba);
+    }
+    fn text(&self, text: &str, x: f32, y: f32, size: f32, rgba: u32, align: i32) {
+        let put = |text: &str, x: f32, align| {
+            self.api.text(text, self.x + x * self.k / self.a, self.y + y * self.k, size * self.k, rgba, align)
+        };
+        match self.mirror {
+            None => put(text, x, align),
+            // Marked, so that numbers and names in it keep their order.
+            Some(m) => put(&format!("\u{202B}{text}\u{202C}"), m - x, 2 - align),
+        }
+    }
+}
+
+fn draw(menu: &mut Menu, api: &Api) {
+    const WHITE: u32 = 0xFFFF_FFFF;
+    const WARN: u32 = 0xFFC6_5CFF;
+    const TEXT: f32 = 0.0195;
+    const HEAD: f32 = 0.100;
+    const FOOT: f32 = 0.086;
+    /// The widest a line of text may be.
+    const LINE: f32 = W - 2.0 * P;
+    const W: f32 = 0.50;
+    const H: f32 = HEAD + BODY + FOOT;
+    const P: f32 = 0.016;
+    /// Left free at the window's edges.
+    const EDGE: f32 = 0.03;
+
+    let theme = &THEMES[usize::from(settings::value(s::COLOURS)).min(THEMES.len() - 1)];
+    let solid = |rgb: u32| rgb << 8 | 0xFF;
+    let (base_ink, dim) = (solid(theme.ink), solid(theme.dim));
+    let rows = menu.rows();
+    menu.sel = menu.sel.min(rows.len() - 1);
+    let visible = if menu.page == Page::Main { rows.len() } else { VISIBLE };
+    menu.top = menu.top.clamp(menu.sel.saturating_sub(visible - 1), menu.sel).min(rows.len().saturating_sub(visible));
+    let a = aspect();
+    // Never bigger than the window.
+    let k = settings::menu_size().min((1.0 - 2.0 * EDGE) / H).min((a - 2.0 * EDGE) / W);
+    let (left, right) = (EDGE / a, 1.0 - (EDGE + W * k) / a);
+    let (top, bottom) = (EDGE, 1.0 - EDGE - H * k);
+    let (x, y) = match settings::value(s::PLACE) {
+        1 => (left, bottom),
+        2 => ((left + right) / 2.0, (top + bottom) / 2.0),
+        3 => (right, top),
+        4 => (right, bottom),
+        _ => (left, top),
+    };
+    let pen = Pen { api, x, y, k, a, mirror: lang::rtl().then_some(W) };
+    pen.rect(0.0, 0.0, W, H, theme.back << 8 | settings::menu_alpha());
+    const STEPS: u32 = 24;
+    for i in 0..STEPS {
+        let w = W / STEPS as f32;
+        pen.rect(w * i as f32, 0.0, w, 0.005, solid(mix(theme.from, theme.to, i as f32 / (STEPS - 1) as f32)));
+    }
+    let title = match menu.page {
+        Page::Main => "ENHANCED TRIGGERS".to_owned(),
+        Page::Menu => lang::heading("Menu settings"),
+    };
+    pen.text(&title, P, 0.014, 0.024, WHITE, 0);
+    let (lines, ink): ([String; 2], u32) = match menu.problem {
+        None => (now_lines(), solid(theme.now)),
+        Some(p) => {
+            let text = match p {
+                Problem::OtherBuild => "Not running: this is not game build 1.0.2.1,|the only one this mod knows.",
+                Problem::Failed => "Not running: see EnhancedTriggers.log|in the mods folder.",
+            };
+            (lang::wrap(tr(text), 0.0), WARN)
+        }
+    };
+    // A line too long in some language is written a little smaller.
+    let fit = |text: &str, size: f32, room: f32| size.min(room / lang::width(text).max(1.0));
+    pen.text(&lines[0], P, 0.045, fit(&lines[0], 0.017, LINE), ink, 0);
+    pen.text(&lines[1], P, 0.067, fit(&lines[1], 0.017, LINE), ink, 0);
+
+    let mut at = HEAD;
+    for (i, &row) in rows.iter().enumerate().skip(menu.top).take(visible) {
+        if menu.page == Page::Main
+            && let Some((heading, _)) = PARTS.iter().find(|(_, rows)| rows[0] == row)
+        {
+            let heading = lang::heading(heading);
+            pen.text(&heading, P, at + 0.008, 0.0145, solid(theme.from), 0);
+            let from = (P + 0.012 + lang::width(&heading) * 0.0145).max(0.095);
+            pen.rect(from, at + 0.0165, W - from - P, 0.001, theme.from << 8 | 0x60);
+            at += HEADING;
+        }
+        let sel = i == menu.sel;
+        if sel {
+            pen.rect(P * 0.5, at, W - P, ROW, theme.to << 8 | 0x48);
+            pen.rect(P * 0.5, at, 0.003, ROW, solid(theme.to));
+        }
+        let (label, value, _, changed) = menu.label(row);
+        let ink = if sel { WHITE } else { base_ink };
+        let ty = at + (ROW - TEXT) * 0.4;
+        pen.text(&label, P, ty, TEXT, ink, 0);
+        if !value.is_empty() {
+            let value = if sel && matches!(row, Row::Choice(_) | Row::Key | Row::Pad) { format!("< {value} >") } else { value };
+            let size = fit(&value, TEXT, LINE - 0.012 - lang::width(&label) * TEXT);
+            pen.text(&value, W - P, ty + (TEXT - size) * 0.6, size, if changed { solid(theme.changed) } else { ink }, 2);
+        }
+        at += ROW;
+    }
+    if rows.len() > visible {
+        let whole = ROW * visible as f32;
+        let (shown, all) = (visible as f32, rows.len() as f32);
+        pen.rect(W - 0.004, HEAD, 0.003, whole, theme.to << 8 | 0x30);
+        pen.rect(W - 0.004, HEAD + whole * menu.top as f32 / all, 0.003, whole * shown / all, solid(theme.to));
+    }
+    let foot = HEAD + BODY;
+    let (help, ink) = if menu.said.is_empty() { (menu.label(rows[menu.sel]).2, base_ink) } else { (tr(menu.said).to_owned(), WARN) };
+    for (line, y) in lang::wrap(&help, LINE / 0.016).iter().zip([0.010, 0.031]) {
+        if !line.is_empty() {
+            pen.text(line, P, foot + y, fit(line, 0.016, LINE), ink, 0);
+        }
+    }
+    let main = menu.page == Page::Main;
+    let (act, leave) = if main { ("change", "close") } else { ("choose", "back") };
+    let key = if main { close_with() } else { "Backspace".to_owned() };
+    let keys = format!("Enter / X: {}    Del / {}: {}    {key} / O: {}", tr(act), tr("Square"), tr("default"), tr(leave));
+    pen.text(&keys, P, foot + 0.057, fit(&keys, 0.015, LINE), dim, 0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_page_works_and_is_in_every_language() {
+        let api = crate::vh::fake::api();
+        let shot = || {
+            crate::vh::fake::DRAWN.lock().unwrap().clear();
+            frame(&api);
+            crate::vh::fake::DRAWN.lock().unwrap().join("\n")
+        };
+        let press = |keys: &[u32]| keys.iter().for_each(|&k| { key(k, false, false); key(k, true, true) });
+        assert_eq!(shot(), "");
+        press(&[0x72]);
+        assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
+        for lang in 0..lang::CODES.len() {
+            for (page, rows) in [(Page::Main, 19), (Page::Menu, 8)] {
+                for sel in 0..rows {
+                    { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
+                    let all = shot();
+                    let _ = std::fs::write(format!("shot_{lang}_{page:?}_{sel}.txt"), &all);
+                }
+            }
+            settings::CHOICES.iter().flat_map(|c| c.choices).for_each(|c| { tr(c); });
+            for g in ["none", "pistol", "revolver", "SMG", "rifle", "repeater", "machine gun", "shotgun", "sniper rifle", "launcher", "thrown", "melee", "other", "in a vehicle"] {
+                tr(g);
+            }
+            settings::step(s::LANGUAGE, 1);
+        }
+        let missing = lang::MISSING.lock().unwrap().clone();
+        let known = |t: &str| t == "vice city" || lang::CODES.contains(&t) || t.ends_with('%');
+        assert!(missing.iter().all(|t| known(t)), "{:?}", missing.iter().filter(|t| !known(t)).collect::<Vec<_>>());
+        // The chosen option reaches the triggers; Delete brings the default back.
+        { let mut m = MENU.lock().unwrap(); m.page = Page::Main; m.sel = 15; }
+        press(&[VK_RIGHT]);
+        assert_eq!(settings::options().brake, 3);
+        press(&[VK_DELETE]);
+        assert_eq!(settings::options(), crate::trigger::Options::default());
+        press(&[VK_BACK]);
+        assert_eq!(shot(), "");
+    }
+}
