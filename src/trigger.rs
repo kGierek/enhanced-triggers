@@ -293,8 +293,9 @@ pub(crate) struct Options {
     /// A vehicle's L2 while it reverses (the title gives it no brake then)
     /// feels like the throttle ([`throttle`]).
     pub reverse: bool,
-    /// R2 clicks emptily while the aimed weapon cannot fire ([`EMPTY`]).
-    pub empty_click: bool,
+    /// R2 clicks emptily while the aimed weapon cannot fire: 0 not at all,
+    /// 1 weakly ([`EMPTY_WEAK`]), 2 as [`EMPTY`].
+    pub empty_click: u8,
     /// Both triggers while a car starts ([`START_CAR`]) and a motorcycle ([`START_BIKE`]).
     pub start_car: bool,
     pub start_bike: bool,
@@ -320,7 +321,7 @@ impl Default for Options {
             throw_click: true,
             wheel_free: true,
             reverse: true,
-            empty_click: false,
+            empty_click: 2,
             start_car: true,
             start_bike: true,
             bike_throttle: 1,
@@ -387,6 +388,12 @@ pub(crate) const EMPTY: Trigger = Trigger::Weapon {
     start: 7,
     end: 8,
     strength: 2,
+};
+/// The lightest there is.
+pub(crate) const EMPTY_WEAK: Trigger = Trigger::Weapon {
+    start: 7,
+    end: 8,
+    strength: 1,
 };
 
 /// [`Options::throttle`]: the lightest resistance the pad has, even from the
