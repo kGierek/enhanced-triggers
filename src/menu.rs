@@ -37,9 +37,10 @@ enum Row {
 }
 
 /// The main page, each part under its heading.
-const PARTS: [(&str, &[Row]); 4] = [
-    ("All", &[Row::Choice(s::STYLE), Row::Choice(s::STRENGTH)]),
+const PARTS: [(&str, &[Row]); 5] = [
+    ("All", &[Row::Choice(s::STYLE)]),
     ("Weapons", &[
+        Row::Choice(s::WEAPON_STRENGTH),
         Row::Choice(s::PULL),
         Row::Choice(s::FIRE),
         Row::Choice(s::EMPTY),
@@ -47,27 +48,33 @@ const PARTS: [(&str, &[Row]); 4] = [
         Row::Choice(s::GRENADE),
         Row::Choice(s::WHEEL),
     ]),
-    ("Vehicles", &[
+    ("Cars and boats", &[
+        Row::Choice(s::CAR_STRENGTH),
         Row::Choice(s::START_CAR),
-        Row::Choice(s::START_BIKE),
         Row::Choice(s::GAS),
-        Row::Choice(s::GRIP),
         Row::Choice(s::LAUNCH),
         Row::Choice(s::SLOW_GAS),
-        Row::Choice(s::PEDALS),
         Row::Choice(s::BRAKE),
         Row::Choice(s::BUZZ),
         Row::Choice(s::REVERSE),
+    ]),
+    ("Motorcycles and bicycles", &[
+        Row::Choice(s::BIKE_STRENGTH),
+        Row::Choice(s::START_BIKE),
+        Row::Choice(s::GRIP),
+        Row::Choice(s::BIKE_BRAKE),
+        Row::Choice(s::BIKE_BUZZ),
+        Row::Choice(s::PEDALS),
     ]),
     ("Menu", &[Row::Open(Page::Menu)]),
 ];
 const MENU_ROWS: [Row; 8] =
     [Row::Choice(s::LANGUAGE), Row::Choice(s::COLOURS), Row::Choice(s::SIZE), Row::Choice(s::PLACE), Row::Choice(s::OPACITY), Row::Key, Row::Pad, Row::Reset];
 
-const ROW: f32 = 0.028;
-const HEADING: f32 = 0.026;
+const ROW: f32 = 0.026;
+const HEADING: f32 = 0.025;
 /// The list's height on every page, so nothing jumps: the main page's.
-const BODY: f32 = ROW * 19.0 + HEADING * 4.0;
+const BODY: f32 = ROW * 23.0 + HEADING * 5.0;
 /// Rows on screen at once where there are no headings; a longer list scrolls.
 const VISIBLE: usize = (BODY / ROW) as usize;
 
@@ -534,7 +541,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 19), (Page::Menu, 8)] {
+            for (page, rows) in [(Page::Main, 23), (Page::Menu, 8)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();
@@ -551,7 +558,7 @@ mod tests {
         let known = |t: &str| t == "vice city" || lang::CODES.contains(&t) || t.ends_with('%');
         assert!(missing.iter().all(|t| known(t)), "{:?}", missing.iter().filter(|t| !known(t)).collect::<Vec<_>>());
         // The chosen option reaches the triggers; Delete brings the default back.
-        { let mut m = MENU.lock().unwrap(); m.page = Page::Main; m.sel = 15; }
+        { let mut m = MENU.lock().unwrap(); m.page = Page::Main; m.sel = 13; }
         press(&[VK_RIGHT]);
         assert_eq!(settings::options().brake, 3);
         press(&[VK_DELETE]);

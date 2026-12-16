@@ -3,7 +3,7 @@
 //! effects, the weapon in hand, the vehicle and the menu's options.
 
 use crate::ride::{Kind, Rolls};
-use crate::trigger::{self as t, Intensity, Options, Style, Trigger};
+use crate::trigger::{self as t, Options, Style, Trigger};
 
 pub(crate) type Bytes = [u8; 11];
 /// A trigger let go.
@@ -38,12 +38,14 @@ pub(crate) struct Now {
 }
 
 /// L2's and R2's bytes; `None` leaves that trigger to the layer.
-pub(crate) fn wanted(now: &Now, style: Style, options: Options, strength: Intensity) -> [Option<Bytes>; 2] {
+pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes>; 2] {
     match style {
         Style::Game => return [None; 2],
         Style::Off => return [Some(FREE); 2],
         Style::Enhanced => {}
     }
+    let two_wheels = now.kind != Kind::Other;
+    let options = if two_wheels { Options { brake: options.bike_brake, brake_buzz: options.bike_brake_buzz, ..options } } else { options };
     let mut raw: [Option<Bytes>; 2] =
         std::array::from_fn(|i| now.titles[i].map(|effect| t::encode(t::enhance_on(effect, i == 0, now.group, options))));
     // Not aiming: the title's own resistance, which the pull request's rules
@@ -71,21 +73,21 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options, strength: Intens
         if !braking && !bike && options.reverse && idle(&raw[0]) && let Some(pedal) = t::throttle(options) {
             raw[0] = Some(t::encode(pedal));
         }
-        if braking && options.brake_buzz && options.brake > 0 && now.brake_at_end {
-            raw[0] = Some(t::encode(t::BRAKE_END));
+        if braking && options.brake_buzz > 0 && options.brake > 0 && now.brake_at_end {
+            raw[0] = Some(t::encode(t::buzz(t::BRAKE_END, options.brake_buzz)));
         }
         // A motorcycle's brake lever is there as long as it goes forward. Pushed
         // back by foot there is none, where the title keeps its brake's.
         if bike && now.rolls == Rolls::Forward && now.starting.is_none() && idle(&raw[0]) {
             raw[0] = Some(t::encode(t::brake(Trigger::Off, options.brake)));
-        } else if bike && now.rolls == Rolls::Back && options.reverse && now.titles[0] != Some(t::STARTING) {
+        } else if bike && now.rolls == Rolls::Back && now.titles[0] != Some(t::STARTING) {
             raw[0] = Some(FREE);
         }
         if now.slow && options.slow_throttle && now.starting.is_none() && raw[1].is_none_or(|b| b == FREE) {
             raw[1] = Some(t::encode(t::THROTTLE));
         }
-        if now.launch && options.launch && now.starting.is_none() {
-            raw[1] = Some(t::encode(t::LAUNCH));
+        if now.launch && options.launch > 0 && now.starting.is_none() {
+            raw[1] = Some(t::encode(t::buzz(t::LAUNCH, options.launch)));
         }
         match now.starting {
             // Either trigger starts it.
@@ -109,7 +111,15 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options, strength: Intens
     if now.titles[1] == Some(t::HOTWIRE) {
         raw = now.titles.map(|title| title.map(t::encode));
     }
-    raw.map(|slot| slot.map(|b| t::scale_encoded(b, strength)))
+    let [weapons, cars, bikes] = options.strength;
+    let drives = now.in_vehicle || braking;
+    std::array::from_fn(|i| {
+        // Shooting from a vehicle, R2 is the weapon's.
+        let shoots = i == 1 && now.starting.is_none() && matches!(now.titles[1], Some(Trigger::Weapon { .. }));
+        let strength = if !drives || shoots { weapons } else if two_wheels { bikes } else { cars };
+        // A buzz has its own option (or is the title's).
+        raw[i].map(|b| if b[0] == 0x26 { b } else { t::scale_encoded(b, strength) })
+    })
 }
 
 #[cfg(test)]
@@ -121,7 +131,7 @@ mod tests {
     const AIM: Trigger = Trigger::MultiFeedback([1, 1, 1, 1, 1, 1, 1, 2, 2, 1]);
 
     fn enhanced(now: Now) -> [Option<Bytes>; 2] {
-        wanted(&now, Style::Enhanced, Options { throttle: 1, ..Options::default() }, Intensity::Strong)
+        wanted(&now, Style::Enhanced, Options { throttle: 1, ..Options::default() })
     }
 
     /// The title's effects as logged in game by the probe.
@@ -151,7 +161,7 @@ mod tests {
         let off = Some(Trigger::Off);
         for (titles, brakes) in [([Some(BRAKE), Some(NOTCH)], true), ([off, Some(NOTCH)], false), ([off, off], false)] {
             let now = Now { titles, in_vehicle: true, ..Now::default() };
-            let [l2, r2] = wanted(&now, Style::Enhanced, Options::default(), Intensity::Strong);
+            let [l2, r2] = wanted(&now, Style::Enhanced, Options::default());
             assert_eq!((l2 != Some(FREE), r2), (brakes, Some(FREE)));
         }
     }
@@ -171,10 +181,10 @@ mod tests {
         let off = Options { start_car: false, start_bike: false, ..Options::default() };
         for now in [car, bike] {
             // The title's own resistance stays: something may be asked of the player.
-            assert_eq!(wanted(&now, Style::Enhanced, off, Intensity::Strong), [Some(t::encode(t::STARTING)); 2]);
+            assert_eq!(wanted(&now, Style::Enhanced, off), [Some(t::encode(t::STARTING)); 2]);
         }
         let ride = Now { titles: [Some(BRAKE), Some(NOTCH)], starting: None, ..bike };
-        let grip = |n| wanted(&ride, Style::Enhanced, Options { bike_throttle: n, ..Options::default() }, Intensity::Strong)[1];
+        let grip = |n| wanted(&ride, Style::Enhanced, Options { bike_throttle: n, ..Options::default() })[1];
         assert_eq!(enhanced(ride)[1], grip(1));
         assert_eq!(grip(1), Some(t::encode(Trigger::Feedback { position: 1, strength: 1 })));
         assert!(grip(0) == Some(FREE) && grip(2) != grip(1));
@@ -189,7 +199,7 @@ mod tests {
             let [l2, r2] = enhanced(Now { kind: Kind::Bicycle, ..now });
             assert_eq!((l2 != Some(FREE), r2), (lever, Some(t::encode(t::THROTTLE))), "a brake and pedals");
             let off = Options { pedals: false, ..Options::default() };
-            assert_eq!(wanted(&Now { kind: Kind::Bicycle, ..now }, Style::Enhanced, off, Intensity::Strong), [l2, Some(FREE)]);
+            assert_eq!(wanted(&Now { kind: Kind::Bicycle, ..now }, Style::Enhanced, off), [l2, Some(FREE)]);
         }
         let on_foot = Now { starting: None, in_vehicle: false, ..car };
         assert_eq!(enhanced(on_foot), [Some(t::encode(t::STARTING)); 2]);
@@ -200,7 +210,7 @@ mod tests {
         let play = Now { titles: [None, Some(t::HOTWIRE)], group: t::group::RIFLE, ..Now::default() };
         for now in [play, Now { in_vehicle: true, ..play }, Now { in_vehicle: true, slow: true, launch: true, starting: Some(Start::Car([true; 2])), ..play }] {
             let all = Options { throttle: 1, slow_throttle: true, ..Options::default() };
-            assert_eq!(wanted(&now, Style::Enhanced, all, Intensity::Strong), [None, Some(t::encode(t::HOTWIRE))]);
+            assert_eq!(wanted(&now, Style::Enhanced, all), [None, Some(t::encode(t::HOTWIRE))]);
         }
     }
 
@@ -211,18 +221,54 @@ mod tests {
         let light = Options { slow_throttle: true, ..Options::default() };
         let gentle = Now { launch: false, slow: true, ..go };
         assert_eq!(enhanced(Now { slow: true, ..go })[1], Some(t::encode(t::LAUNCH)));
-        assert_eq!(wanted(&gentle, Style::Enhanced, light, Intensity::Strong)[1], Some(t::encode(t::THROTTLE)));
-        assert_eq!(wanted(&gentle, Style::Enhanced, Options::default(), Intensity::Strong)[1], Some(FREE), "off unless asked for");
-        let off = Options { launch: false, ..Options::default() };
-        assert_eq!(wanted(&go, Style::Enhanced, off, Intensity::Strong)[1], Some(FREE));
+        assert_eq!(wanted(&gentle, Style::Enhanced, light)[1], Some(t::encode(t::THROTTLE)));
+        assert_eq!(wanted(&gentle, Style::Enhanced, Options::default())[1], Some(FREE), "off unless asked for");
+        let off = Options { launch: 0, ..Options::default() };
+        assert_eq!(wanted(&go, Style::Enhanced, off)[1], Some(FREE));
         assert!(enhanced(Now { starting: Some(Start::Car([false; 2])), ..go })[1] != Some(t::encode(t::LAUNCH)));
+    }
+
+    #[test]
+    fn weapons_cars_and_motorcycles_have_their_own_strength() {
+        use crate::trigger::Intensity::{Strong, Weak};
+        let gun = Now { titles: [Some(AIM), Some(Trigger::Weapon { start: 2, end: 6, strength: 3 })], group: t::group::SHOTGUN, ..Now::default() };
+        let car = Now { titles: [Some(BRAKE), Some(NOTCH)], in_vehicle: true, ..Now::default() };
+        let bike = Now { kind: Kind::Motorcycle, ..car };
+        let boat_shot = Now { titles: gun.titles, ..Now { group: gun.group, ..car } };
+        let get = |now: &Now, strength| wanted(now, Style::Enhanced, Options { strength, ..Options::default() });
+        for (i, now, slot) in [(0, gun, 1), (1, car, 0), (2, bike, 0), (0, boat_shot, 1)] {
+            for weak in 0..3 {
+                let strength = std::array::from_fn(|n| if n == weak { Weak } else { Strong });
+                assert_eq!(get(&now, strength)[slot] != get(&now, [Strong; 3])[slot], weak == i, "{i} {weak}");
+            }
+        }
+        // The buzzes: each its own option, whatever the strength.
+        let at_end = |kind, brake_buzz, bike_brake_buzz, strength| {
+            let o = Options { brake_buzz, bike_brake_buzz, strength, ..Options::default() };
+            wanted(&Now { kind, brake_at_end: true, ..car }, Style::Enhanced, o)[0].unwrap()
+        };
+        let levels = [0, 1, 2, 3].map(|n| at_end(Kind::Other, n, 0, [Strong; 3]));
+        assert!(levels[0][0] == 0x21 && levels[1..].iter().all(|b| b[0] == 0x26));
+        assert!(levels[1] != levels[2] && levels[2] != levels[3]);
+        assert_eq!(levels, [0, 1, 2, 3].map(|n| at_end(Kind::Motorcycle, 0, n, [Strong; 3])));
+        assert_eq!(levels[2], t::encode(t::BRAKE_END));
+        assert_eq!(levels[3], at_end(Kind::Other, 3, 0, [Weak; 3]));
+        let go = Now { titles: [Some(Trigger::Off); 2], launch: true, ..car };
+        let r2 = [1, 2, 3].map(|launch| wanted(&go, Style::Enhanced, Options { launch, ..Options::default() })[1].unwrap());
+        assert!(r2.iter().all(|b| b[0] == 0x26) && r2[0] != r2[1] && r2[1] != r2[2]);
+        // The brakes apart.
+        let none = Options { bike_brake: 0, ..Options::default() };
+        assert_eq!([car, bike].map(|n| wanted(&n, Style::Enhanced, none)[0] == Some(FREE)), [false, true]);
+        // The minigame is not touched by any strength.
+        let play = Now { titles: [None, Some(t::HOTWIRE)], ..car };
+        assert_eq!(get(&play, [Weak; 3]), [None, Some(t::encode(t::HOTWIRE))]);
     }
 
     #[test]
     fn an_empty_gun_clicks() {
         let empty = Now { titles: [Some(AIM), Some(Trigger::Off)], group: t::group::SHOTGUN, cannot_fire: true, ..Now::default() };
         let click = Some(t::encode(t::EMPTY));
-        let with = |empty_click| wanted(&empty, Style::Enhanced, Options { empty_click, ..Options::default() }, Intensity::Strong)[1];
+        let with = |empty_click| wanted(&empty, Style::Enhanced, Options { empty_click, ..Options::default() })[1];
         assert_eq!([with(0), with(1), with(2)], [Some(FREE), Some(t::encode(t::EMPTY_WEAK)), click]);
         assert_ne!(with(1), click);
         assert_eq!(enhanced(empty), [Some(t::encode(t::aim_of(empty.group))), click]);
@@ -241,9 +287,9 @@ mod tests {
         assert_eq!(enhanced(Now { wheel: true, ..pin }), [Some(FREE); 2]);
         let drive = Now { wheel: true, in_vehicle: true, ..pin };
         assert_eq!(enhanced(drive)[1], Some(t::encode(t::THROTTLE)), "L1 in a car changes nothing");
-        assert_eq!(wanted(&drive, Style::Game, Options::default(), Intensity::Strong), [None; 2]);
-        assert_eq!(wanted(&drive, Style::Off, Options::default(), Intensity::Strong), [Some(FREE); 2]);
+        assert_eq!(wanted(&drive, Style::Game, Options::default()), [None; 2]);
+        assert_eq!(wanted(&drive, Style::Off, Options::default()), [Some(FREE); 2]);
         let none = Options { throttle: 0, throw_click: false, ..Options::default() };
-        assert_eq!(wanted(&drive, Style::Enhanced, none, Intensity::Weak), [Some(FREE); 2]);
+        assert_eq!(wanted(&drive, Style::Enhanced, none), [Some(FREE); 2]);
     }
 }
