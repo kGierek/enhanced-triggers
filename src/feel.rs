@@ -98,8 +98,8 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options, strength: Intens
             raw[1] = Some(t::encode(click));
         }
         // Loading, and with nothing left to load, the title lets R2 go.
-        if options.empty_click && now.cannot_fire && idle(&raw[1]) && t::weapon_profile(now.group).is_some() {
-            raw[1] = Some(t::encode(t::EMPTY));
+        if options.empty_click != 0 && now.cannot_fire && idle(&raw[1]) && t::weapon_profile(now.group).is_some() {
+            raw[1] = Some(t::encode(if options.empty_click == 1 { t::EMPTY_WEAK } else { t::EMPTY }));
         }
         if options.wheel_free && now.wheel {
             raw = [Some(FREE); 2];
@@ -222,8 +222,9 @@ mod tests {
     fn an_empty_gun_clicks() {
         let empty = Now { titles: [Some(AIM), Some(Trigger::Off)], group: t::group::SHOTGUN, cannot_fire: true, ..Now::default() };
         let click = Some(t::encode(t::EMPTY));
-        assert_eq!(enhanced(empty)[1], Some(FREE), "not unless asked for");
-        let enhanced = |now| wanted(&now, Style::Enhanced, Options { empty_click: true, ..Options::default() }, Intensity::Strong);
+        let with = |empty_click| wanted(&empty, Style::Enhanced, Options { empty_click, ..Options::default() }, Intensity::Strong)[1];
+        assert_eq!([with(0), with(1), with(2)], [Some(FREE), Some(t::encode(t::EMPTY_WEAK)), click]);
+        assert_ne!(with(1), click);
         assert_eq!(enhanced(empty), [Some(t::encode(t::aim_of(empty.group))), click]);
         assert!(enhanced(Now { cannot_fire: false, ..empty })[1] == Some(FREE));
         assert!(enhanced(Now { group: t::group::MELEE, ..empty })[1] == Some(FREE), "no gun");
