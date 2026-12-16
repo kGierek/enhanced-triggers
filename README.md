@@ -23,7 +23,7 @@ The mod changes only the triggers, not the vibration motors or the controller's 
 
 1. Install **ViceHook**: https://github.com/0x000NULL/vicehook
 2. Copy `EnhancedTriggers.asi` into your layer's mods folder, next to `ViceHook.dll`.
-3. Leave your launcher's own DualSense trigger option **ON**. The mod replaces its effects and does not clash with it.
+3. Leave your launcher's own DualSense trigger option **ON** (in VODKA: **DualSense Adaptive Triggers**, on by default). The mod replaces its effects and does not clash with it.
 4. Start the game, load your save and press **F3**, or hold **R1** and press **D-pad Down**.
 
 | Layer | Usual mods folder |
@@ -39,8 +39,8 @@ To remove it, delete `EnhancedTriggers.asi`, `.ini` and `.log`. It does not writ
 
 ## What has been tested
 
-- In game: VODKA 0.7.6, DualSense over USB, with VODKA's own triggers on.
-- Only in a simulation so far: Bluetooth, and VODKA's own triggers off. With them off, the effects may start only after the controller has vibrated once.
+- In game: VODKA 0.7.6, over USB and Bluetooth, with VODKA's own triggers on.
+- Only in a simulation so far: VODKA's own triggers off. With them off, the effects may start only after the controller has vibrated once.
 - Not yet: larp, VIctory and darner. Reports are welcome.
 
 ## Settings
