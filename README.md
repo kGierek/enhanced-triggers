@@ -12,6 +12,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Starting vehicles:** two light clicks for a car, like a key in the ignition; a lever that gets heavier and ends in a click for a motorcycle
 - **Driving:** the brake gets firmer the further you press and buzzes gently at the end; R2 buzzes when you pull away hard
 - **Motorcycles and bicycles:** a throttle spring on motorcycles, light pedals on bicycles
+- **Boats:** a light throttle lever and a deep engine buzz on R2, and no brake on L2
 - **Free when it should be:** no resistance in the weapon wheel, and the car-starting minigame keeps the game's own triggers
 - **Everything is optional:** each effect can be switched off; weapons, cars and motorcycles each have their own strength, and so does every vibration
 - **Menu for keyboard and controller:** 5 colour themes, adjustable size, position and background

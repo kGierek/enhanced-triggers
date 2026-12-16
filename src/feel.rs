@@ -44,8 +44,12 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         Style::Off => return [Some(FREE); 2],
         Style::Enhanced => {}
     }
-    let two_wheels = now.kind != Kind::Other;
+    let two_wheels = matches!(now.kind, Kind::Motorcycle | Kind::Bicycle);
+    let boat = now.in_vehicle && now.kind == Kind::Boat;
     let options = if two_wheels { Options { brake: options.bike_brake, brake_buzz: options.bike_brake_buzz, ..options } } else { options };
+    // A boat has no brake, and its own throttle.
+    let options = if boat { Options { throttle: 0, slow_throttle: false, launch: options.boat_engine, ..options } } else { options };
+    let options = if boat && options.boat_free { Options { brake: 0, reverse: false, ..options } } else { options };
     let mut raw: [Option<Bytes>; 2] =
         std::array::from_fn(|i| now.titles[i].map(|effect| t::encode(t::enhance_on(effect, i == 0, now.group, options))));
     // Not aiming: the title's own resistance, which the pull request's rules
@@ -67,6 +71,9 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         // A motorcycle's grip takes the place of the title's notch.
         if bike && now.titles[1] != Some(t::STARTING) {
             raw[1] = Some(t::bike_throttle(options).map_or(FREE, t::encode));
+        } else if boat && idle(&raw[1]) {
+            let lever = t::bike_throttle(Options { bike_throttle: options.boat_throttle, ..options });
+            raw[1] = Some(lever.map_or(FREE, t::encode));
         } else if idle(&raw[1]) && let Some(pedal) = t::throttle(options) {
             raw[1] = Some(t::encode(pedal));
         }
@@ -87,7 +94,7 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
             raw[1] = Some(t::encode(t::THROTTLE));
         }
         if now.launch && options.launch > 0 && now.starting.is_none() {
-            raw[1] = Some(t::encode(t::buzz(t::LAUNCH, options.launch)));
+            raw[1] = Some(t::encode(t::buzz(if boat { t::BOAT_ENGINE } else { t::LAUNCH }, options.launch)));
         }
         match now.starting {
             // Either trigger starts it.
@@ -116,7 +123,7 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
     std::array::from_fn(|i| {
         // Shooting from a vehicle, R2 is the weapon's.
         let shoots = i == 1 && now.starting.is_none() && matches!(now.titles[1], Some(Trigger::Weapon { .. }));
-        let strength = if !drives || shoots { weapons } else if two_wheels { bikes } else { cars };
+        let strength = if !drives || shoots { weapons } else if two_wheels { bikes } else if boat { t::Intensity::Strong } else { cars };
         // A buzz has its own option (or is the title's).
         raw[i].map(|b| if b[0] == 0x26 { b } else { t::scale_encoded(b, strength) })
     })
@@ -262,6 +269,28 @@ mod tests {
         // The minigame is not touched by any strength.
         let play = Now { titles: [None, Some(t::HOTWIRE)], ..car };
         assert_eq!(get(&play, [Weak; 3]), [None, Some(t::encode(t::HOTWIRE))]);
+    }
+
+    #[test]
+    fn boats_have_a_lever_and_no_brake() {
+        let boat = Now { titles: [Some(BRAKE), Some(NOTCH)], in_vehicle: true, kind: Kind::Boat, brake_at_end: true, ..Now::default() };
+        let get = |now: &Now, o| wanted(now, Style::Enhanced, o);
+        let o = Options { throttle: 1, slow_throttle: true, ..Options::default() };
+        let lever = Some(t::encode(Trigger::Feedback { position: 1, strength: 1 }));
+        for titles in [boat.titles, [Some(Trigger::Off); 2], [None; 2]] {
+            let [l2, r2] = get(&Now { titles, slow: true, ..boat }, o);
+            assert!(l2.is_none_or(|b| b == FREE) && r2 == lever, "{titles:?}");
+        }
+        let off = Options { boat_throttle: 0, boat_engine: 0, boat_free: false, ..o };
+        let [l2, r2] = get(&Now { launch: true, ..boat }, off);
+        assert!(l2 != Some(FREE) && r2 == Some(FREE));
+        let go = Now { launch: true, ..boat };
+        assert_eq!(get(&go, Options { launch: 0, ..o })[1], Some(t::encode(t::BOAT_ENGINE)), "not the car's option");
+        assert_eq!(get(&go, Options { boat_engine: 0, ..o })[1], lever);
+        // Shooting from it, and its start.
+        let gun = Now { titles: [Some(AIM), Some(Trigger::Weapon { start: 2, end: 6, strength: 3 })], group: t::group::PISTOL, ..boat };
+        assert_eq!(get(&gun, o), [Some(t::encode(t::aim_of(gun.group))), Some(t::encode(t::weapon_profile(gun.group).unwrap().r2))]);
+        assert_eq!(get(&Now { starting: Some(Start::Car([false; 2])), ..go }, o), [Some(t::encode(t::START_CAR[0])); 2]);
     }
 
     #[test]

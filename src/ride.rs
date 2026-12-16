@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
 
 use crate::ammo::PLAYER_PED_ID;
-use crate::models::{BICYCLES, MOTORCYCLES, VEHICLES};
+use crate::models::{BICYCLES, BOATS, MOTORCYCLES, VEHICLES};
 use crate::vh::Api;
 
 const VEHICLE_USING: u64 = 0xE5D1_5782_9F6B_52FE;
@@ -20,6 +20,7 @@ pub(crate) enum Kind {
     Other,
     Motorcycle,
     Bicycle,
+    Boat,
 }
 
 /// 0: not known; else a [`Kind`] and one.
@@ -28,7 +29,7 @@ static ROLLS: AtomicU8 = AtomicU8::new(0);
 
 /// `None` where the natives do not tell.
 pub(crate) fn kind() -> Option<Kind> {
-    [None, Some(Kind::Other), Some(Kind::Motorcycle), Some(Kind::Bicycle)][usize::from(KIND.load(Relaxed)).min(3)]
+    [None, Some(Kind::Other), Some(Kind::Motorcycle), Some(Kind::Bicycle), Some(Kind::Boat)][usize::from(KIND.load(Relaxed)).min(4)]
 }
 
 /// Which way it rolls.
@@ -79,6 +80,8 @@ fn of_model(id: u64) -> Option<Kind> {
         Some(Kind::Motorcycle)
     } else if has(&BICYCLES) {
         Some(Kind::Bicycle)
+    } else if has(&BOATS) {
+        Some(Kind::Boat)
     } else {
         has(&VEHICLES).then_some(Kind::Other)
     }
@@ -168,13 +171,14 @@ mod tests {
 
     #[test]
     fn models_are_known_by_their_id() {
-        for list in [&MOTORCYCLES[..], &BICYCLES[..], &VEHICLES[..]] {
+        for list in [&MOTORCYCLES[..], &BICYCLES[..], &BOATS[..], &VEHICLES[..]] {
             assert!(list.is_sorted());
         }
-        assert!(MOTORCYCLES.iter().chain(&BICYCLES).all(|id| VEHICLES.contains(id)));
+        assert!(MOTORCYCLES.iter().chain(&BICYCLES).chain(&BOATS).all(|id| VEHICLES.contains(id)));
         // bmx, ambulance, and no vehicle.
         assert_eq!([0x70D5_4E4D_4361_6BCB, 0x3B06_70BE_A710_2573, 1].map(of_model), [Some(Kind::Bicycle), Some(Kind::Other), None]);
         assert_eq!(of_model(MOTORCYCLES[0]), Some(Kind::Motorcycle));
+        assert_eq!(of_model(BOATS[0]), Some(Kind::Boat));
     }
 
     #[test]

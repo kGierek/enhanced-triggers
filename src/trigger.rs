@@ -312,6 +312,11 @@ pub(crate) struct Options {
     pub launch: u8,
     /// The lightest resistance on R2, only while a car pulls away.
     pub slow_throttle: bool,
+    /// A boat's throttle lever (R2) as [`Options::bike_throttle`], its engine at
+    /// full throttle ([`BOAT_ENGINE`]) as [`Options::brake_buzz`], and its L2 free.
+    pub boat_throttle: u8,
+    pub boat_engine: u8,
+    pub boat_free: bool,
     /// The lightest resistance on R2 while pedalling a bicycle.
     pub pedals: bool,
 }
@@ -337,6 +342,9 @@ impl Default for Options {
             bike_throttle: 1,
             launch: 2,
             slow_throttle: false,
+            boat_throttle: 1,
+            boat_engine: 2,
+            boat_free: true,
             pedals: true,
         }
     }
@@ -356,6 +364,12 @@ pub(crate) const HOTWIRE: Trigger = Trigger::Vibration {
 pub(crate) const LAUNCH: Trigger = Trigger::MultiVibration {
     frequency: 35,
     amplitudes: [0, 0, 0, 0, 0, 0, 1, 2, 2, 2],
+};
+
+/// [`Options::boat_engine`]: slower and deeper than a car's.
+pub(crate) const BOAT_ENGINE: Trigger = Trigger::MultiVibration {
+    frequency: 22,
+    amplitudes: [0, 0, 0, 0, 0, 1, 2, 2, 2, 2],
 };
 
 /// [`Options::start_car`]: light, with two clicks one after the other, as a key
