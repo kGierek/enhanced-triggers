@@ -1,0 +1,397 @@
+//! The way to the pad. The layer keeps writing its own reports; in them only
+//! the trigger effects are changed. When the triggers are to change and the
+//! layer has nothing to say, its last report is sent again with the new ones.
+
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::*};
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use windows_sys::Win32::Devices::HumanInterfaceDevice::{HIDD_ATTRIBUTES, HidD_GetAttributes};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_IO_PENDING, GetLastError, HANDLE, SetLastError,
+};
+use windows_sys::Win32::Storage::FileSystem::{FILE_TYPE_DISK, FILE_TYPE_PIPE, GetFileType, WriteFile};
+use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetModuleHandleW};
+use windows_sys::Win32::System::Threading::{CreateEventW, GetCurrentProcess, WaitForSingleObject};
+
+use crate::feel::{self, Bytes, FREE};
+use crate::loader::{import, redirect};
+
+const R2: u8 = 4;
+const L2: u8 = 8;
+/// The longest report to a DualSense (Bluetooth).
+const LONGEST: usize = 547;
+
+fn crc32(parts: &[&[u8]]) -> u32 {
+    let mut crc = !0u32;
+    for byte in parts.iter().flat_map(|p| p.iter()) {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+        }
+    }
+    !crc
+}
+
+/// Where the part USB and Bluetooth share starts in a report that has the triggers.
+fn common(r: &[u8]) -> Option<usize> {
+    match (*r.first()?, r.len()) {
+        (0x02, 33..=LONGEST) => Some(1),
+        (0x31, 78..=LONGEST) => Some(3),
+        _ => None,
+    }
+}
+
+/// L2's and R2's effect in a report, where it sets one.
+fn triggers(r: &[u8], c: usize) -> [Option<Bytes>; 2] {
+    let get = |flag, at: usize| (r[c] & flag != 0).then(|| r[c + at..c + at + 11].try_into().unwrap());
+    [get(L2, 21), get(R2, 10)]
+}
+
+fn set(r: &mut [u8], c: usize, to: [Option<Bytes>; 2]) {
+    for (bytes, flag, at) in [(to[0], L2, 21), (to[1], R2, 10)] {
+        if let Some(b) = bytes {
+            r[c] |= flag;
+            r[c + at..c + at + 11].copy_from_slice(&b);
+        }
+    }
+    if c == 3 {
+        let crc = crc32(&[&[0xA2], &r[..74]]);
+        r[74..78].copy_from_slice(&crc.to_le_bytes());
+    }
+}
+
+struct Out {
+    /// The layer's handle, and one of our own to the same pad.
+    layer: usize,
+    own: usize,
+    last: Vec<u8>,
+    /// Handles done with: only the sending thread closes them, so none it uses goes.
+    old: Vec<usize>,
+    /// What the layer itself last asked of L2 and R2, and what the pad has.
+    asked: [Bytes; 2],
+    has: [Option<Bytes>; 2],
+    /// The layer let go of the triggers on its own (it ends, or is muted).
+    muted: bool,
+    /// Since when the pad has not had what it is to have.
+    late: Option<Instant>,
+    pid: u16,
+}
+
+static OUT: Mutex<Out> =
+    Mutex::new(Out { layer: 0, own: 0, last: Vec::new(), old: Vec::new(), asked: [FREE; 2], has: [None; 2], muted: false, late: None, pid: 0 });
+/// The program ends: nothing is changed or sent any more.
+static ENDED: AtomicBool = AtomicBool::new(false);
+static CHANGED: AtomicBool = AtomicBool::new(false);
+/// For the log: the layer's reports changed and our own sent.
+static COUNTS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+
+fn lock() -> MutexGuard<'static, Out> {
+    OUT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The title asked something new of a trigger.
+pub(crate) fn title_changed() {
+    CHANGED.store(true, Release);
+}
+
+impl Out {
+    fn wanted(&mut self) -> [Option<Bytes>; 2] {
+        if CHANGED.swap(false, AcqRel) {
+            self.muted = false;
+        }
+        if self.muted { [None; 2] } else { feel::wanted(&crate::now(), crate::settings::style(), crate::settings::options(), crate::settings::strength()) }
+    }
+
+    /// What goes in the place of the layer's report `r`.
+    fn take(&mut self, r: &mut [u8], c: usize) {
+        let layer = triggers(r, c);
+        // Both let go although the title still wants something.
+        let now = crate::now();
+        let title = now.titles.iter().flatten().any(|t| *t != crate::trigger::Trigger::Off);
+        CHANGED.store(false, Release);
+        if layer == [Some(FREE); 2] && title && !now.wheel {
+            self.muted = true;
+        } else if layer.iter().flatten().any(|b| *b != FREE) || !title {
+            self.muted = false;
+        }
+        for i in 0..2 {
+            if let Some(b) = layer[i] {
+                self.asked[i] = b;
+            }
+        }
+        self.last.clear();
+        self.last.extend_from_slice(r);
+        let want = self.wanted();
+        let to = std::array::from_fn(|i| match want[i] {
+            Some(b) => Some(b),
+            // The layer's own again, once ours has been on the pad.
+            None => (layer[i].is_none() && self.has[i].is_some_and(|h| h != self.asked[i])).then_some(self.asked[i]),
+        });
+        if to != [None; 2] {
+            set(r, c, to);
+            COUNTS[0].fetch_add(1, Relaxed);
+        }
+        for i in 0..2 {
+            self.has[i] = to[i].or(layer[i]).or(self.has[i]);
+        }
+    }
+
+    /// The report to send on our own, when one is due.
+    fn due(&mut self, at: Instant) -> Option<Vec<u8>> {
+        if self.own == 0 || self.last.is_empty() {
+            return None;
+        }
+        let want = self.wanted();
+        let to: [Bytes; 2] = std::array::from_fn(|i| want[i].unwrap_or(self.asked[i]));
+        if (0..2).all(|i| self.has[i].unwrap_or(FREE) == to[i]) {
+            self.late = None;
+            return None;
+        }
+        // The layer is given a moment: it mostly has the same news to tell. Not
+        // while a car starts: its second click has to be there in time.
+        let hurry = crate::now().starting.is_some();
+        if !hurry && at.duration_since(*self.late.get_or_insert(at)) < Duration::from_millis(10) {
+            return None;
+        }
+        self.late = None;
+        self.has = to.map(Some);
+        COUNTS[1].fetch_add(1, Relaxed);
+        Some(self.again(to, true))
+    }
+
+    /// The layer's last report with other triggers, its lights left out.
+    fn again(&self, to: [Bytes; 2], motors: bool) -> Vec<u8> {
+        let mut r = self.last.clone();
+        let c = common(&r).unwrap_or(1);
+        r[c] &= 3;
+        r[c + 1] = 0;
+        if !motors {
+            r[c + 2] = 0;
+            r[c + 3] = 0;
+        }
+        set(&mut r, c, to.map(Some));
+        r
+    }
+
+    fn close(&mut self) {
+        if self.own != 0 {
+            self.old.push(self.own);
+        }
+        (self.own, self.layer, self.asked, self.has, self.pid) = (0, 0, [FREE; 2], [None; 2], 0);
+    }
+}
+
+/// The product of the DualSense behind `h` (0: something else). Asked each time:
+/// a number of a closed handle can come back as another file's.
+unsafe fn pad_of(h: HANDLE) -> u16 {
+    if cfg!(feature = "fakepad") {
+        return 0x0DF2;
+    }
+    unsafe {
+        if matches!(GetFileType(h), FILE_TYPE_DISK | FILE_TYPE_PIPE) {
+            return 0;
+        }
+        let mut a = HIDD_ATTRIBUTES { Size: size_of::<HIDD_ATTRIBUTES>() as u32, ..Default::default() };
+        let ok = HidD_GetAttributes(h, &mut a) && a.VendorID == 0x054C && matches!(a.ProductID, 0x0CE6 | 0x0DF2);
+        if ok { a.ProductID } else { 0 }
+    }
+}
+
+type WriteFn = unsafe extern "system" fn(HANDLE, *const u8, u32, *mut u32, *mut OVERLAPPED) -> i32;
+/// The layer's import, and SDL's (a layer may write through it).
+static WRITE: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
+
+/// Changed reports wait here until the pad has them: long after the layer's call.
+const KEPT: usize = 64;
+static ROOM: [AtomicUsize; KEPT] = [const { AtomicUsize::new(0) }; KEPT];
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+unsafe extern "system" fn write<const N: usize>(h: HANDLE, b: *const u8, n: u32, got: *mut u32, o: *mut OVERLAPPED) -> i32 {
+    let real = unsafe { std::mem::transmute::<usize, WriteFn>(WRITE[N].load(Acquire)) };
+    // Every file the program writes comes by here: first what costs nothing.
+    if b.is_null() || !(33..=LONGEST as u32).contains(&n) || !matches!(unsafe { *b }, 0x02 | 0x31) || ENDED.load(Relaxed) {
+        return unsafe { real(h, b, n, got, o) };
+    }
+    unsafe {
+        let error = GetLastError();
+        let report = std::slice::from_raw_parts(b, n as usize);
+        let pid = pad_of(h);
+        let Some(c) = common(report).filter(|_| pid != 0) else {
+            SetLastError(error);
+            return real(h, b, n, got, o);
+        };
+        let mut out = lock();
+        if out.layer != h as usize {
+            out.close();
+            let (me, mut own) = (GetCurrentProcess(), std::ptr::null_mut());
+            if DuplicateHandle(me, h, me, &mut own, 0, 0, DUPLICATE_SAME_ACCESS) != 0 {
+                out.own = own as usize;
+            }
+            (out.layer, out.pid) = (h as usize, pid);
+            tracing::info!("pad: {} over {}", name(pid), if c == 1 { "USB" } else { "Bluetooth" });
+        }
+        let i = NEXT.fetch_add(1, Relaxed) % KEPT;
+        let mut room = ROOM[i].load(Acquire);
+        if room == 0 {
+            room = Box::leak(Box::new([0u8; LONGEST])).as_mut_ptr() as usize;
+            ROOM[i].store(room, Release);
+        }
+        let mine = std::slice::from_raw_parts_mut(room as *mut u8, n as usize);
+        mine.copy_from_slice(report);
+        out.take(mine, c);
+        SetLastError(error);
+        if o.is_null() {
+            // It waits for the pad: not with the lock.
+            drop(out);
+            return real(h, mine.as_ptr(), n, got, o);
+        }
+        let done = real(h, mine.as_ptr(), n, got, o);
+        let error = GetLastError();
+        drop(out);
+        SetLastError(error);
+        done
+    }
+}
+
+pub(crate) fn name(pid: u16) -> &'static str {
+    if pid == 0x0DF2 { "DualSense Edge" } else { "DualSense" }
+}
+
+/// Product of the pad in use (0: none yet) and whether it is on Bluetooth.
+pub(crate) fn pad() -> (u16, bool) {
+    let out = lock();
+    (out.pid, out.last.first() == Some(&0x31))
+}
+
+/// Sends `r` and waits for it, `ms` at most.
+unsafe fn send(h: usize, r: &[u8], event: HANDLE, ms: u32) -> bool {
+    unsafe {
+        let mut o: OVERLAPPED = std::mem::zeroed();
+        // The low bit: the end of it is not told to a port the layer waits at.
+        o.hEvent = (event as usize | 1) as HANDLE;
+        let mut put = 0;
+        if WriteFile(h as HANDLE, r.as_ptr(), r.len() as u32, std::ptr::null_mut(), &mut o) != 0 {
+            return true;
+        }
+        if GetLastError() != ERROR_IO_PENDING {
+            return false;
+        }
+        if WaitForSingleObject(event, ms) != 0 {
+            CancelIoEx(h as HANDLE, &o);
+        }
+        GetOverlappedResult(h as HANDLE, &o, &mut put, 1) != 0
+    }
+}
+
+fn run() {
+    // SAFETY: an event of our own.
+    let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
+    let mut told = Instant::now();
+    while !ENDED.load(Acquire) && !event.is_null() {
+        std::thread::sleep(Duration::from_millis(5));
+        let (h, due) = {
+            let mut out = lock();
+            for h in out.old.drain(..) {
+                // SAFETY: our own handle, used nowhere any more.
+                unsafe { CloseHandle(h as HANDLE) };
+            }
+            (out.own, out.due(Instant::now()))
+        };
+        if let Some(r) = due {
+            if !unsafe { send(h, &r, event, 200) } {
+                let mut out = lock();
+                if out.own == h {
+                    tracing::info!("pad: gone, or it does not answer");
+                    out.close();
+                }
+            }
+        }
+        if told.elapsed().as_secs() >= 30 {
+            told = Instant::now();
+            let [a, b] = [0, 1].map(|i| COUNTS[i].swap(0, Relaxed));
+            if a + b > 0 {
+                tracing::info!("30 s: {a} of the layer's reports changed, {b} sent");
+            }
+        }
+    }
+}
+
+/// Lets both triggers go for good: the program ends.
+pub(crate) fn end() {
+    if ENDED.swap(true, AcqRel) {
+        return;
+    }
+    // Other threads may be gone with the lock held.
+    let Ok(out) = OUT.try_lock() else { return };
+    if out.own == 0 || out.last.is_empty() || out.has.iter().all(|h| h.is_none_or(|b| b == FREE)) {
+        return;
+    }
+    let r = out.again([FREE; 2], false);
+    unsafe {
+        let event = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
+        send(out.own, &r, event, 100);
+    }
+}
+
+type TerminateFn = unsafe extern "system" fn(HANDLE, u32) -> i32;
+static TERMINATE: AtomicUsize = AtomicUsize::new(0);
+unsafe extern "system" fn terminate(process: HANDLE, code: u32) -> i32 {
+    if process as isize == -1 {
+        end();
+    }
+    unsafe { std::mem::transmute::<usize, TerminateFn>(TERMINATE.load(Acquire))(process, code) }
+}
+
+/// Looks at what the layer (and SDL) writes from now on; false when nothing can be.
+pub(crate) fn install() -> bool {
+    // SAFETY: loaded images; each stand-in has its function's signature and
+    // this module is pinned.
+    let any = unsafe {
+        let exe = GetModuleHandleW(std::ptr::null()) as usize;
+        let sdl = GetModuleHandleA(c"SDL3.dll".as_ptr().cast()) as usize;
+        if let Some(slot) = import(exe, b"TerminateProcess") {
+            redirect(slot, terminate as *const () as usize, &TERMINATE);
+        }
+        let to = [write::<0> as *const () as usize, write::<1> as *const () as usize];
+        let mut any = false;
+        for (i, base) in [exe, sdl].into_iter().enumerate() {
+            if base != 0 && let Some(slot) = import(base, b"WriteFile") {
+                any |= redirect(slot, to[i], &WRITE[i]);
+            }
+        }
+        any
+    };
+    if any {
+        std::thread::spawn(run);
+    }
+    any
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_triggers_of_a_report_change() {
+        let a = [0x21, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+        for (id, len, c) in [(2u8, 64usize, 1usize), (2, 48, 1), (0x31, 78, 3), (0x31, 547, 3)] {
+            let mut r: Vec<u8> = (0..len).map(|i| i as u8).collect();
+            (r[0], r[c]) = (id, 0x03);
+            let was = r.clone();
+            assert_eq!((common(&r), triggers(&r, c)), (Some(c), [None; 2]));
+            set(&mut r, c, [Some(a), None]);
+            assert_eq!(triggers(&r, c), [Some(a), None]);
+            for i in 0..len {
+                let ours = i == c || (c + 21..c + 32).contains(&i) || (c == 3 && (74..78).contains(&i));
+                assert!(ours || r[i] == was[i], "{i}");
+            }
+            if c == 3 {
+                assert_eq!(r[74..78], crc32(&[&[0xA2], &r[..74]]).to_le_bytes());
+            }
+        }
+        assert_eq!(crc32(&[b"1234", b"56789"]), 0xCBF4_3926);
+        assert!(common(&[2; 32]).is_none() && common(&[0x31; 77]).is_none() && common(&[5; 64]).is_none() && common(&[]).is_none());
+    }
+}
