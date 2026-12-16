@@ -24,6 +24,8 @@ const VK_DELETE: u32 = 0x2E;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Page {
     Main,
+    /// One of [`PARTS`].
+    Part(usize),
     Menu,
 }
 
@@ -36,9 +38,11 @@ enum Row {
     Reset,
 }
 
-/// The main page, each part under its heading.
-const PARTS: [(&str, &[Row]); 6] = [
-    ("All", &[Row::Choice(s::STYLE)]),
+/// The main page: one choice for everything, then the other pages.
+const MAIN_ROWS: [Row; 6] =
+    [Row::Choice(s::STYLE), Row::Open(Page::Part(0)), Row::Open(Page::Part(1)), Row::Open(Page::Part(2)), Row::Open(Page::Part(3)), Row::Open(Page::Menu)];
+/// A page each, by its name.
+const PARTS: [(&str, &[Row]); 4] = [
     ("Weapons", &[
         Row::Choice(s::WEAPON_STRENGTH),
         Row::Choice(s::PULL),
@@ -67,15 +71,13 @@ const PARTS: [(&str, &[Row]); 6] = [
         Row::Choice(s::PEDALS),
     ]),
     ("Boats", &[Row::Choice(s::BOAT_GAS), Row::Choice(s::BOAT_ENGINE), Row::Choice(s::BOAT_FREE)]),
-    ("Menu", &[Row::Open(Page::Menu)]),
 ];
 const MENU_ROWS: [Row; 8] =
     [Row::Choice(s::LANGUAGE), Row::Choice(s::COLOURS), Row::Choice(s::SIZE), Row::Choice(s::PLACE), Row::Choice(s::OPACITY), Row::Key, Row::Pad, Row::Reset];
 
-const ROW: f32 = 0.024;
-const HEADING: f32 = 0.022;
-/// The list's height on every page, so nothing jumps: the main page's.
-const BODY: f32 = ROW * 26.0 + HEADING * 6.0;
+const ROW: f32 = 0.030;
+/// The list's height on every page, so nothing jumps: the longest page's.
+const BODY: f32 = ROW * 8.0 + 0.004;
 /// Rows on screen at once where there are no headings; a longer list scrolls.
 const VISIBLE: usize = (BODY / ROW) as usize;
 
@@ -124,7 +126,8 @@ static MENU: Mutex<Menu> = Mutex::new(Menu {
 impl Menu {
     fn rows(&self) -> Vec<Row> {
         match self.page {
-            Page::Main => PARTS.iter().flat_map(|(_, rows)| rows.iter().copied()).collect(),
+            Page::Main => MAIN_ROWS.to_vec(),
+            Page::Part(i) => PARTS[i].1.to_vec(),
             Page::Menu => MENU_ROWS.to_vec(),
         }
     }
@@ -137,7 +140,7 @@ impl Menu {
         self.top = 0;
         self.sel = match page {
             Page::Main => self.main_sel,
-            Page::Menu => 0,
+            _ => 0,
         };
     }
 
@@ -266,6 +269,7 @@ impl Menu {
             }
             Row::Open(Page::Menu) => all("Menu settings", ">".into(), "Colours, language, size, place, keys, reset.", false),
             Row::Reset => all("Reset everything", "Enter".into(), "All settings of this mod back to their defaults.", false),
+            Row::Open(Page::Part(i)) => all(PARTS[i].0, ">".into(), "Opens this page. Every effect can be switched off.", false),
             Row::Open(Page::Main) => Default::default(),
         }
     }
@@ -437,7 +441,7 @@ fn draw(menu: &mut Menu, api: &Api) {
     let (base_ink, dim) = (solid(theme.ink), solid(theme.dim));
     let rows = menu.rows();
     menu.sel = menu.sel.min(rows.len() - 1);
-    let visible = if menu.page == Page::Main { rows.len() } else { VISIBLE };
+    let visible = rows.len().min(VISIBLE);
     menu.top = menu.top.clamp(menu.sel.saturating_sub(visible - 1), menu.sel).min(rows.len().saturating_sub(visible));
     let a = aspect();
     // Never bigger than the window.
@@ -460,6 +464,7 @@ fn draw(menu: &mut Menu, api: &Api) {
     }
     let title = match menu.page {
         Page::Main => "ENHANCED TRIGGERS".to_owned(),
+        Page::Part(i) => lang::heading(PARTS[i].0),
         Page::Menu => lang::heading("Menu settings"),
     };
     pen.text(&title, P, 0.014, 0.024, WHITE, 0);
@@ -480,15 +485,6 @@ fn draw(menu: &mut Menu, api: &Api) {
 
     let mut at = HEAD;
     for (i, &row) in rows.iter().enumerate().skip(menu.top).take(visible) {
-        if menu.page == Page::Main
-            && let Some((heading, _)) = PARTS.iter().find(|(_, rows)| rows[0] == row)
-        {
-            let heading = lang::heading(heading);
-            pen.text(&heading, P, at + 0.008, 0.0145, solid(theme.from), 0);
-            let from = (P + 0.012 + lang::width(&heading) * 0.0145).max(0.095);
-            pen.rect(from, at + 0.0165, W - from - P, 0.001, theme.from << 8 | 0x60);
-            at += HEADING;
-        }
         let sel = i == menu.sel;
         if sel {
             pen.rect(P * 0.5, at, W - P, ROW, theme.to << 8 | 0x48);
@@ -519,7 +515,8 @@ fn draw(menu: &mut Menu, api: &Api) {
         }
     }
     let main = menu.page == Page::Main;
-    let (act, leave) = if main { ("change", "close") } else { ("choose", "back") };
+    let act = if matches!(rows[menu.sel], Row::Choice(_)) { "change" } else { "choose" };
+    let leave = if main { "close" } else { "back" };
     let key = if main { close_with() } else { "Backspace".to_owned() };
     let keys = format!("Enter / X: {}    Del / {}: {}    {key} / O: {}", tr(act), tr("Square"), tr("default"), tr(leave));
     pen.text(&keys, P, foot + 0.057, fit(&keys, 0.015, LINE), dim, 0);
@@ -542,7 +539,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 26), (Page::Menu, 8)] {
+            for (page, rows) in [(Page::Main, 6), (Page::Part(0), 7), (Page::Part(1), 8), (Page::Part(2), 6), (Page::Part(3), 3), (Page::Menu, 8)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();
@@ -559,11 +556,25 @@ mod tests {
         let known = |t: &str| t == "vice city" || lang::CODES.contains(&t) || t.ends_with('%');
         assert!(missing.iter().all(|t| known(t)), "{:?}", missing.iter().filter(|t| !known(t)).collect::<Vec<_>>());
         // The chosen option reaches the triggers; Delete brings the default back.
-        { let mut m = MENU.lock().unwrap(); m.page = Page::Main; m.sel = 13; }
+        { let mut m = MENU.lock().unwrap(); m.page = Page::Part(1); m.sel = 5; }
         press(&[VK_RIGHT]);
         assert_eq!(settings::options().brake, 3);
         press(&[VK_DELETE]);
         assert_eq!(settings::options(), crate::trigger::Options::default());
+        // Back to the main page, where it was left; every page opens from there.
+        { let mut m = MENU.lock().unwrap(); m.page = Page::Main; m.sel = 0; }
+        for part in 0..PARTS.len() {
+            press(&[VK_DOWN, VK_RETURN]);
+            assert_eq!(MENU.lock().unwrap().page, Page::Part(part));
+            press(&[VK_BACK]);
+            let m = MENU.lock().unwrap();
+            assert_eq!((m.page, m.sel), (Page::Main, part + 1));
+        }
+        // Every choice is on some page, once.
+        let mut all: Vec<usize> = MAIN_ROWS.iter().chain(&MENU_ROWS).chain(PARTS.iter().flat_map(|p| p.1))
+            .filter_map(|r| if let Row::Choice(i) = r { Some(*i) } else { None }).collect();
+        all.sort();
+        assert_eq!(all, (0..CHOICES.len()).collect::<Vec<_>>());
         press(&[VK_BACK]);
         assert_eq!(shot(), "");
     }
