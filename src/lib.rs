@@ -6,6 +6,7 @@
 
 mod ammo;
 mod feel;
+mod fishing;
 mod gym;
 mod inputs;
 mod lang;
@@ -23,12 +24,13 @@ mod vh;
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::*};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
 
 use windows_sys::Win32::Foundation::HMODULE;
 use windows_sys::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleFileNameW, GetModuleHandleExW,
 };
+use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::SystemServices::{DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH};
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 
@@ -47,11 +49,19 @@ pub(crate) enum Problem {
     Failed,
 }
 
+/// When the script last ran (ms; 0: not yet). The pause menu, the map in it, holds scripts.
+static RAN: AtomicU64 = AtomicU64::new(0);
+
+fn paused() -> bool {
+    let ran = RAN.load(Relaxed);
+    ran != 0 && unsafe { GetTickCount64() }.wrapping_sub(ran) > 400
+}
+
 /// What the triggers are to go by now.
 pub(crate) fn now() -> feel::Now {
     let (wheel, brake_at_end, pulls) = pad::for_triggers();
     let now = title::now(pulls);
-    feel::Now { wheel, brake_at_end, gym: gym::now(now.titles, now.in_vehicle, pulls), hit: gym::hit(), ..now }
+    feel::Now { paused: paused(), wheel, brake_at_end, gym: gym::now(now.titles, now.in_vehicle, pulls), hit: gym::hit(), fishing: fishing::now(now.titles, now.in_vehicle, pulls), ..now }
 }
 
 static SCRIPT: AtomicUsize = AtomicUsize::new(0);
@@ -120,11 +130,13 @@ unsafe extern "C" fn script() {
     loop {
         // After a reload the script runs again; an older one left over idles.
         if TURN.load(Acquire) == turn {
+            RAN.store(unsafe { GetTickCount64() }, Relaxed);
             menu::frame(api);
             let (weapon, gun) = title::gun();
             ammo::poll(api, weapon, gun);
             ride::poll(api, title::driving());
             gym::poll(api);
+            fishing::poll(api, weapon);
         }
         api.wait();
     }

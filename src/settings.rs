@@ -60,8 +60,16 @@ pub(crate) const KETTLEBELL: usize = 32;
 pub(crate) const GYM_BUZZ: usize = 33;
 pub(crate) const GYM_HIT: usize = 34;
 pub(crate) const GYM_LEGS: usize = 35;
+pub(crate) const ROD: usize = 36;
+pub(crate) const BITE: usize = 37;
+pub(crate) const LINE_CUT: usize = 38;
+pub(crate) const LEVERS: usize = 39;
+pub(crate) const PLANE_ENGINE: usize = 40;
+pub(crate) const AIR_START: usize = 41;
+pub(crate) const HELI_UP: usize = 42;
+pub(crate) const HELI_DOWN: usize = 43;
 
-pub(crate) const CHOICES: [Choice; 36] = [
+pub(crate) const CHOICES: [Choice; 44] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -100,6 +108,14 @@ pub(crate) const CHOICES: [Choice; 36] = [
     choice("gym_struggle_buzz", "Too heavy: L2 and R2 buzz", BUZZES, 2, "While your character can hardly get the weight up."),
     choice("gym_hit_jolt", "Hit by the bar: jolt", BUZZES, 2, "When you let a weight down too fast."),
     choice("gym_leg_jolt", "Leg machines: short jolt", SWITCH, 1, "When you let go of a leg extension and the weight falls back."),
+    choice("fishing_rod", "Rod: L2 and R2 resistance", SWITCH, 1, "L2 holds the rod, R2 gets heavier the further you pull back."),
+    choice("fishing_bite", "Bite: jolt", BUZZES, 2, "A light tremble: too early. A strong jolt: press R2."),
+    choice("fishing_line_cut", "Cutting the line: two snips", SWITCH, 1, "When you cut the line with circle."),
+    choice("plane_levers", "Plane: L2 and R2 resistance", &["off", "light", "medium"], 1, "R2 pushes the throttle forward, L2 back."),
+    choice("plane_engine_buzz", "Take-off: R2 buzz", BUZZES, 2, "The engine at full throttle, until the plane is fast."),
+    choice("plane_start", "Engine start: R2", SWITCH, 1, "Plane: a lever pushed forward. Helicopter: a switch that clicks."),
+    choice("helicopter_up", "Helicopter: R2 resistance", &["off", "light", "medium", "firm"], 2, "The lever at the seat, pulled up to climb."),
+    choice("helicopter_down", "Helicopter: L2 resistance", &["off", "light", "medium", "firm"], 2, "The same lever, let down to sink."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -186,6 +202,13 @@ pub(crate) fn options() -> Options {
         gym_buzz: value(GYM_BUZZ),
         gym_hit: value(GYM_HIT),
         gym_legs: on(GYM_LEGS),
+        rod: on(ROD),
+        bite: value(BITE),
+        line_cut: on(LINE_CUT),
+        levers: value(LEVERS),
+        plane_engine: value(PLANE_ENGINE),
+        air_start: on(AIR_START),
+        heli: [value(HELI_DOWN), value(HELI_UP)],
     }
 }
 

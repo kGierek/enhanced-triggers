@@ -13,7 +13,9 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Driving:** the brake gets firmer the further you press and buzzes gently at the end; R2 buzzes when you pull away hard
 - **Motorcycles and bicycles:** a throttle spring on motorcycles, light pedals on bicycles
 - **Boats:** a light throttle lever and a deep engine buzz on R2, and no brake on L2
+- **Planes and helicopters:** L2 and R2 are the throttle lever, back and forward, heavier in helicopters, R2 buzzes with the engine as a plane takes off, and the engine starts with a lever (plane) or a switch (helicopter)
 - **Gym:** weights feel heavier with the load and as your character gets tired, both triggers shake when a weight is too heavy and jolt when you drop it; tired arms tremble when you hold a weight up or hang from a bar; kettlebells are heavy at the bottom and light at the top
+- **Fishing:** the rod pulls back harder the further you wind up, a light tremble is a nibble and a strong jolt is the bite, the fish jerks L2 when you hook it, and cutting the line gives two snips
 - **Free when it should be:** no resistance in the weapon wheel, and the car-starting minigame keeps the game's own triggers
 - **Everything is optional:** each effect can be switched off; weapons, cars and motorcycles each have their own strength, and so does every vibration
 - **Menu for keyboard and controller:** 5 colour themes, adjustable size, position and background

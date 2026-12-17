@@ -187,6 +187,7 @@ fn on_report(pid: u16, report: &mut [u8], edges: &mut Edges) {
     if matches!(pid, 0x0CE6 | 0x0DF2) && at >= 8 {
         PULLS[0].store(u32::from(report[at - 3]), Relaxed);
         PULLS[1].store(u32::from(report[at - 2]), Relaxed);
+        crate::fishing::stick(report[at - 5], report[at - 4]);
     }
     let b = &mut report[at..at + 3];
     let now = read_buttons(b);
