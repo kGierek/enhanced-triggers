@@ -38,7 +38,7 @@ static TITLES: Mutex<[Option<Trigger>; 2]> = Mutex::new([None; 2]);
 /// When the title last let R2 go (ms).
 static R2_OFF_AT: AtomicU64 = AtomicU64::new(0);
 static DRIVING: AtomicBool = AtomicBool::new(false);
-/// The vehicle's class: seen 0 (cars), 7 (his motorcycle), 8 (bicycle), 9 (boats).
+/// The vehicle's class: seen 0 (cars), 1 (planes), 5 (his helicopter), 7 (his motorcycle), 8 (bicycle), 9 (boats).
 static CLASS: AtomicU32 = AtomicU32::new(0);
 static MOUNT: Mutex<Mount> = Mutex::new(Mount { since: 0, asked: false, started: true, ran: false, second: [false; 2] });
 
@@ -98,6 +98,9 @@ fn note(list: usize) -> bool {
     for i in 0..count as usize {
         let Some(object) = read::<usize>(objects + i * 8) else { return any };
         let Some((table, target)) = read::<usize>(object).zip(read::<u32>(object + 8)) else { continue };
+        if in_title(table) && target == 1 && let Some(strength) = read::<f32>(object + 0x10) {
+            crate::fishing::motor(strength);
+        }
         if !in_title(table) || !(2..=3).contains(&target) {
             continue;
         }
@@ -187,6 +190,15 @@ pub(crate) fn group_name(group: u32) -> &'static str {
     }
 }
 
+/// The vehicle's class, as the title last had it.
+pub(crate) fn class() -> u32 {
+    CLASS.load(Relaxed)
+}
+
+pub(crate) fn base() -> usize {
+    BASE.load(Relaxed)
+}
+
 /// Whether the player is in a vehicle, as the title last had it.
 pub(crate) fn driving() -> bool {
     DRIVING.load(Relaxed)
@@ -216,6 +228,8 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
         7 => Kind::Motorcycle,
         8 => Kind::Bicycle,
         9 => Kind::Boat,
+        1 => Kind::Plane,
+        5 => Kind::Helicopter,
         _ => Kind::Other,
     };
     let kind = if in_vehicle { crate::ride::kind().unwrap_or_else(by_class) } else { Kind::Other };
@@ -237,7 +251,7 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
     }
     // Only with the engine on: before that R2 may be the minigame's.
     let (slow, hard) = crate::ride::launch(pulls[1]);
-    let pulls_away = in_vehicle && (runs && kind == Kind::Other || kind == Kind::Boat);
+    let pulls_away = in_vehicle && (runs && kind == Kind::Other || matches!(kind, Kind::Boat | Kind::Plane));
     Now {
         titles,
         starting,
@@ -247,6 +261,8 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
         in_vehicle,
         kind,
         rolls: crate::ride::rolls(),
+        air_start: in_vehicle && crate::ride::air_start(pulls[1]),
+        switch: crate::ride::switch(),
         slow: slow && pulls_away,
         launch: hard && pulls_away,
         ..Now::default()

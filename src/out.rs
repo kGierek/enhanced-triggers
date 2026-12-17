@@ -359,6 +359,7 @@ fn run() {
     let mut told = Instant::now();
     while !ENDED.load(Acquire) && !event.is_null() {
         std::thread::sleep(Duration::from_millis(5));
+        crate::fishing::listen();
         let (h, due) = {
             let mut out = lock();
             for h in out.old.drain(..) {

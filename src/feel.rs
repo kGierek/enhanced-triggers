@@ -18,8 +18,12 @@ pub(crate) enum Start {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Now {
+    /// The pause menu is open: L2 and R2 zoom its map.
+    pub paused: bool,
     /// A weight has just fallen on the player.
     pub hit: bool,
+    /// The fishing rod is in the hands.
+    pub fishing: Option<crate::fishing::Fishing>,
     /// A set in the gym is being done.
     pub gym: Option<crate::gym::Lifting>,
     /// The last effect the title asked of L2 and of R2.
@@ -39,6 +43,10 @@ pub(crate) struct Now {
     /// The title has let R2 go for a moment now, while L2 still aims.
     pub cannot_fire: bool,
     pub starting: Option<Start>,
+    /// A plane or a helicopter waits for R2 to start it.
+    pub air_start: bool,
+    /// By a switch, not a lever.
+    pub switch: bool,
 }
 
 /// L2's and R2's bytes; `None` leaves that trigger to the layer.
@@ -48,8 +56,25 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         Style::Off => return [Some(FREE); 2],
         Style::Enhanced => {}
     }
+    // The title has let go of both there. With an effect of its own it only hangs for a
+    // moment: no change then.
+    if now.paused && now.titles.iter().all(|t| t.is_none_or(|t| t == Trigger::Off)) {
+        return now.titles.map(|title| title.map(t::encode));
+    }
     if now.hit && options.gym_hit > 0 && !now.in_vehicle {
         return [Some(t::encode(t::buzz(t::HIT, options.gym_hit))); 2];
+    }
+    if let Some(fishing) = now.fishing && !now.wheel {
+        use crate::fishing::Shake;
+        let buzz = |effect| Some(t::encode(t::buzz(effect, options.bite)));
+        return match fishing.shake {
+            Some(Shake::Nibble) if options.bite > 0 => [buzz(t::NIBBLE); 2],
+            Some(Shake::Bite) if options.bite > 0 => [buzz(t::BITE); 2],
+            Some(Shake::Pull) if options.bite > 0 => [buzz(t::PULL), Some(FREE)],
+            Some(Shake::Snip) if options.line_cut => [Some(t::encode(t::SNIP)); 2],
+            _ if options.rod => fishing.hold.map(|effect| Some(t::encode(effect))),
+            _ => now.titles.map(|title| title.map(t::encode)),
+        };
     }
     if let Some(set) = now.gym {
         if set.gives_way == 2 && options.gym_buzz > 0 {
@@ -86,7 +111,23 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
     let idle = |slot: &Option<Bytes>| slot.is_none_or(|b| b[0] == FREE[0]);
     let braking = now.titles[0].is_some_and(t::is_vehicle_brake);
     let bike = now.kind == Kind::Motorcycle;
-    if now.in_vehicle && now.kind == Kind::Bicycle {
+    let flies = now.in_vehicle && matches!(now.kind, Kind::Plane | Kind::Helicopter);
+    if flies && now.starting.is_none() {
+        // L2 pulls the throttle back, R2 pushes it forward. The title gives nothing; a
+        // weapon's stays.
+        let levers = if now.kind == Kind::Plane { [options.levers; 2] } else { options.heli };
+        let levers = levers.map(|strength| if strength > 0 { t::encode(Trigger::Feedback { position: 1, strength }) } else { FREE });
+        for ((slot, title), lever) in raw.iter_mut().zip(now.titles).zip(levers) {
+            if title.is_none_or(|e| e == Trigger::Off || t::is_vehicle_brake(e) || t::is_throttle_notch(e)) {
+                *slot = Some(lever);
+            }
+        }
+        if now.air_start && options.air_start && raw[1] == Some(levers[1]) {
+            raw[1] = Some(t::encode(if now.switch { t::START_SWITCH } else { t::START_PLANE }));
+        } else if now.launch && options.plane_engine > 0 && raw[1] == Some(levers[1]) {
+            raw[1] = Some(t::encode(t::buzz(t::BOAT_ENGINE, options.plane_engine)));
+        }
+    } else if now.in_vehicle && now.kind == Kind::Bicycle {
         // Pedals push back a little; the brake is a light lever, not while it
         // stands or is pushed back.
         let lever = options.brake > 0 && now.rolls != Rolls::Back;
@@ -149,7 +190,7 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
     std::array::from_fn(|i| {
         // Shooting from a vehicle, R2 is the weapon's.
         let shoots = i == 1 && now.starting.is_none() && matches!(now.titles[1], Some(Trigger::Weapon { .. }));
-        let strength = if !drives || shoots { weapons } else if two_wheels { bikes } else if boat { t::Intensity::Strong } else { cars };
+        let strength = if !drives || shoots { weapons } else if two_wheels { bikes } else if boat || flies { t::Intensity::Strong } else { cars };
         // A buzz has its own option (or is the title's).
         raw[i].map(|b| if b[0] == 0x26 { b } else { t::scale_encoded(b, strength) })
     })
@@ -298,6 +339,32 @@ mod tests {
     }
 
     #[test]
+    fn planes_have_two_levers() {
+        let o = Options::default();
+        let get = |now: &Now, o| wanted(now, Style::Enhanced, o);
+        let lever = |strength| Some(t::encode(Trigger::Feedback { position: 1, strength }));
+        // Nothing from the title, as in his Dodo.
+        let plane = Now { titles: [None; 2], in_vehicle: true, kind: Kind::Plane, brake_at_end: true, ..Now::default() };
+        for titles in [[None; 2], [Some(Trigger::Off); 2], [Some(BRAKE), Some(NOTCH)]] {
+            assert_eq!(get(&Now { titles, ..plane }, o), [lever(1); 2]);
+        }
+        assert_eq!(get(&Now { kind: Kind::Helicopter, ..plane }, o), [lever(2); 2]);
+        assert_eq!(get(&Now { kind: Kind::Helicopter, ..plane }, Options { heli: [1, 3], levers: 0, ..o }), [lever(1), lever(3)]);
+        assert_eq!(get(&plane, Options { levers: 0, ..o }), [Some(FREE); 2]);
+        let takes_off = Now { launch: true, slow: true, ..plane };
+        let [l2, r2] = get(&takes_off, o);
+        assert!(l2 == lever(1) && r2 == Some(t::encode(t::BOAT_ENGINE)));
+        assert_eq!(get(&takes_off, Options { plane_engine: 0, ..o }), [lever(1); 2]);
+        let starts = Now { air_start: true, ..takes_off };
+        assert_eq!(get(&starts, o), [lever(1), Some(t::encode(t::START_PLANE))]);
+        assert_eq!(get(&Now { kind: Kind::Helicopter, switch: true, ..starts }, o), [lever(2), Some(t::encode(t::START_SWITCH))]);
+        assert_eq!(get(&starts, Options { air_start: false, ..o }), get(&takes_off, o));
+        let gun = Now { titles: [Some(Trigger::Off), Some(Trigger::Weapon { start: 2, end: 6, strength: 3 })], ..plane };
+        assert_ne!(get(&gun, o)[1], lever(1), "a weapon's own");
+        assert_eq!(get(&Now { paused: true, titles: [Some(Trigger::Off); 2], ..plane }, o), [Some(FREE); 2]);
+    }
+
+    #[test]
     fn boats_have_a_lever_and_no_brake() {
         let boat = Now { titles: [Some(BRAKE), Some(NOTCH)], in_vehicle: true, kind: Kind::Boat, brake_at_end: true, ..Now::default() };
         let get = |now: &Now, o| wanted(now, Style::Enhanced, o);
@@ -317,6 +384,41 @@ mod tests {
         let gun = Now { titles: [Some(AIM), Some(Trigger::Weapon { start: 2, end: 6, strength: 3 })], group: t::group::PISTOL, ..boat };
         assert_eq!(get(&gun, o), [Some(t::encode(t::aim_of(gun.group))), Some(t::encode(t::weapon_profile(gun.group).unwrap().r2))]);
         assert_eq!(get(&Now { starting: Some(Start::Car([false; 2])), ..go }, o), [Some(t::encode(t::START_CAR[0])); 2]);
+    }
+
+    /// He had a grenade in hand and zoomed the map: its click was there.
+    #[test]
+    fn the_pause_menu_has_free_triggers() {
+        let off = [Some(Trigger::Off); 2];
+        let grenade = Now { titles: off, group: t::group::THROWN, hash: 0xC24E_18BF, ..Now::default() };
+        let rides = Now { titles: off, in_vehicle: true, kind: Kind::Bicycle, ..Now::default() };
+        for now in [grenade, rides] {
+            assert_ne!(enhanced(now), [Some(FREE); 2]);
+            assert_eq!(enhanced(Now { paused: true, ..now }), [Some(FREE); 2]);
+        }
+        let aims = Now { titles: [Some(AIM), Some(Trigger::Weapon { start: 2, end: 6, strength: 3 })], group: t::group::RIFLE, ..Now::default() };
+        assert_eq!(enhanced(Now { paused: true, ..aims }), enhanced(aims));
+    }
+
+    #[test]
+    fn fishing_has_its_own_options() {
+        use crate::fishing::{Fishing, STRIKE, Shake};
+        let o = Options::default();
+        let rod = Trigger::MultiFeedback([1; 10]);
+        let get = |shake, o| {
+            let fishing = Some(Fishing { hold: [rod, STRIKE], shake });
+            wanted(&Now { titles: [Some(Trigger::Off), Some(STRIKE)], fishing, ..Now::default() }, Style::Enhanced, o)
+        };
+        let (hold, title) = ([rod, STRIKE].map(|e| Some(t::encode(e))), [Some(FREE), Some(t::encode(STRIKE))]);
+        assert_eq!(get(None, o), hold);
+        assert_eq!(get(None, Options { rod: false, ..o }), title);
+        let bites = [0, 1, 2, 3].map(|bite| get(Some(Shake::Bite), Options { bite, ..o }));
+        assert!(bites[0] == hold && bites[1] != bites[2] && bites[2] != hold);
+        assert_ne!(get(Some(Shake::Nibble), o), bites[2]);
+        let pull = get(Some(Shake::Pull), o);
+        assert!(pull[0] != hold[0] && pull[0] != Some(FREE) && pull[1] == Some(FREE), "L2 only");
+        assert_eq!(get(Some(Shake::Snip), Options { line_cut: false, ..o }), hold);
+        assert_eq!(get(Some(Shake::Snip), o), [Some(t::encode(t::SNIP)); 2]);
     }
 
     #[test]

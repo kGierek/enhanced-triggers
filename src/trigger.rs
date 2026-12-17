@@ -317,6 +317,12 @@ pub(crate) struct Options {
     pub boat_throttle: u8,
     pub boat_engine: u8,
     pub boat_free: bool,
+    /// Planes: both levers as [`Options::bike_throttle`], the engine as one takes off (0 to
+    /// 3). Helicopters: L2 (down) and R2 (up), 0 to 3.
+    pub levers: u8,
+    pub heli: [u8; 2],
+    pub plane_engine: u8,
+    pub air_start: bool,
     /// Weights in the gym: 0 free, 1 as the title has them, 2 harder and harder
     /// ([`crate::gym::growing`]); kettlebells, which the title gives nothing.
     pub gym: u8,
@@ -328,6 +334,10 @@ pub(crate) struct Options {
     pub gym_hit: u8,
     /// A leg machine let go jolts too.
     pub gym_legs: bool,
+    /// Fishing: the rod's resistance; nibbles and bites (0 to 3); the line cut.
+    pub rod: bool,
+    pub bite: u8,
+    pub line_cut: bool,
     /// The lightest resistance on R2 while pedalling a bicycle.
     pub pedals: bool,
 }
@@ -356,12 +366,19 @@ impl Default for Options {
             boat_throttle: 1,
             boat_engine: 2,
             boat_free: true,
+            levers: 1,
+            heli: [2; 2],
+            plane_engine: 2,
+            air_start: true,
             gym: 2,
             kettlebell: true,
             gym_strength: Intensity::Strong,
             gym_buzz: 2,
             gym_hit: 2,
             gym_legs: true,
+            rod: true,
+            bite: 2,
+            line_cut: true,
             pedals: true,
         }
     }
@@ -387,6 +404,26 @@ pub(crate) const LAUNCH: Trigger = Trigger::MultiVibration {
 pub(crate) const HIT: Trigger = Trigger::MultiVibration {
     frequency: 14,
     amplitudes: [7; 10],
+};
+
+/// [`Options::bite`]: a fish tries the lure; it bites; struck, it pulls at the rod.
+pub(crate) const NIBBLE: Trigger = Trigger::MultiVibration {
+    frequency: 20,
+    amplitudes: [2; 10],
+};
+pub(crate) const BITE: Trigger = Trigger::MultiVibration {
+    frequency: 12,
+    amplitudes: [7; 10],
+};
+pub(crate) const PULL: Trigger = Trigger::MultiVibration {
+    frequency: 8,
+    amplitudes: [7; 10],
+};
+
+/// The fishing line is cut, as by scissors: two snips.
+pub(crate) const SNIP: Trigger = Trigger::MultiVibration {
+    frequency: 5,
+    amplitudes: [8; 10],
 };
 
 /// Arms that give way for a moment: less than [`HIT`].
@@ -438,6 +475,15 @@ pub(crate) fn second_click(was: bool, r2: u8) -> bool {
 /// [`Options::start_bike`]: a kick lever, heavier the further it goes, that
 /// gives way at once at the end.
 pub(crate) const START_BIKE: Trigger = Trigger::MultiFeedback([1, 1, 2, 3, 4, 5, 6, 8, 0, 0]);
+
+/// [`Options::air_start`]: a helicopter's or the Lazer's switch, one click; a plane's lever, taken hold of
+/// and pushed forward.
+pub(crate) const START_SWITCH: Trigger = Trigger::Weapon {
+    start: 3,
+    end: 5,
+    strength: 4,
+};
+pub(crate) const START_PLANE: Trigger = Trigger::MultiFeedback([1, 1, 2, 3, 3, 4, 5, 6, 0, 0]);
 
 /// [`Options::bike_throttle`]: a grip's spring, even after a little slack.
 pub(crate) fn bike_throttle(options: Options) -> Option<Trigger> {
