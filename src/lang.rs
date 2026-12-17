@@ -79,6 +79,11 @@ pub(crate) fn tr(text: &str) -> &str {
     table(now()).and_then(|t| t.get(text).copied()).unwrap_or(text)
 }
 
+/// [`tr`] of a strength, "strength: " before it.
+pub(crate) fn strength(text: &str) -> String {
+    tr(text).trim_start_matches("strength: ").to_owned()
+}
+
 /// [`tr`] of a text with `{}` in it, filled in order.
 pub(crate) fn fill(text: &str, with: &[&str]) -> String {
     let mut out = String::new();

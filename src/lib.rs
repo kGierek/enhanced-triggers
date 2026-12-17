@@ -6,6 +6,7 @@
 
 mod ammo;
 mod feel;
+mod gym;
 mod inputs;
 mod lang;
 mod loader;
@@ -49,7 +50,8 @@ pub(crate) enum Problem {
 /// What the triggers are to go by now.
 pub(crate) fn now() -> feel::Now {
     let (wheel, brake_at_end, pulls) = pad::for_triggers();
-    feel::Now { wheel, brake_at_end, ..title::now(pulls) }
+    let now = title::now(pulls);
+    feel::Now { wheel, brake_at_end, gym: gym::now(now.titles, now.in_vehicle, pulls), hit: gym::hit(), ..now }
 }
 
 static SCRIPT: AtomicUsize = AtomicUsize::new(0);
@@ -122,6 +124,7 @@ unsafe extern "C" fn script() {
             let (weapon, gun) = title::gun();
             ammo::poll(api, weapon, gun);
             ride::poll(api, title::driving());
+            gym::poll(api);
         }
         api.wait();
     }

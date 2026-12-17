@@ -39,10 +39,10 @@ enum Row {
 }
 
 /// The main page: one choice for everything, then the other pages.
-const MAIN_ROWS: [Row; 6] =
-    [Row::Choice(s::STYLE), Row::Open(Page::Part(0)), Row::Open(Page::Part(1)), Row::Open(Page::Part(2)), Row::Open(Page::Part(3)), Row::Open(Page::Menu)];
+const MAIN_ROWS: [Row; 7] =
+    [Row::Choice(s::STYLE), Row::Open(Page::Part(0)), Row::Open(Page::Part(1)), Row::Open(Page::Part(2)), Row::Open(Page::Part(3)), Row::Open(Page::Part(4)), Row::Open(Page::Menu)];
 /// A page each, by its name.
-const PARTS: [(&str, &[Row]); 4] = [
+const PARTS: [(&str, &[Row]); 5] = [
     ("Weapons", &[
         Row::Choice(s::WEAPON_STRENGTH),
         Row::Choice(s::PULL),
@@ -71,6 +71,7 @@ const PARTS: [(&str, &[Row]); 4] = [
         Row::Choice(s::PEDALS),
     ]),
     ("Boats", &[Row::Choice(s::BOAT_GAS), Row::Choice(s::BOAT_ENGINE), Row::Choice(s::BOAT_FREE)]),
+    ("Gym", &[Row::Choice(s::GYM_STRENGTH), Row::Choice(s::GYM), Row::Choice(s::GYM_BUZZ), Row::Choice(s::GYM_HIT), Row::Choice(s::GYM_LEGS), Row::Choice(s::KETTLEBELL)]),
 ];
 const MENU_ROWS: [Row; 8] =
     [Row::Choice(s::LANGUAGE), Row::Choice(s::COLOURS), Row::Choice(s::SIZE), Row::Choice(s::PLACE), Row::Choice(s::OPACITY), Row::Key, Row::Pad, Row::Reset];
@@ -254,7 +255,13 @@ impl Menu {
             Row::Choice(i) => {
                 let c = &CHOICES[i];
                 let v = settings::value(i);
-                let value = if i == s::LANGUAGE { lang::name(v) } else { shown(c.choices[usize::from(v)]) };
+                // "Strong" is another word of a buzz than of a strength in some languages.
+                let value = match c.choices[usize::from(v)] {
+                    _ if i == s::LANGUAGE => lang::name(v),
+                    "medium" if c.key.ends_with("_strength") => lang::strength("strength: medium"),
+                    "strong" if c.key.ends_with("_strength") => lang::strength("strength: strong"),
+                    other => shown(other),
+                };
                 all(c.label, marked(value, v != c.default), c.help, v != c.default)
             }
             Row::Key => {
@@ -539,7 +546,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 6), (Page::Part(0), 7), (Page::Part(1), 8), (Page::Part(2), 6), (Page::Part(3), 3), (Page::Menu, 8)] {
+            for (page, rows) in [(Page::Main, 7), (Page::Part(0), 7), (Page::Part(1), 8), (Page::Part(2), 6), (Page::Part(3), 3), (Page::Part(4), 6), (Page::Menu, 8)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();

@@ -97,6 +97,11 @@ pub(crate) fn for_triggers() -> (bool, bool, [u8; 2]) {
     (L1_HELD.load(Relaxed), L2_AT_END.load(Relaxed), [0, 1].map(|i| PULLS[i].load(Relaxed) as u8))
 }
 
+/// The buttons of the PlayStation pad held now.
+pub(crate) fn held() -> u32 {
+    HELD.load(Relaxed)
+}
+
 fn combo() -> (u32, u32) {
     let both = COMBO.load(Relaxed);
     ((both >> 32) as u32, both as u32)

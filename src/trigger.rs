@@ -317,6 +317,17 @@ pub(crate) struct Options {
     pub boat_throttle: u8,
     pub boat_engine: u8,
     pub boat_free: bool,
+    /// Weights in the gym: 0 free, 1 as the title has them, 2 harder and harder
+    /// ([`crate::gym::growing`]); kettlebells, which the title gives nothing.
+    pub gym: u8,
+    pub kettlebell: bool,
+    pub gym_strength: Intensity,
+    /// Both buzz while cross has to be pressed to get a weight up, as [`Options::brake_buzz`].
+    pub gym_buzz: u8,
+    /// Both jolt when a weight falls on the player, as [`Options::brake_buzz`].
+    pub gym_hit: u8,
+    /// A leg machine let go jolts too.
+    pub gym_legs: bool,
     /// The lightest resistance on R2 while pedalling a bicycle.
     pub pedals: bool,
 }
@@ -345,6 +356,12 @@ impl Default for Options {
             boat_throttle: 1,
             boat_engine: 2,
             boat_free: true,
+            gym: 2,
+            kettlebell: true,
+            gym_strength: Intensity::Strong,
+            gym_buzz: 2,
+            gym_hit: 2,
+            gym_legs: true,
             pedals: true,
         }
     }
@@ -364,6 +381,30 @@ pub(crate) const HOTWIRE: Trigger = Trigger::Vibration {
 pub(crate) const LAUNCH: Trigger = Trigger::MultiVibration {
     frequency: 35,
     amplitudes: [0, 0, 0, 0, 0, 0, 1, 2, 2, 2],
+};
+
+/// [`Options::gym_hit`]: rough, and wherever the triggers are: they were just let go.
+pub(crate) const HIT: Trigger = Trigger::MultiVibration {
+    frequency: 14,
+    amplitudes: [7; 10],
+};
+
+/// Arms that give way for a moment: less than [`HIT`].
+pub(crate) const JERK: Trigger = Trigger::MultiVibration {
+    frequency: 12,
+    amplitudes: [0, 0, 0, 3, 5, 5, 5, 5, 5, 5],
+};
+
+/// Hanging from a bar, tired. One of 8 could not be felt.
+pub(crate) const TREMBLE: Trigger = Trigger::MultiVibration {
+    frequency: 20,
+    amplitudes: [1, 1, 2, 2, 2, 2, 2, 2, 2, 2],
+};
+
+/// [`Options::gym_buzz`]: arms that shake. Held to the end, so only there.
+pub(crate) const STRUGGLE: Trigger = Trigger::MultiVibration {
+    frequency: 30,
+    amplitudes: [0, 0, 0, 0, 1, 2, 3, 3, 3, 3],
 };
 
 /// [`Options::boat_engine`]: slower and deeper than a car's.
