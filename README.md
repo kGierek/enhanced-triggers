@@ -73,7 +73,7 @@ Copy the log **before starting the game again**: each start overwrites it.
 - **VODKA** project: the game addresses this mod uses
 - **ViceHook** and **ViceMenu** (Ethan Aldrich): the plugin loader and the vehicle list
 
-The trigger effects come from lagman's VODKA pull request
-[#2443](https://github.com/skuza-oss/vodka/pull/2443), rebuilt as a ViceHook plugin in December 2026.
+Based on my trigger effects from VODKA pull request
+[#2443](https://github.com/skuza-oss/vodka/pull/2443), rebuilt as a ViceHook plugin.
 
 GPL-3.0-or-later, see `LICENSE`. Other licences: `THIRD-PARTY.txt`.
