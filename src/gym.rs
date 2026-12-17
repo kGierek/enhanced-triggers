@@ -262,8 +262,7 @@ impl Set {
         // Mostly the title gives a kettlebell nothing, but once it had a weight's effect.
         let kind = if self.bell && kind == Kind::Lift { Kind::Kettlebell } else { kind };
         if self.kind != Some(kind) {
-            let lowest = if self.bell { self.limbs[0][0] } else { f32::MAX };
-            *self = Self { kind: Some(kind), bell: self.bell, lowest, ..Self::NEW };
+            *self = Self { kind: Some(kind), bell: self.bell, lowest: self.lowest, ..Self::NEW };
         }
         self.last = at;
         let pressed = cross && !self.cross;
@@ -316,7 +315,10 @@ impl Set {
                     self.quickest = self.quickest.min(took);
                     let slower = (took - self.quickest) as f32 / self.quickest as f32;
                     let (moved, ms) = travel(&self.way);
-                    self.bell |= kind == Kind::Lift && moved >= SWINGS;
+                    if kind == Kind::Lift && moved >= SWINGS {
+                        self.bell = true;
+                        self.lowest = span(&self.way)[0];
+                    }
                     // The last one's: getting into place goes further (hip thrusts: 0.34 m, then 0.28).
                     if moved >= 0.2 || self.far == 0.0 {
                         self.far = moved;
@@ -632,6 +634,18 @@ mod tests {
         let bell = swing(1.15);
         assert!(bell[..32].iter().all(|s| s.0 == Kind::Lift) && bell[33..].iter().all(|&s| s == (Kind::Kettlebell, false, false)));
         assert!(swing(0.6).iter().all(|s| s.0 == Kind::Lift));
+        // Let go at the top and pressed there again at once: as light as any time.
+        let mut set = Set::NEW;
+        let mut at = 1000;
+        let mut step = |z: f32, pull: u8| {
+            at += 50;
+            let limb = set.limb([Some(z), Some(-0.9)]);
+            set.step(at, Some(Kind::Lift), [pull; 2], limb, false).unwrap()
+        };
+        (0..30).for_each(|i| { step(-0.6 + (i as f32 * 0.1).min(1.15), 255); });
+        (0..3).for_each(|_| { step(0.55, 0); });
+        let again = step(0.5, 255);
+        assert_eq!((again.kind, again.height), (Kind::Kettlebell, 2));
     }
 
     #[test]
