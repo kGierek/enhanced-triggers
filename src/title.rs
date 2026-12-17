@@ -110,10 +110,14 @@ fn note(list: usize) -> bool {
         let kind = unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(usize) -> i32>(kind)(object) };
         if let Some(effect) = trigger::decode(kind, &values) {
             let slot = (target - 2) as usize;
-            let was = TITLES.lock().unwrap_or_else(|e| e.into_inner())[slot].replace(effect);
-            any |= was != Some(effect);
-            if slot == 1 && effect == Trigger::Off && was != Some(effect) {
-                R2_OFF_AT.store(unsafe { GetTickCount64() }, Relaxed);
+            let mut titles = TITLES.lock().unwrap_or_else(|e| e.into_inner());
+            if titles[slot] != Some(effect) {
+                // Since when, before anybody can see that it is.
+                if slot == 1 && effect == Trigger::Off {
+                    R2_OFF_AT.store(unsafe { GetTickCount64() }, Relaxed);
+                }
+                titles[slot] = Some(effect);
+                any = true;
             }
         }
     }

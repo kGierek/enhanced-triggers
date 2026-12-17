@@ -60,6 +60,7 @@ Reverse: L2 like the gas = Retromarcia: L2 come il gas
 unchanged = invariato
 enhanced = migliorato
 weak = debole
+strength: weak = debole
 light weight baby = debole
 medium = medio
 strong = forte

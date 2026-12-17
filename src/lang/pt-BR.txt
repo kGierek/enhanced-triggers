@@ -60,6 +60,7 @@ Reverse: L2 like the gas = Ré: L2 como o acelerador
 unchanged = sem alterações
 enhanced = aprimorado
 weak = fraco
+strength: weak = fraco
 light weight baby = fraco
 medium = médio
 strong = forte

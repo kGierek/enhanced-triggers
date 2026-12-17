@@ -108,6 +108,8 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
     if now.titles[0] == Some(t::STARTING) {
         raw[0] = Some(t::encode(t::STARTING));
     }
+    // A weapon's effect on R2. Who drives shoots with the bumpers: R2 stays the throttle.
+    let shoots = now.starting.is_none() && matches!(now.titles[1], Some(Trigger::Weapon { .. } | Trigger::Vibration { .. }));
     let idle = |slot: &Option<Bytes>| slot.is_none_or(|b| b[0] == FREE[0]);
     let braking = now.titles[0].is_some_and(t::is_vehicle_brake);
     let bike = now.kind == Kind::Motorcycle;
@@ -188,9 +190,7 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
     let [weapons, cars, bikes] = options.strength;
     let drives = now.in_vehicle || braking;
     std::array::from_fn(|i| {
-        // Shooting from a vehicle, R2 is the weapon's.
-        let shoots = i == 1 && now.starting.is_none() && matches!(now.titles[1], Some(Trigger::Weapon { .. }));
-        let strength = if !drives || shoots { weapons } else if two_wheels { bikes } else if boat || flies { t::Intensity::Strong } else { cars };
+        let strength = if !drives || i == 1 && shoots { weapons } else if two_wheels { bikes } else if boat || flies { t::Intensity::Strong } else { cars };
         // A buzz has its own option (or is the title's).
         raw[i].map(|b| if b[0] == 0x26 { b } else { t::scale_encoded(b, strength) })
     })
@@ -336,6 +336,18 @@ mod tests {
         // The minigame is not touched by any strength.
         let play = Now { titles: [None, Some(t::HOTWIRE)], ..car };
         assert_eq!(get(&play, [Weak; 3]), [None, Some(t::encode(t::HOTWIRE))]);
+    }
+
+    /// The driver shoots with the bumpers.
+    #[test]
+    fn the_throttle_stays_while_shooting() {
+        let o = Options::default();
+        let gun = Now { titles: [Some(AIM), Some(Trigger::Weapon { start: 2, end: 6, strength: 3 })], group: t::group::SMG, in_vehicle: true, ..Now::default() };
+        let ride = Now { titles: [Some(BRAKE), Some(NOTCH)], ..gun };
+        let bike = |now: Now| wanted(&Now { kind: Kind::Motorcycle, ..now }, Style::Enhanced, o)[1];
+        assert_eq!(bike(gun), bike(ride));
+        let car = |now: Now| wanted(&Now { launch: true, ..now }, Style::Enhanced, o)[1];
+        assert_eq!(car(gun), car(ride));
     }
 
     #[test]

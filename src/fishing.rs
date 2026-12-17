@@ -123,7 +123,8 @@ impl Line {
         }
         let cut = circle && !self.circle;
         self.circle = circle;
-        let pressed = pulls[1] >= 40 && std::mem::replace(&mut self.free, pulls[1] < 40);
+        // Asked each time, so that it is known when R2 is free.
+        let pressed = std::mem::replace(&mut self.free, pulls[1] < 40) && pulls[1] >= 40;
         let rests = at.wrapping_sub(self.stick);
         self.phase = match self.phase {
             // The title takes a moment to let R2 go: 0.3 to 1.1 s.
@@ -387,7 +388,9 @@ mod tests {
         // Struck, nothing there, and cast again at once; not while R2 is just still held.
         let mut l = Line { phase: Phase::Reel(0), ..Line::NEW };
         assert_eq!(l.hold(10_000, see(off, [255, 255])), [off; 2]);
+        l.stick = 9_500;
         l.step(10_100, see(off, [255, 0]));
-        assert_eq!(l.hold(10_200, see(off, [255, 90]))[0], FAST);
+        assert_eq!(l.phase, Phase::Reel(0), "not by the 4 s");
+        assert_eq!(l.hold(10_600, see(off, [255, 90]))[0], FAST);
     }
 }
