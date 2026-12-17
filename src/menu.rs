@@ -260,6 +260,7 @@ impl Menu {
                 // "Strong" is another word of a buzz than of a strength in some languages.
                 let value = match c.choices[usize::from(v)] {
                     _ if i == s::LANGUAGE => lang::name(v),
+                    "weak" if c.key.ends_with("_strength") => lang::strength("strength: weak"),
                     "medium" if c.key.ends_with("_strength") => lang::strength("strength: medium"),
                     "strong" if c.key.ends_with("_strength") => lang::strength("strength: strong"),
                     other => shown(other),

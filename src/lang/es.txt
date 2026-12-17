@@ -60,6 +60,7 @@ Reverse: L2 like the gas = Marcha atrás: L2 como el gas
 unchanged = sin cambios
 enhanced = mejorado
 weak = débil
+strength: weak = débil
 light weight baby = débil
 medium = medio
 strong = fuerte

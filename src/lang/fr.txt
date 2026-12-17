@@ -60,6 +60,7 @@ Reverse: L2 like the gas = Recul : L2 comme le gaz
 unchanged = inchangé
 enhanced = amélioré
 weak = faible
+strength: weak = faible
 light weight baby = faible
 medium = moyen
 strong = fort
