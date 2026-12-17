@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::*};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Devices::HumanInterfaceDevice::{HIDD_ATTRIBUTES, HidD_GetAttributes};
+use windows_sys::Win32::Devices::HumanInterfaceDevice::{
+    HIDD_ATTRIBUTES, HIDP_CAPS, HIDP_STATUS_SUCCESS, HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetPreparsedData, HidP_GetCaps,
+};
 use windows_sys::Win32::Foundation::{
     CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_IO_PENDING, GetLastError, HANDLE, SetLastError,
 };
@@ -77,10 +79,14 @@ struct Out {
     /// Since when the pad has not had what it is to have.
     late: Option<Instant>,
     pid: u16,
+    /// The pad is known only from what the layer reads: it has written nothing yet.
+    silent: bool,
+    /// Such a handle that could not be written to.
+    refused: usize,
 }
 
 static OUT: Mutex<Out> =
-    Mutex::new(Out { layer: 0, own: 0, last: Vec::new(), old: Vec::new(), asked: [FREE; 2], has: [None; 2], muted: false, late: None, pid: 0 });
+    Mutex::new(Out { layer: 0, own: 0, last: Vec::new(), old: Vec::new(), asked: [FREE; 2], has: [None; 2], muted: false, late: None, pid: 0, silent: false, refused: 0 });
 /// The program ends: nothing is changed or sent any more.
 static ENDED: AtomicBool = AtomicBool::new(false);
 static CHANGED: AtomicBool = AtomicBool::new(false);
@@ -121,6 +127,7 @@ impl Out {
                 self.asked[i] = b;
             }
         }
+        self.silent = false;
         self.last.clear();
         self.last.extend_from_slice(r);
         let want = self.wanted();
@@ -175,6 +182,19 @@ impl Out {
         r
     }
 
+    /// Takes the pad behind the layer's handle `h` for its own.
+    unsafe fn open(&mut self, h: HANDLE, pid: u16, bluetooth: bool) {
+        self.close();
+        unsafe {
+            let (me, mut own) = (GetCurrentProcess(), std::ptr::null_mut());
+            if DuplicateHandle(me, h, me, &mut own, 0, 0, DUPLICATE_SAME_ACCESS) != 0 {
+                self.own = own as usize;
+            }
+        }
+        (self.layer, self.pid) = (h as usize, pid);
+        tracing::info!("pad: {} over {}", name(pid), if bluetooth { "Bluetooth" } else { "USB" });
+    }
+
     fn close(&mut self) {
         if self.own != 0 {
             self.old.push(self.own);
@@ -224,13 +244,7 @@ unsafe extern "system" fn write<const N: usize>(h: HANDLE, b: *const u8, n: u32,
         };
         let mut out = lock();
         if out.layer != h as usize {
-            out.close();
-            let (me, mut own) = (GetCurrentProcess(), std::ptr::null_mut());
-            if DuplicateHandle(me, h, me, &mut own, 0, 0, DUPLICATE_SAME_ACCESS) != 0 {
-                out.own = own as usize;
-            }
-            (out.layer, out.pid) = (h as usize, pid);
-            tracing::info!("pad: {} over {}", name(pid), if c == 1 { "USB" } else { "Bluetooth" });
+            out.open(h, pid, c == 3);
         }
         let i = NEXT.fetch_add(1, Relaxed) % KEPT;
         let mut room = ROOM[i].load(Acquire);
@@ -253,6 +267,60 @@ unsafe extern "system" fn write<const N: usize>(h: HANDLE, b: *const u8, n: u32,
         SetLastError(error);
         done
     }
+}
+
+/// A report that sets nothing, to start from: flags 0 leave the motors alone.
+fn blank(bluetooth: bool, length: usize) -> Vec<u8> {
+    let mut r = vec![0; length.max(if bluetooth { 78 } else { 48 }).min(LONGEST)];
+    if bluetooth {
+        (r[0], r[2]) = (0x31, 0x10);
+    } else {
+        r[0] = 2;
+    }
+    r
+}
+
+/// How long the pad's output reports are (0: not told).
+unsafe fn output_length(h: HANDLE) -> usize {
+    if cfg!(feature = "fakepad") {
+        return 64;
+    }
+    unsafe {
+        let mut data = 0;
+        if !HidD_GetPreparsedData(h, &mut data) {
+            return 0;
+        }
+        let mut caps: HIDP_CAPS = std::mem::zeroed();
+        let ok = HidP_GetCaps(data, &mut caps) == HIDP_STATUS_SUCCESS;
+        HidD_FreePreparsedData(data);
+        if ok { usize::from(caps.OutputReportByteLength) } else { 0 }
+    }
+}
+
+/// The layer has just read `report` from the DualSense `pid` behind `h`. It may
+/// write nothing to it until something rumbles; the triggers do not wait for that.
+///
+/// # Safety
+/// `h` is the layer's open handle.
+pub(crate) unsafe fn seen(h: HANDLE, pid: u16, report: &[u8]) {
+    let bluetooth = match (report.first(), report.len()) {
+        (Some(0x01), 64) => false,
+        (Some(0x31), 78..) => true,
+        _ => return,
+    };
+    // Busy: the next report will do.
+    let Ok(mut out) = OUT.try_lock() else { return };
+    if out.own != 0 || out.refused == h as usize || !matches!(pid, 0x0CE6 | 0x0DF2) || ENDED.load(Relaxed) {
+        return;
+    }
+    let length = unsafe { output_length(h) };
+    if length == 0 {
+        out.refused = h as usize;
+        return;
+    }
+    unsafe { out.open(h, pid, bluetooth) };
+    out.last = blank(bluetooth, length);
+    out.silent = true;
 }
 
 pub(crate) fn name(pid: u16) -> &'static str {
@@ -303,6 +371,9 @@ fn run() {
             if !unsafe { send(h, &r, event, 200) } {
                 let mut out = lock();
                 if out.own == h {
+                    if out.silent {
+                        out.refused = out.layer;
+                    }
                     tracing::info!("pad: gone, or it does not answer");
                     out.close();
                 }
@@ -372,6 +443,20 @@ pub(crate) fn install() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blank_report_sets_only_the_triggers() {
+        for (bluetooth, length, long, c) in [(false, 48, 48, 1), (false, 64, 64, 1), (true, 547, 547, 3), (true, 78, 78, 3)] {
+            let r = blank(bluetooth, length);
+            assert_eq!((r.len(), common(&r)), (long, Some(c)));
+            let out = Out { layer: 1, own: 1, last: r, old: vec![], asked: [FREE; 2], has: [None; 2], muted: false, late: None, pid: 0x0DF2, silent: true, refused: 0 };
+            let r = out.again([FREE; 2], true);
+            assert_eq!((r[c], r[c + 1], r[c + 2], r[c + 3], r[c + 10], r[c + 21]), (12, 0, 0, 0, 5, 5));
+            if bluetooth {
+                assert_eq!(r[74..78], crc32(&[&[0xA2], &r[..74]]).to_le_bytes());
+            }
+        }
+    }
 
     #[test]
     fn only_the_triggers_of_a_report_change() {

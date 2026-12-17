@@ -50,7 +50,7 @@ combination, close the game and edit `menu_key` and `menu_pad`. The names are li
 
 ## If you feel nothing
 
-- The top of the menu shows your controller and how it is connected. If it says that no DualSense was found, turn on your launcher's DualSense options and make sure that something vibrates in the game.
+- The top of the menu shows your controller and how it is connected. If it says that no DualSense was found, turn on your launcher's DualSense options, or unplug the controller and plug it in again.
 - Close Steam Input, DS4Windows and DSX. They can hide the controller or set the triggers themselves.
 
 ## Translations

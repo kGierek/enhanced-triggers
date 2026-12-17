@@ -271,11 +271,13 @@ unsafe fn ended(done: i32, handle: HANDLE, overlapped: *const OVERLAPPED, got: *
         let mut a = HIDD_ATTRIBUTES { Size: size_of::<HIDD_ATTRIBUTES>() as u32, ..Default::default() };
         // SAFETY: the caller's open handle and room for the answer.
         let ok = unsafe { HidD_GetAttributes(handle, &mut a) };
-        pid = if ok && a.VendorID == 0x054C { a.ProductID } else { 0 };
+        pid = if cfg!(feature = "fakepad") { 0x0DF2 } else if ok && a.VendorID == 0x054C { a.ProductID } else { 0 };
         DEVICE.set((handle, pid));
         EDGES.set(Edges::default());
     }
     if pid != 0 {
+        // SAFETY: the caller's open handle.
+        unsafe { crate::out::seen(handle, pid, report) };
         let mut edges = EDGES.get();
         on_report(pid, report, &mut edges);
         EDGES.set(edges);
