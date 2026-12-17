@@ -54,8 +54,14 @@ pub(crate) const BIKE_BUZZ: usize = 26;
 pub(crate) const BOAT_GAS: usize = 27;
 pub(crate) const BOAT_ENGINE: usize = 28;
 pub(crate) const BOAT_FREE: usize = 29;
+pub(crate) const GYM_STRENGTH: usize = 30;
+pub(crate) const GYM: usize = 31;
+pub(crate) const KETTLEBELL: usize = 32;
+pub(crate) const GYM_BUZZ: usize = 33;
+pub(crate) const GYM_HIT: usize = 34;
+pub(crate) const GYM_LEGS: usize = 35;
 
-pub(crate) const CHOICES: [Choice; 30] = [
+pub(crate) const CHOICES: [Choice; 36] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -88,6 +94,12 @@ pub(crate) const CHOICES: [Choice; 30] = [
     choice("boat_throttle", "Throttle lever: R2 resistance", &["off", "light", "medium"], 1, "The spring of the throttle lever."),
     choice("boat_engine_buzz", "Engine: R2 buzz", BUZZES, 2, "The engine at full throttle, until the boat is fast."),
     choice("boat_no_brake", "No brake: L2 free", SWITCH, 1, "A boat has no brake. Off: L2 as in a car."),
+    choice("gym_strength", "Resistance strength", &["light weight baby", "medium", "yeah buddy"], 2, STRENGTH_HELP),
+    choice("gym_weights", "Weights: L2 and R2", &["off", "unchanged", "growing"], 2, "Growing: the slower the weight goes up, the harder the next one."),
+    choice("gym_kettlebell", "Kettlebell: L2 and R2", SWITCH, 1, "The game itself gives nothing here."),
+    choice("gym_struggle_buzz", "Too heavy: L2 and R2 buzz", BUZZES, 2, "While your character can hardly get the weight up."),
+    choice("gym_hit_jolt", "Hit by the bar: jolt", BUZZES, 2, "When you let a weight down too fast."),
+    choice("gym_leg_jolt", "Leg machines: short jolt", SWITCH, 1, "When you let go of a leg extension and the weight falls back."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -168,6 +180,12 @@ pub(crate) fn options() -> Options {
         boat_throttle: value(BOAT_GAS),
         boat_engine: value(BOAT_ENGINE),
         boat_free: on(BOAT_FREE),
+        gym: value(GYM),
+        kettlebell: on(KETTLEBELL),
+        gym_strength: strength(GYM_STRENGTH),
+        gym_buzz: value(GYM_BUZZ),
+        gym_hit: value(GYM_HIT),
+        gym_legs: on(GYM_LEGS),
     }
 }
 
@@ -208,7 +226,15 @@ fn read(text: &str) {
             if !ok {
                 tracing::warn!("settings: {key} = {val} is not known; kept the default");
             }
-        } else if let Some(i) = CHOICES.iter().position(|c| c.key == key)
+            continue;
+        }
+        // As 0.1.51 and before called them.
+        let val = match (key, val) {
+            ("gym_strength", "weak") => "light weight baby",
+            ("gym_strength", "strong") => "yeah buddy",
+            _ => val,
+        };
+        if let Some(i) = CHOICES.iter().position(|c| c.key == key)
             && let Some(v) = CHOICES[i].choices.iter().position(|&c| c == val)
         {
             VALUES[i].store(v as u8, Relaxed);
@@ -257,6 +283,11 @@ mod tests {
         assert_eq!(options(), Options::default());
         read("hard_start_buzz = off\r\n");
         assert_eq!(options().launch, 0);
+        reset();
+        read("gym_strength = weak\r\n");
+        assert!(options().gym_strength != Options::default().gym_strength && text().contains("gym_strength = light weight baby\r\n"));
+        read("gym_strength = strong\r\n");
+        assert!(options() == Options::default() && text().contains("gym_strength = yeah buddy\r\n"));
         reset();
         read("brake = nonsense\r\njunk\r\n= \r\n");
         assert_eq!(options(), Options::default());

@@ -18,6 +18,10 @@ pub(crate) enum Start {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Now {
+    /// A weight has just fallen on the player.
+    pub hit: bool,
+    /// A set in the gym is being done.
+    pub gym: Option<crate::gym::Lifting>,
     /// The last effect the title asked of L2 and of R2.
     pub titles: [Option<Trigger>; 2],
     pub group: u32,
@@ -43,6 +47,28 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         Style::Game => return [None; 2],
         Style::Off => return [Some(FREE); 2],
         Style::Enhanced => {}
+    }
+    if now.hit && options.gym_hit > 0 && !now.in_vehicle {
+        return [Some(t::encode(t::buzz(t::HIT, options.gym_hit))); 2];
+    }
+    if let Some(set) = now.gym {
+        if set.gives_way == 2 && options.gym_buzz > 0 {
+            return [Some(t::encode(t::buzz(t::JERK, options.gym_buzz))); 2];
+        }
+        if (set.struggle || set.gives_way == 1) && options.gym_buzz > 0 {
+            return [Some(t::encode(t::buzz(t::STRUGGLE, options.gym_buzz))); 2];
+        }
+        if set.tremble && options.gym_buzz > 0 {
+            return [Some(t::encode(t::buzz(t::TREMBLE, options.gym_buzz))); 2];
+        }
+        let effect = match set.kind {
+            crate::gym::Kind::Kettlebell if options.kettlebell => crate::gym::growing(set),
+            crate::gym::Kind::Kettlebell => Trigger::Off,
+            _ if options.gym == 2 => crate::gym::growing(set),
+            _ if options.gym == 1 => now.titles[0].unwrap_or(Trigger::Off),
+            _ => Trigger::Off,
+        };
+        return [Some(t::scale_encoded(t::encode(effect), options.gym_strength)); 2];
     }
     let two_wheels = matches!(now.kind, Kind::Motorcycle | Kind::Bicycle);
     let boat = now.in_vehicle && now.kind == Kind::Boat;
@@ -291,6 +317,44 @@ mod tests {
         let gun = Now { titles: [Some(AIM), Some(Trigger::Weapon { start: 2, end: 6, strength: 3 })], group: t::group::PISTOL, ..boat };
         assert_eq!(get(&gun, o), [Some(t::encode(t::aim_of(gun.group))), Some(t::encode(t::weapon_profile(gun.group).unwrap().r2))]);
         assert_eq!(get(&Now { starting: Some(Start::Car([false; 2])), ..go }, o), [Some(t::encode(t::START_CAR[0])); 2]);
+    }
+
+    #[test]
+    fn the_gym_has_its_own_options() {
+        use crate::gym::{Kind as K, LIFT, Lifting, growing};
+        let title = Trigger::MultiFeedback(LIFT);
+        let get = |kind, level, o| {
+            let titles = [Some(if kind == K::Kettlebell { Trigger::Off } else { title }); 2];
+            wanted(&Now { titles, gym: Some(Lifting { kind, level, height: 1, struggle: false, tremble: false, gives_way: 0 }), ..Now::default() }, Style::Enhanced, o)
+        };
+        let o = Options::default();
+        let hard = Lifting { kind: K::Lift, level: 12, height: 0, struggle: false, tremble: false, gives_way: 0 };
+        assert_eq!(get(K::Lift, 0, o), [Some(t::encode(title)); 2], "starts as the title's");
+        assert_eq!(get(K::Lift, 12, o), [Some(t::encode(growing(hard))); 2]);
+        assert_eq!(get(K::Lift, 12, Options { gym: 1, ..o }), [Some(t::encode(title)); 2]);
+        assert_eq!(get(K::Lift, 12, Options { gym: 0, ..o }), [Some(FREE); 2]);
+        assert_eq!(get(K::Kettlebell, 12, Options { gym: 0, ..o }), get(K::Lift, 12, o));
+        assert_eq!(get(K::Kettlebell, 12, Options { kettlebell: false, ..o }), [Some(FREE); 2]);
+        let fell = Now { titles: [Some(Trigger::Off); 2], hit: true, ..Now::default() };
+        let jolt = [0, 1, 2, 3].map(|gym_hit| wanted(&fell, Style::Enhanced, Options { gym_hit, ..o }));
+        assert_eq!(jolt[0], [Some(FREE); 2]);
+        assert!(jolt[1..].iter().all(|b| b[0].unwrap()[0] == 0x26) && jolt[1] != jolt[2] && jolt[2] != jolt[3]);
+        let pushing = Now { titles: [Some(title); 2], gym: Some(Lifting { struggle: true, ..hard }), ..Now::default() };
+        let buzz = [0, 1, 2, 3].map(|gym_buzz| wanted(&pushing, Style::Enhanced, Options { gym_buzz, ..o })[0]);
+        assert_eq!(buzz[0], Some(t::encode(growing(hard))));
+        assert!(buzz[1..].iter().all(|b| b.unwrap()[0] == 0x26) && buzz[1] != buzz[2] && buzz[2] != buzz[3]);
+        let hanging = Now { titles: [Some(title); 2], gym: Some(Lifting { tremble: true, ..hard }), ..Now::default() };
+        let light = [0, 1, 2, 3].map(|gym_buzz| wanted(&hanging, Style::Enhanced, Options { gym_buzz, ..o })[0]);
+        assert!(light[0] == buzz[0] && (1..4).all(|i| light[i] != buzz[i] && light[i] != light[i - 1]));
+        let spent = |gives_way, gym_buzz| {
+            let set = Lifting { tremble: true, gives_way, ..hard };
+            wanted(&Now { titles: [Some(title); 2], gym: Some(set), ..Now::default() }, Style::Enhanced, Options { gym_buzz, ..o })[0]
+        };
+        assert_eq!([spent(0, 2), spent(1, 2), spent(2, 0)], [light[2], buzz[2], buzz[0]]);
+        assert!(![light[2], buzz[2], jolt[2][0]].contains(&spent(2, 2)), "a jerk is not a drop");
+        let weak = t::Intensity::Weak;
+        assert_ne!(get(K::Lift, 12, Options { gym_strength: weak, ..o }), get(K::Lift, 12, o));
+        assert_eq!(get(K::Lift, 12, Options { strength: [weak; 3], ..o }), get(K::Lift, 12, o), "not the weapons'");
     }
 
     #[test]
