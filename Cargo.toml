@@ -1,6 +1,6 @@
 [package]
 name = "enhanced-triggers"
-version = "0.1.64"
+version = "0.1.65"
 edition = "2024"
 license = "GPL-3.0-or-later"
 publish = false
@@ -19,7 +19,8 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation", "Win32_Globalization", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Threading",
   "Win32_System_Diagnostics_Debug", "Win32_System_SystemServices", "Win32_System_IO", "Win32_Storage_FileSystem",
-  "Win32_UI_WindowsAndMessaging", "Win32_Devices_HumanInterfaceDevice", "Win32_System_SystemInformation", "Win32_Security" ] }
+  "Win32_UI_WindowsAndMessaging", "Win32_Devices_HumanInterfaceDevice", "Win32_System_SystemInformation", "Win32_Security",
+  "Win32_Devices_DeviceAndDriverInstallation" ] }
 
 [profile.release]
 opt-level = 3
