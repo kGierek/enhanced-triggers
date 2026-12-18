@@ -323,6 +323,75 @@ pub(crate) unsafe fn seen(h: HANDLE, pid: u16, report: &[u8]) {
     out.silent = true;
 }
 
+/// The pad, when the layer reads and writes it where no import of its shows it (VODKA
+/// since 0.7.7 at times, until it is plugged in again): one of the DualSenses that are
+/// plugged in, opened by us.
+fn find() {
+    use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
+        DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W, SetupDiDestroyDeviceInfoList,
+        SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
+    };
+    use windows_sys::Win32::Devices::HumanInterfaceDevice::HidD_GetHidGuid;
+    use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+    if cfg!(feature = "fakepad") {
+        return;
+    }
+    // SAFETY: plain Win32 calls with buffers of their sizes; what is opened and not
+    // kept is closed.
+    unsafe {
+        let mut hid = std::mem::zeroed();
+        HidD_GetHidGuid(&mut hid);
+        let set = SetupDiGetClassDevsW(&hid, std::ptr::null(), std::ptr::null_mut(), DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+        if set == -1 {
+            return;
+        }
+        for i in 0..64 {
+            let mut one: SP_DEVICE_INTERFACE_DATA = std::mem::zeroed();
+            one.cbSize = size_of::<SP_DEVICE_INTERFACE_DATA>() as u32;
+            if SetupDiEnumDeviceInterfaces(set, std::ptr::null(), &hid, i, &mut one) == 0 {
+                break;
+            }
+            // Room for a long path, aligned for the struct.
+            let mut room = [0u64; 256];
+            let detail = room.as_mut_ptr().cast::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>();
+            (*detail).cbSize = size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
+            let ok = SetupDiGetDeviceInterfaceDetailW(set, &one, detail, size_of_val(&room) as u32, std::ptr::null_mut(), std::ptr::null_mut());
+            if ok == 0 {
+                continue;
+            }
+            let h = CreateFileW(
+                (&raw const (*detail).DevicePath).cast(),
+                GENERIC_READ | GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_OVERLAPPED,
+                std::ptr::null_mut(),
+            );
+            if h == INVALID_HANDLE_VALUE {
+                continue;
+            }
+            let (pid, length) = (pad_of(h), output_length(h));
+            let mut out = lock();
+            if pid == 0 || length == 0 || out.own != 0 || ENDED.load(Relaxed) {
+                drop(out);
+                CloseHandle(h);
+                continue;
+            }
+            // Over Bluetooth its reports are the long ones.
+            let bluetooth = length > 64;
+            tracing::info!("pad: none seen from the layer, so opened by the mod");
+            // Kept open: its number is the layer's in `open`, and no other file gets it.
+            out.open(h, pid, bluetooth);
+            out.last = blank(bluetooth, length);
+            out.silent = true;
+            break;
+        }
+        SetupDiDestroyDeviceInfoList(set);
+    }
+}
+
 pub(crate) fn name(pid: u16) -> &'static str {
     if pid == 0x0DF2 { "DualSense Edge" } else { "DualSense" }
 }
@@ -357,7 +426,14 @@ fn run() {
     // SAFETY: an event of our own.
     let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
     let mut told = Instant::now();
+    let start = Instant::now();
+    let mut looked: Option<Instant> = None;
     while !ENDED.load(Acquire) && !event.is_null() {
+        // The layer has had time to show its pad; else every 5 s.
+        if start.elapsed() >= Duration::from_secs(5) && looked.is_none_or(|at| at.elapsed() >= Duration::from_secs(5)) && lock().own == 0 {
+            looked = Some(Instant::now());
+            find();
+        }
         std::thread::sleep(Duration::from_millis(5));
         crate::fishing::listen();
         let (h, due) = {
