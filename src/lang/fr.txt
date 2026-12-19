@@ -191,3 +191,5 @@ Kickdown tap = Tape de kickdown
 with the limiter = avec le limiteur
 A short tap when R2 passes the notch, or reaches full gas without one. With the limiter: strong, only while the notch is on. = Une petite tape quand R2 passe le cran, ou atteint le plein gaz sans cran. Avec le limiteur : forte, seulement quand le cran est actif.
 A fast motorcycle at full gas from a standstill, until it is rolling fast. = Une moto rapide à fond depuis l'arrêt, jusqu'à ce qu'elle roule vite.
+Pulling away hard backwards: L2 buzz = Départ à fond en marche arrière : vibration L2
+A fast car at full L2 from a standstill, reversing. = Une voiture rapide, L2 à fond depuis l'arrêt, en marche arrière.

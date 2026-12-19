@@ -247,8 +247,8 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
             raw[1] = Some(t::encode(t::buzz(if boat { t::BOAT_ENGINE } else { t::LAUNCH }, launch)));
         }
         // Pulling away hard backwards: L2, as the gas then.
-        if now.launch_back && options.launch > 0 && now.starting.is_none() && !braking && now.kind == Kind::Other && !now.heavy {
-            raw[0] = Some(t::encode(t::buzz(t::LAUNCH, options.launch)));
+        if now.launch_back && options.back_launch > 0 && now.starting.is_none() && !braking && now.kind == Kind::Other && !now.heavy {
+            raw[0] = Some(t::encode(t::buzz(t::LAUNCH, options.back_launch)));
         }
         // Off the ground: the wheels turn free, and nothing brakes. Down again: a jolt.
         // Cars only: a motorcycle's wheelie has a wheel off the ground too.
@@ -425,6 +425,8 @@ mod tests {
         let back_go = Now { titles: [Some(Trigger::Off); 2], launch_back: true, ..car };
         assert_eq!(wanted(&back_go, Style::Enhanced, o)[0], Some(t::encode(t::buzz(t::LAUNCH, 2))));
         assert_ne!(wanted(&Now { titles: [Some(BRAKE), Some(NOTCH)], ..back_go }, Style::Enhanced, o)[0], Some(t::encode(t::buzz(t::LAUNCH, 2))));
+        assert_ne!(wanted(&back_go, Style::Enhanced, Options { back_launch: 0, ..o })[0], Some(t::encode(t::buzz(t::LAUNCH, 2))), "its own option");
+        assert_eq!(wanted(&back_go, Style::Enhanced, Options { back_launch: 3, launch: 0, ..o })[0], Some(t::encode(t::buzz(t::LAUNCH, 3))));
         // A fast motorcycle pulling away: its own option.
         let bike_go = Now { kind: Kind::Motorcycle, launch: true, ..car };
         assert_eq!(wanted(&bike_go, Style::Enhanced, o)[1], Some(t::encode(t::buzz(t::LAUNCH, 2))));

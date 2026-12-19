@@ -61,6 +61,7 @@ const PARTS: [(&str, &[Row]); 7] = [
         Row::Choice(s::BRAKE),
         Row::Choice(s::BUZZ),
         Row::Choice(s::REVERSE),
+        Row::Choice(s::BACK_LAUNCH),
         Row::Choice(s::HEAVY_BRAKE),
         Row::Choice(s::BURNOUT),
         Row::Choice(s::AIR_FREE),
@@ -570,7 +571,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 9), (Page::Part(0), 7), (Page::Part(1), 19), (Page::Part(2), 10), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Menu, 8)] {
+            for (page, rows) in [(Page::Main, 9), (Page::Part(0), 7), (Page::Part(1), 20), (Page::Part(2), 10), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Menu, 8)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();

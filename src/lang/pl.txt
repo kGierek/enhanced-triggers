@@ -191,3 +191,5 @@ Kickdown tap = Kickdown: puknięcie
 with the limiter = z ogranicznikiem
 A short tap when R2 passes the notch, or reaches full gas without one. With the limiter: strong, only while the notch is on. = Krótkie puknięcie, gdy R2 minie próg albo dojdzie do pełnego gazu bez progu. Z ogranicznikiem: mocne, tylko gdy próg jest włączony.
 A fast motorcycle at full gas from a standstill, until it is rolling fast. = Szybki motor na pełnym gazie z miejsca, dopóki się nie rozpędzi.
+Pulling away hard backwards: L2 buzz = Mocne ruszanie do tyłu: wibracja L2
+A fast car at full L2 from a standstill, reversing. = Szybkie auto z L2 wciśniętym do końca z miejsca, na wstecznym.
