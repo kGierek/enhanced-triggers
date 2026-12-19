@@ -255,7 +255,14 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
     }
     // Only with the engine on: before that R2 may be the minigame's.
     let (slow, hard) = crate::ride::launch(pulls[1]);
-    let pulls_away = in_vehicle && (runs && kind == Kind::Other || matches!(kind, Kind::Boat | Kind::Plane));
+    let air = crate::ride::air();
+    let o = crate::settings::options();
+    let car = in_vehicle && matches!(kind, Kind::Other | Kind::Motorcycle);
+    let engine = if car { crate::ride::engine(pulls[1], o.cough, o.limit) } else { (false, false) };
+    let fast = in_vehicle && crate::ride::fast(kind);
+    // A motorcycle only when it is a fast one: a scooter's wheel hardly spins.
+    let pulls_away = in_vehicle && (runs && kind == Kind::Other || matches!(kind, Kind::Boat | Kind::Plane) || kind == Kind::Motorcycle && fast);
+    let back = crate::ride::launch_back(pulls[0]).1;
     Now {
         titles,
         starting,
@@ -268,7 +275,16 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
         air_start: in_vehicle && crate::ride::air_start(pulls[1]),
         switch: crate::ride::switch(),
         slow: slow && pulls_away,
+        heavy: in_vehicle && crate::ride::heavy(),
+        burnout: in_vehicle && crate::ride::burnout(),
+        airborne: in_vehicle && air.0,
+        pulls,
+        cough: in_vehicle && engine.0,
+        limit: in_vehicle && engine.1,
+        landed: in_vehicle && air.1,
         launch: hard && pulls_away,
+        // Backwards only a fast car: there the wheels spin.
+        launch_back: back && pulls_away && kind == Kind::Other && fast,
         ..Now::default()
     }
 }

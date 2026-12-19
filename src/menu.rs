@@ -61,6 +61,17 @@ const PARTS: [(&str, &[Row]); 7] = [
         Row::Choice(s::BRAKE),
         Row::Choice(s::BUZZ),
         Row::Choice(s::REVERSE),
+        Row::Choice(s::HEAVY_BRAKE),
+        Row::Choice(s::BURNOUT),
+        Row::Choice(s::AIR_FREE),
+        Row::Choice(s::LANDING),
+        Row::Choice(s::COUGH),
+        Row::Choice(s::LIMIT),
+        Row::Choice(s::LIMITER),
+        Row::Choice(s::LIMITER_AT),
+        Row::Choice(s::KICKDOWN),
+        Row::Choice(s::REVERSE_NOTCH),
+        Row::Choice(s::REVERSE_NOTCH_AT),
     ]),
     ("Motorcycles and bicycles", &[
         Row::Choice(s::BIKE_STRENGTH),
@@ -69,6 +80,10 @@ const PARTS: [(&str, &[Row]); 7] = [
         Row::Choice(s::BIKE_BRAKE),
         Row::Choice(s::BIKE_BUZZ),
         Row::Choice(s::PEDALS),
+        Row::Choice(s::BIKE_LAUNCH),
+        Row::Choice(s::BIKE_KICKDOWN),
+        Row::Choice(s::BIKE_LIMITER),
+        Row::Choice(s::BIKE_LIMITER_AT),
     ]),
     ("Boats", &[Row::Choice(s::BOAT_GAS), Row::Choice(s::BOAT_ENGINE), Row::Choice(s::BOAT_FREE)]),
     ("Planes and helicopters", &[Row::Choice(s::AIR_START), Row::Choice(s::LEVERS), Row::Choice(s::PLANE_ENGINE), Row::Choice(s::HELI_UP), Row::Choice(s::HELI_DOWN)]),
@@ -79,10 +94,12 @@ const MENU_ROWS: [Row; 8] =
     [Row::Choice(s::LANGUAGE), Row::Choice(s::COLOURS), Row::Choice(s::SIZE), Row::Choice(s::PLACE), Row::Choice(s::OPACITY), Row::Key, Row::Pad, Row::Reset];
 
 const ROW: f32 = 0.030;
+/// Rows on screen at once; a longer list scrolls.
+const VISIBLE: usize = 8;
+/// Under the rows: a line that says there are more of them.
+const MORE: f32 = 0.022;
 /// The list's height on every page, so nothing jumps: the longest page's.
-const BODY: f32 = ROW * 8.0 + 0.004;
-/// Rows on screen at once where there are no headings; a longer list scrolls.
-const VISIBLE: usize = (BODY / ROW) as usize;
+const BODY: f32 = ROW * VISIBLE as f32 + 0.004 + MORE;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Do {
@@ -514,8 +531,12 @@ fn draw(menu: &mut Menu, api: &Api) {
     if rows.len() > visible {
         let whole = ROW * visible as f32;
         let (shown, all) = (visible as f32, rows.len() as f32);
-        pen.rect(W - 0.004, HEAD, 0.003, whole, theme.to << 8 | 0x30);
-        pen.rect(W - 0.004, HEAD + whole * menu.top as f32 / all, 0.003, whole * shown / all, solid(theme.to));
+        pen.rect(W - 0.006, HEAD, 0.005, whole, theme.to << 8 | 0x50);
+        pen.rect(W - 0.006, HEAD + whole * menu.top as f32 / all, 0.005, whole * shown / all, solid(theme.to));
+        // Said in words too: a scroll bar alone is easily missed.
+        let below = rows.len() - menu.top - visible;
+        let more = if below > 0 { format!("\u{25BC} {}: {below}", tr("More options below")) } else { format!("\u{25B2} {}", tr("More options above")) };
+        pen.text(&more, P, HEAD + whole + 0.004, fit(&more, 0.015, LINE), solid(theme.to), 0);
     }
     let foot = HEAD + BODY;
     let (help, ink) = if menu.said.is_empty() { (menu.label(rows[menu.sel]).2, base_ink) } else { (tr(menu.said).to_owned(), WARN) };
@@ -549,7 +570,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 9), (Page::Part(0), 7), (Page::Part(1), 8), (Page::Part(2), 6), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Menu, 8)] {
+            for (page, rows) in [(Page::Main, 9), (Page::Part(0), 7), (Page::Part(1), 19), (Page::Part(2), 10), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Menu, 8)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();

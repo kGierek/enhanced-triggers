@@ -68,8 +68,23 @@ pub(crate) const PLANE_ENGINE: usize = 40;
 pub(crate) const AIR_START: usize = 41;
 pub(crate) const HELI_UP: usize = 42;
 pub(crate) const HELI_DOWN: usize = 43;
+pub(crate) const LIMITER: usize = 44;
+pub(crate) const LIMITER_AT: usize = 45;
+pub(crate) const KICKDOWN: usize = 46;
+pub(crate) const BIKE_KICKDOWN: usize = 47;
+pub(crate) const REVERSE_NOTCH: usize = 48;
+pub(crate) const REVERSE_NOTCH_AT: usize = 49;
+pub(crate) const HEAVY_BRAKE: usize = 50;
+pub(crate) const BURNOUT: usize = 51;
+pub(crate) const AIR_FREE: usize = 52;
+pub(crate) const LANDING: usize = 53;
+pub(crate) const COUGH: usize = 54;
+pub(crate) const LIMIT: usize = 55;
+pub(crate) const BIKE_LIMITER: usize = 56;
+pub(crate) const BIKE_LIMITER_AT: usize = 57;
+pub(crate) const BIKE_LAUNCH: usize = 58;
 
-pub(crate) const CHOICES: [Choice; 44] = [
+pub(crate) const CHOICES: [Choice; 59] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -116,6 +131,21 @@ pub(crate) const CHOICES: [Choice; 44] = [
     choice("plane_start", "Engine start: R2", SWITCH, 1, "Plane: a lever pushed forward. Helicopter: a switch that clicks."),
     choice("helicopter_up", "Helicopter: R2 resistance", &["off", "light", "medium", "firm"], 2, "The lever at the seat, pulled up to climb."),
     choice("helicopter_down", "Helicopter: L2 resistance", &["off", "light", "medium", "firm"], 2, "The same lever, let down to sink."),
+    choice("speed_limiter", "Speed limiter: R2 notch", &["off", "on", "firm"], 0, "A bump in R2's pull, where you choose below. In VODKA builds with the PS5 limiter, R2 held there keeps the speed limit. Requested by Negpa."),
+    choice("speed_limiter_at", "Speed limiter: notch at", &["30%", "40%", "50%", "60%", "70%", "80%", "90%"], 4, "Where the notch is in R2's pull. 70%: as on the PS5."),
+    choice("kickdown_click", "Speed limiter: kickdown tap", &["off", "light", "strong"], 2, "A short tap when R2 is pushed past the notch, and the car lets go of the limit."),
+    choice("motorcycle_kickdown", "Kickdown tap", &["with the limiter", "off", "light", "strong"], 0, "A short tap when R2 passes the notch, or reaches full gas without one. With the limiter: strong, only while the notch is on."),
+    choice("reverse_notch", "Reversing: L2 notch", &["as R2", "off", "weak", "firm"], 0, "While L2 drives backwards, a notch like R2's. As R2: as strong as the speed limiter's, or none."),
+    choice("reverse_notch_at", "Reversing: L2 notch at", &["as R2", "30%", "40%", "50%", "60%", "70%", "80%", "90%"], 0, "Where L2's notch is. As R2: where the speed limiter's notch is."),
+    choice("heavy_brake", "Trucks and buses: brake", &["as a car", "firmer", "much firmer"], 1, "Trucks, buses, construction, fire and army vehicles brake heavier on L2."),
+    choice("burnout_buzz", "Burnout: R2 buzz", BUZZES, 2, "R2 shakes while the wheels spin in place, the harder the further it is pulled."),
+    choice("air_free", "In the air: L2 and R2 free", SWITCH, 1, "After a jump the wheels turn free: no resistance until they touch down."),
+    choice("landing_jolt", "Landing: jolt", BUZZES, 2, "A short thump in both triggers when the vehicle comes down from a jump."),
+    choice("damaged_engine", "Damaged engine: R2 coughs", &["off", "rarely", "normally", "often"], 0, "Below half its health the engine coughs on the gas, more often the worse it is."),
+    choice("top_speed_buzz", "Top speed: R2 buzz", &["off", "short", "constant"], 0, "At full gas, when the speed rises no more. Short: once, until you let off the gas."),
+    choice("motorcycle_limiter", "Speed limiter: R2 notch", &["as cars", "off", "weak", "firm"], 0, "The speed limiter's notch on the throttle grip, where it is for cars. As cars: as the Cars page has it."),
+    choice("motorcycle_limiter_at", "Speed limiter: notch at", &["as cars", "30%", "40%", "50%", "60%", "70%", "80%", "90%"], 0, "Where the notch is on the grip. As cars: where the Cars page has it."),
+    choice("motorcycle_hard_start_buzz", "Pulling away hard: R2 buzz", BUZZES, 2, "A fast motorcycle at full gas from a standstill, until it is rolling fast."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -172,6 +202,7 @@ fn strength(i: usize) -> Intensity {
 }
 
 pub(crate) fn options() -> Options {
+    let bike_notch = match value(BIKE_LIMITER) { 0 => value(LIMITER), n => n - 1 };
     let on = |i| value(i) != 0;
     Options {
         weapons: value(PULL),
@@ -209,6 +240,21 @@ pub(crate) fn options() -> Options {
         plane_engine: value(PLANE_ENGINE),
         air_start: on(AIR_START),
         heli: [value(HELI_DOWN), value(HELI_UP)],
+        notch: value(LIMITER),
+        notch_zone: 3 + value(LIMITER_AT),
+        reverse_notch: match value(REVERSE_NOTCH) { 0 => value(LIMITER), n => n - 1 },
+        reverse_zone: match value(REVERSE_NOTCH_AT) { 0 => 3 + value(LIMITER_AT), n => 2 + n },
+        kickdown: value(KICKDOWN),
+        bike_kickdown: match value(BIKE_KICKDOWN) { 0 if bike_notch > 0 => 2, 0 => 0, n => n - 1 },
+        heavy_brake: value(HEAVY_BRAKE),
+        burnout: value(BURNOUT),
+        air_free: on(AIR_FREE),
+        landing: value(LANDING),
+        cough: value(COUGH),
+        bike_notch,
+        bike_launch: value(BIKE_LAUNCH),
+        bike_zone: match value(BIKE_LIMITER_AT) { 0 => 3 + value(LIMITER_AT), n => 2 + n },
+        limit: value(LIMIT),
     }
 }
 
@@ -292,6 +338,38 @@ pub(crate) fn save() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn l2s_notch_follows_r2s_unless_set() {
+        reset();
+        assert_eq!((options().notch_zone, options().reverse_zone), (7, 7));
+        step(LIMITER_AT, -2);
+        assert_eq!(options().reverse_zone, 5, "as R2");
+        step(REVERSE_NOTCH_AT, 1);
+        assert_eq!((options().notch_zone, options().reverse_zone), (5, 3));
+        // Its strength too: none while R2 has none, then R2's, unless set.
+        assert_eq!(options().reverse_notch, 0);
+        step(LIMITER, 2);
+        assert_eq!(options().reverse_notch, 2, "as R2: firm");
+        step(REVERSE_NOTCH, 1);
+        assert_eq!(options().reverse_notch, 0, "off");
+        step(REVERSE_NOTCH, 1);
+        assert_eq!(options().reverse_notch, 1, "weak");
+        // The motorcycle's position follows the cars' too.
+        assert_eq!(options().bike_zone, options().notch_zone);
+        step(BIKE_LIMITER_AT, 1);
+        assert_eq!(options().bike_zone, 3);
+        // The motorcycle's kickdown: strong while a notch is on, none without, unless set.
+        reset();
+        assert_eq!(options().bike_kickdown, 0);
+        step(LIMITER, 1);
+        assert_eq!(options().bike_kickdown, 2);
+        step(BIKE_LIMITER, 1);
+        assert_eq!((options().bike_notch, options().bike_kickdown), (0, 0), "its notch off");
+        step(BIKE_KICKDOWN, 2);
+        assert_eq!(options().bike_kickdown, 1, "light, always");
+        reset();
+    }
 
     #[test]
     fn the_file_gives_back_what_was_chosen() {
