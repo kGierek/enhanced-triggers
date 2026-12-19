@@ -345,6 +345,8 @@ pub(crate) struct Options {
     pub bike_notch: u8,
     /// A fast motorcycle pulling away hard: R2's buzz, 0 off to 3 strong.
     pub bike_launch: u8,
+    /// A fast car pulling away hard backwards: L2's buzz, 0 off to 3 strong.
+    pub back_launch: u8,
     pub bike_zone: u8,
     pub limit: u8,
     pub landing: u8,
@@ -407,6 +409,7 @@ impl Default for Options {
             cough: 0,
             bike_notch: 0,
             bike_launch: 2,
+            back_launch: 2,
             bike_zone: 7,
             limit: 0,
             landing: 2,

@@ -83,8 +83,9 @@ pub(crate) const LIMIT: usize = 55;
 pub(crate) const BIKE_LIMITER: usize = 56;
 pub(crate) const BIKE_LIMITER_AT: usize = 57;
 pub(crate) const BIKE_LAUNCH: usize = 58;
+pub(crate) const BACK_LAUNCH: usize = 59;
 
-pub(crate) const CHOICES: [Choice; 59] = [
+pub(crate) const CHOICES: [Choice; 60] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -146,6 +147,7 @@ pub(crate) const CHOICES: [Choice; 59] = [
     choice("motorcycle_limiter", "Speed limiter: R2 notch", &["as cars", "off", "weak", "firm"], 0, "The speed limiter's notch on the throttle grip, where it is for cars. As cars: as the Cars page has it."),
     choice("motorcycle_limiter_at", "Speed limiter: notch at", &["as cars", "30%", "40%", "50%", "60%", "70%", "80%", "90%"], 0, "Where the notch is on the grip. As cars: where the Cars page has it."),
     choice("motorcycle_hard_start_buzz", "Pulling away hard: R2 buzz", BUZZES, 2, "A fast motorcycle at full gas from a standstill, until it is rolling fast."),
+    choice("hard_start_back_buzz", "Pulling away hard backwards: L2 buzz", BUZZES, 2, "A fast car at full L2 from a standstill, reversing."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -253,6 +255,7 @@ pub(crate) fn options() -> Options {
         cough: value(COUGH),
         bike_notch,
         bike_launch: value(BIKE_LAUNCH),
+        back_launch: value(BACK_LAUNCH),
         bike_zone: match value(BIKE_LIMITER_AT) { 0 => 3 + value(LIMITER_AT), n => 2 + n },
         limit: value(LIMIT),
     }

@@ -191,3 +191,5 @@ Kickdown tap = Kickdown-Tippen
 with the limiter = mit dem Limiter
 A short tap when R2 passes the notch, or reaches full gas without one. With the limiter: strong, only while the notch is on. = Ein kurzes Tippen, wenn R2 die Raste passiert oder ohne Raste Vollgas erreicht. Mit dem Limiter: stark, nur wenn die Raste an ist.
 A fast motorcycle at full gas from a standstill, until it is rolling fast. = Ein schnelles Motorrad mit Vollgas aus dem Stand, bis es schnell rollt.
+Pulling away hard backwards: L2 buzz = Rückwärts hart anfahren: L2-Vibration
+A fast car at full L2 from a standstill, reversing. = Ein schnelles Auto mit voll gedrücktem L2 aus dem Stand, rückwärts.
