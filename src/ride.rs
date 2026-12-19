@@ -7,11 +7,16 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed};
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 
 use crate::ammo::PLAYER_PED_ID;
-use crate::models::{BICYCLES, BOATS, DRONES, HELICOPTERS, MOTORCYCLES, PLANES, SWITCHED, VEHICLES};
+use crate::models::{BICYCLES, BOATS, DRONES, HEAVY, HELICOPTERS, MOTORCYCLES, PLANES, SWITCHED, VEHICLES};
 use crate::vh::Api;
 
 const VEHICLE_USING: u64 = 0xE5D1_5782_9F6B_52FE;
 const ENTITY_MODEL: u64 = 0x6DEF_2C9A_2589_560C;
+/// Read only for the log for now: whether they tell what their names say.
+const IN_BURNOUT: u64 = 0x03F9_F3B7_C0AF_D657;
+const ON_ALL_WHEELS: u64 = 0xD69A_B11F_F2A2_EE6A;
+const MAX_SPEED: u64 = 0x6EAD_60F4_01AD_0CBB;
+const ENGINE_HEALTH: u64 = 0xBC4D_DF7E_6F24_0053;
 const ON_BIKE: u64 = 0x94C7_4948_338D_2A83;
 const SPEED: u64 = 0x5ACC_207E_0494_5AEF;
 const SPEED_VECTOR: u64 = 0x95BE_623A_0D24_F67E;
@@ -76,6 +81,12 @@ impl Launch {
     }
 }
 
+/// The same with L2, backwards.
+pub(crate) fn launch_back(pull: u8) -> (bool, bool) {
+    static NOW: Mutex<Launch> = Mutex::new(Launch { hard: false, fast: false });
+    NOW.lock().unwrap_or_else(|e| e.into_inner()).step(pull, f32::from_bits(SPEED_NOW.load(Relaxed)), false)
+}
+
 /// Whether the vehicle is slow, and pulls away hard with R2 pressed this far.
 pub(crate) fn launch(pull: u8) -> (bool, bool) {
     static NOW: Mutex<Launch> = Mutex::new(Launch { hard: false, fast: false });
@@ -105,6 +116,154 @@ impl AirStart {
 
 /// A switch starts it, and not a lever.
 static SWITCH: AtomicBool = AtomicBool::new(false);
+/// A heavy vehicle (a truck, a bus...), by its model.
+static HEAVY_NOW: AtomicBool = AtomicBool::new(false);
+/// The wheels spin while the car is stationary (IS_VEHICLE_IN_BURNOUT; confirmed in game).
+static BURNOUT: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn burnout() -> bool {
+    BURNOUT.load(Relaxed)
+}
+
+/// How long a landing's jolt lasts, and how long a flight must have been for one.
+const LANDING_MS: u64 = 160;
+const FLIGHT_MS: u64 = 500;
+
+/// The vehicle off the ground (IS_VEHICLE_ON_ALL_WHEELS false; confirmed in game: 2 s
+/// over a ramp), and the time of landing after an actual flight.
+#[derive(Default)]
+pub(crate) struct Air {
+    since: Option<u64>,
+    landed: Option<u64>,
+}
+
+impl Air {
+    /// At `ms`, on the ground or not (`None`: not in a vehicle): (in the air, just landed).
+    pub(crate) fn step(&mut self, ground: Option<bool>, ms: u64) -> (bool, bool) {
+        match ground {
+            None => *self = Air::default(),
+            Some(false) => {
+                self.since.get_or_insert(ms);
+            }
+            Some(true) => {
+                if let Some(since) = self.since.take() && ms.wrapping_sub(since) >= FLIGHT_MS {
+                    self.landed = Some(ms);
+                }
+            }
+        }
+        // A wheel off for a moment (a kerb, a bump) is no flight.
+        let flies = self.since.is_some_and(|s| ms.wrapping_sub(s) >= FLIGHT_MS);
+        (flies, self.landed.is_some_and(|l| ms.wrapping_sub(l) < LANDING_MS))
+    }
+}
+
+static AIR: Mutex<Air> = Mutex::new(Air { since: None, landed: None });
+
+/// The title's top speed for the vehicle, and its engine's health (0 to 1), as bits.
+static TOP: AtomicU32 = AtomicU32::new(f32::NAN.to_bits());
+static HEALTH: AtomicU32 = AtomicU32::new(f32::NAN.to_bits());
+
+/// A damaged engine misfires: occasional short dropouts while the gas is applied, more
+/// frequent at lower health (below half; 0.25 measured in game after a collision with a bus).
+#[derive(Default)]
+pub(crate) struct Cough {
+    next: Option<u64>,
+    until: u64,
+}
+
+const COUGH_MS: u64 = 150;
+
+impl Cough {
+    /// `rate`: 0 off, 1 rarely, 2 normally, 3 often. Whether it coughs at `ms`.
+    pub(crate) fn step(&mut self, health: f32, gas: u8, ms: u64, rate: u8) -> bool {
+        if rate == 0 || !(health < 0.5) || gas < 40 {
+            self.next = None;
+            return ms < self.until;
+        }
+        // 7 s at half, down to 1.2 s near nothing; a little uneven, as an engine is.
+        let h = health.clamp(0.05, 0.5);
+        let base = 1200.0 + (h - 0.05) / 0.45 * 5800.0;
+        let base = base * [1.0, 1.6, 1.0, 0.6][usize::from(rate.min(3))];
+        let uneven = 700 + (ms.wrapping_mul(2_654_435_761) >> 7) % 600;
+        let next = *self.next.get_or_insert(ms + (base as u64) * uneven / 1000);
+        if ms >= next {
+            self.until = ms + COUGH_MS;
+            self.next = None;
+        }
+        ms < self.until
+    }
+}
+
+/// Full gas with the speed no longer rising, near the top speed given by the title: the engine is
+/// at its limit. Measured in game on level ground: a car levels off at 91-93% of that top speed.
+#[derive(Default)]
+pub(crate) struct Limit {
+    /// The speed every half second, the last two seconds of it.
+    seen: [(u64, f32); 5],
+    fired: Option<u64>,
+}
+
+const LIMIT_PULSE_MS: u64 = 1500;
+
+impl Limit {
+    /// `mode`: 0 off, 1 a short pulse each time, 2 as long as it lasts.
+    pub(crate) fn step(&mut self, speed: f32, top: f32, gas: u8, ms: u64, mode: u8) -> bool {
+        if ms.wrapping_sub(self.seen[4].0) >= 500 {
+            self.seen.rotate_left(1);
+            self.seen[4] = (ms, speed);
+        }
+        let old = self.seen[0];
+        let known = old.0 != 0 && ms.wrapping_sub(old.0) <= 2600;
+        let rising = speed - old.1 > 0.3;
+        let flat = mode > 0 && gas >= 242 && top > 0.0 && speed >= 0.88 * top && known && !rising;
+        if gas < 204 {
+            self.fired = None;
+        }
+        match mode {
+            2 => flat,
+            1 => {
+                if flat && self.fired.is_none() {
+                    self.fired = Some(ms);
+                }
+                gas >= 242 && self.fired.is_some_and(|f| ms.wrapping_sub(f) < LIMIT_PULSE_MS)
+            }
+            _ => false,
+        }
+    }
+}
+
+static COUGH: Mutex<Cough> = Mutex::new(Cough { next: None, until: 0 });
+static LIMIT: Mutex<Limit> = Mutex::new(Limit { seen: [(0, 0.0); 5], fired: None });
+
+/// A fast vehicle, by the top speed the title gives for it: a sports motorcycle, a sports car.
+/// The value for a sedan in game is 55.2 m/s; fast vehicles are above it.
+pub(crate) fn fast(kind: Kind) -> bool {
+    let top = f32::from_bits(TOP.load(Relaxed));
+    top >= match kind {
+        Kind::Motorcycle => 50.0,
+        _ => 60.0,
+    }
+}
+
+/// (Coughs, at the limit), now, for the gas at `gas`.
+pub(crate) fn engine(gas: u8, rate: u8, mode: u8) -> (bool, bool) {
+    let ms = unsafe { GetTickCount64() };
+    let (health, top, speed) = [HEALTH.load(Relaxed), TOP.load(Relaxed), SPEED_NOW.load(Relaxed)].map(f32::from_bits).into();
+    let cough = COUGH.lock().unwrap_or_else(|e| e.into_inner()).step(health, gas, ms, rate);
+    let limit = LIMIT.lock().unwrap_or_else(|e| e.into_inner()).step(speed, top, gas, ms, mode);
+    (cough, limit)
+}
+static GROUND: AtomicU8 = AtomicU8::new(0);
+
+/// (In the air, just landed), now.
+pub(crate) fn air() -> (bool, bool) {
+    let ground = match GROUND.load(Relaxed) { 1 => Some(true), 2 => Some(false), _ => None };
+    AIR.lock().unwrap_or_else(|e| e.into_inner()).step(ground, unsafe { GetTickCount64() })
+}
+
+pub(crate) fn heavy() -> bool {
+    HEAVY_NOW.load(Relaxed)
+}
 
 pub(crate) fn switch() -> bool {
     SWITCH.load(Relaxed)
@@ -168,12 +327,17 @@ struct Last {
     along: Along,
     rolls: Rolls,
     lines: u32,
+    /// What the probed natives said last: burnout, on all wheels, the engine's health.
+    probe: (bool, bool, f32),
+    /// The vehicle's top speed as the title estimates it, and when the speed was last logged near it.
+    top: f32,
+    near_at: u64,
 }
 
 /// From the script, each frame.
 pub(crate) fn poll(api: &Api, driving: bool) {
     static LAST: Mutex<Last> =
-        Mutex::new(Last { vehicle: [0; 2], along: Along { works: false, wrong: false }, rolls: Rolls::Unknown, lines: 0 });
+        Mutex::new(Last { vehicle: [0; 2], along: Along { works: false, wrong: false }, rolls: Rolls::Unknown, lines: 0, probe: (false, true, f32::NAN), top: f32::NAN, near_at: 0 });
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     let there = || [PLAYER_PED_ID, VEHICLE_USING, ENTITY_MODEL, ON_BIKE, SPEED, SPEED_VECTOR].iter().all(|&id| api.has(id));
     let vehicle = if driving && there() {
@@ -188,6 +352,10 @@ pub(crate) fn poll(api: &Api, driving: bool) {
         last.vehicle = vehicle;
         KIND.store(0, Relaxed);
         ROLLS.store(0, Relaxed);
+        BURNOUT.store(false, Relaxed);
+        GROUND.store(0, Relaxed);
+        HEALTH.store(f32::NAN.to_bits(), Relaxed);
+        TOP.store(f32::NAN.to_bits(), Relaxed);
         SPEED_NOW.store(f32::NAN.to_bits(), Relaxed);
         return;
     }
@@ -207,11 +375,20 @@ pub(crate) fn poll(api: &Api, driving: bool) {
         let kind = kind.or(on_bike.then_some(Kind::Motorcycle));
         KIND.store(kind.map_or(0, |k| k as u8 + 1), Relaxed);
         SWITCH.store(kind == Some(Kind::Helicopter) || SWITCHED.contains(&model), Relaxed);
+        let heavy = HEAVY.binary_search(&model).is_ok();
+        HEAVY_NOW.store(heavy, Relaxed);
         // Not the last one's speed.
         SPEED_NOW.store(f32::NAN.to_bits(), Relaxed);
         *AIR_START.lock().unwrap_or_else(|e| e.into_inner()) =
             AirStart { waits: has_start(kind, model), pulled: None };
-        tracing::info!("vehicle: model {model:#018x} is {kind:?}; on a bike by the game: {on_bike}");
+        tracing::info!("vehicle: model {model:#018x} is {kind:?}{}; on a bike by the game: {on_bike}", if heavy { ", heavy" } else { "" });
+        if api.has(MAX_SPEED) {
+            let top = f32::from_bits(api.ask(MAX_SPEED, &[a, b])[0] as u32);
+            tracing::info!("probe: estimated top speed {top:.1}");
+            last.top = top;
+            TOP.store(top.to_bits(), Relaxed);
+        }
+        last.probe = (false, true, f32::NAN);
     }
     let speed = f32::from_bits(api.ask(SPEED, &[a, b])[0] as u32);
     SPEED_NOW.store(speed.to_bits(), Relaxed);
@@ -226,11 +403,115 @@ pub(crate) fn poll(api: &Api, driving: bool) {
             tracing::info!("vehicle: {rolls:?} (speed {speed:.1}, forward {y:.1})");
         }
     }
+    // The probe: each change, in the same budget of lines.
+    let ask = |id: u64| api.has(id).then(|| api.ask(id, &[a, b])[0]);
+    let burnout = ask(IN_BURNOUT).is_some_and(|v| v & 0xFF != 0);
+    BURNOUT.store(burnout, Relaxed);
+    let ground = ask(ON_ALL_WHEELS).is_none_or(|v| v & 0xFF != 0);
+    GROUND.store(if ground { 1 } else { 2 }, Relaxed);
+    let health = ask(ENGINE_HEALTH).map_or(f32::NAN, |v| f32::from_bits(v as u32));
+    HEALTH.store(health.to_bits(), Relaxed);
+    let (was_burnout, was_ground, was_health) = last.probe;
+    // The health values observed in game range from 0 to 1, not to 1000.
+    let step = if health.abs() <= 2.0 { 0.05 } else { 50.0 };
+    let health_moved = !(was_health - health).abs().le(&step) && !(was_health.is_nan() && health.is_nan());
+    if (burnout != was_burnout || ground != was_ground || health_moved) && last.lines < 200 {
+        last.lines += 1;
+        tracing::info!("probe: burnout {burnout}, on all wheels {ground}, engine health {health:.2} (speed {speed:.1})");
+    }
+    last.probe = (burnout, ground, if health_moved { health } else { was_health });
+    // Near the top speed: how near it really gets, every 2 s.
+    let ms = unsafe { GetTickCount64() };
+    if speed > 0.8 * last.top && ms.wrapping_sub(last.near_at) >= 2000 && last.lines < 200 {
+        last.near_at = ms;
+        last.lines += 1;
+        tracing::info!("probe: speed {speed:.1} of the top {:.1} ({:.0}%)", last.top, 100.0 * speed / last.top);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_damaged_engine_coughs_the_more_often_the_worse_it_is() {
+        let count = |health: f32, rate: u8| {
+            let mut c = Cough::default();
+            let mut n = 0;
+            let mut was = false;
+            for ms in (1000..61_000).step_by(20) {
+                let now = c.step(health, 200, ms, rate);
+                n += u32::from(now && !was);
+                was = now;
+            }
+            n
+        };
+        assert_eq!(count(1.0, 2), 0, "whole");
+        assert_eq!(count(0.6, 2), 0, "above half");
+        assert_eq!(count(0.25, 0), 0, "off");
+        let (half, quarter, tenth) = (count(0.49, 2), count(0.25, 2), count(0.1, 2));
+        assert!((6..=13).contains(&half) && half < quarter && quarter < tenth, "{half} {quarter} {tenth}");
+        assert!(count(0.25, 1) < quarter && quarter < count(0.25, 3));
+        // Not without gas, and each cough is short.
+        let mut c = Cough::default();
+        assert!((1000..61_000).step_by(20).all(|ms| !c.step(0.1, 10, ms, 3)));
+        let mut c = Cough::default();
+        let on: Vec<u64> = (1000..61_000).step_by(10).filter(|&ms| c.step(0.1, 200, ms, 2)).collect();
+        assert!(on.windows(2).filter(|w| w[1] - w[0] > 10).count() > 10 && on.len() < 61 * 100 / 3);
+    }
+
+    #[test]
+    fn the_limit_buzzes_once_where_the_speed_levels_off() {
+        let top = 55.2;
+        // Rising at full gas: nothing, then level at 92%: a pulse, then quiet.
+        let mut l = Limit::default();
+        let mut speed = 40.0;
+        let mut on = vec![];
+        for ms in (1000..20_000).step_by(50) {
+            speed = (speed + 0.05f32).min(50.8);
+            on.push((ms, l.step(speed, top, 255, ms, 1)));
+        }
+        let first = on.iter().find(|(_, b)| *b).map(|(ms, _)| *ms).unwrap();
+        assert!(first > 6000, "not while it still gains: {first}");
+        let last = on.iter().rev().find(|(_, b)| *b).map(|(ms, _)| *ms).unwrap();
+        assert!(last - first < LIMIT_PULSE_MS, "one pulse");
+        // Off the gas and back: another; constant: all along.
+        assert!((20_000..21_000).step_by(50).all(|ms| !l.step(50.8, top, 100, ms, 1)), "off the gas");
+        assert!((21_000..22_000).step_by(50).any(|ms| l.step(50.8, top, 255, ms, 1)), "back on: again");
+        let constant: Vec<bool> = (22_000..30_000).step_by(50).map(|ms| l.step(50.8, top, 255, ms, 2)).collect();
+        assert!(constant[100..].iter().all(|&b| b), "constant: all along");
+        assert!(!l.step(50.8, top, 255, 30_000, 0));
+        // Far from the top: never.
+        let mut l = Limit::default();
+        assert!((1000..20_000).step_by(50).all(|ms| !l.step(30.0, top, 255, ms, 2)));
+    }
+
+    #[test]
+    fn a_flight_ends_in_one_landing() {
+        let mut a = Air::default();
+        assert_eq!(a.step(Some(true), 0), (false, false));
+        assert_eq!(a.step(Some(false), 100), (false, false), "a moment off: not yet flying");
+        assert_eq!(a.step(Some(false), 650), (true, false));
+        assert_eq!(a.step(Some(true), 2100), (false, true), "down after 2 s: a landing");
+        assert_eq!(a.step(Some(true), 2200), (false, true));
+        assert_eq!(a.step(Some(true), 2300), (false, false), "only a moment");
+        // A bump: off for 100 ms, no landing.
+        assert_eq!(a.step(Some(false), 3000), (false, false));
+        assert_eq!(a.step(Some(true), 3100), (false, false));
+        // Out of the vehicle in the air: nothing carries over.
+        a.step(Some(false), 4000);
+        assert_eq!(a.step(None, 5000), (false, false));
+        assert_eq!(a.step(Some(true), 5100), (false, false));
+    }
+
+    #[test]
+    fn heavy_ones_are_known_and_sorted() {
+        assert!(HEAVY.is_sorted());
+        // The hauler (Trucks) and the coach (Bus) are; an ordinary car is not.
+        assert!(HEAVY.binary_search(&0xA2D9_8D0B_FF75_BABB).is_ok() && HEAVY.binary_search(&0x49BC_B0CD_2D5C_EE43).is_ok());
+        assert!(HEAVY.binary_search(&0x3B06_70BE_A710_2573).is_err());
+        assert_eq!(HEAVY.len(), 27);
+    }
 
     #[test]
     fn models_are_known_by_their_id() {

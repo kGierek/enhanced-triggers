@@ -321,6 +321,33 @@ pub(crate) struct Options {
     /// 3). Helicopters: L2 (down) and R2 (up), 0 to 3.
     pub levers: u8,
     pub heli: [u8; 2],
+    /// A car's R2 has the PS5 speed limiter's notch: 0 off, 1 on, 2 firm;
+    /// in zone `notch_zone` (3 to 9: 30% to 90%); a tap past it.
+    pub notch: u8,
+    pub notch_zone: u8,
+    /// L2's notch while it reverses: 0 off, 1 on, 2 firm.
+    pub reverse_notch: u8,
+    /// Its zone (3 to 9).
+    pub reverse_zone: u8,
+    /// The kickdown's tap: 0 off, 1 light, 2 strong; on a motorcycle at full gas.
+    pub kickdown: u8,
+    pub bike_kickdown: u8,
+    /// A heavy vehicle's brake: 0 as any car's, 1 firmer, 2 much firmer.
+    pub heavy_brake: u8,
+    /// R2's buzz while the wheels spin in place: 0 off, 1 light, 2 normal, 3 strong.
+    pub burnout: u8,
+    /// In the air: both free. Down again: a jolt, 0 off to 3 strong.
+    pub air_free: bool,
+    /// A damaged engine's coughs: 0 off, 1 rarely, 2 normally, 3 often. The limit's buzz:
+    /// 0 off, 1 a short pulse, 2 constant.
+    pub cough: u8,
+    /// A motorcycle's notch on its throttle grip: 0 off, 1 on, 2 firm (as the car's, or set).
+    pub bike_notch: u8,
+    /// A fast motorcycle pulling away hard: R2's buzz, 0 off to 3 strong.
+    pub bike_launch: u8,
+    pub bike_zone: u8,
+    pub limit: u8,
+    pub landing: u8,
     pub plane_engine: u8,
     pub air_start: bool,
     /// Weights in the gym: 0 free, 1 as the title has them, 2 harder and harder
@@ -368,6 +395,21 @@ impl Default for Options {
             boat_free: true,
             levers: 1,
             heli: [2; 2],
+            notch: 0,
+            notch_zone: 7,
+            reverse_notch: 0,
+            reverse_zone: 7,
+            kickdown: 2,
+            bike_kickdown: 0,
+            heavy_brake: 1,
+            burnout: 2,
+            air_free: true,
+            cough: 0,
+            bike_notch: 0,
+            bike_launch: 2,
+            bike_zone: 7,
+            limit: 0,
+            landing: 2,
             plane_engine: 2,
             air_start: true,
             gym: 2,
@@ -401,6 +443,30 @@ pub(crate) const LAUNCH: Trigger = Trigger::MultiVibration {
 };
 
 /// [`Options::gym_hit`]: rough, and wherever the triggers are: they were just let go.
+/// Wheels spinning in place: a rough, fast shake through the whole pull.
+pub(crate) const BURNOUT: Trigger = Trigger::MultiVibration {
+    frequency: 28,
+    amplitudes: [1, 1, 1, 2, 2, 2, 2, 3, 3, 3],
+};
+
+/// The engine at its limit: a light, fast buzz at the end of the pull.
+pub(crate) const LIMIT: Trigger = Trigger::MultiVibration {
+    frequency: 45,
+    amplitudes: [0, 0, 0, 0, 0, 0, 1, 2, 2, 2],
+};
+
+/// A damaged engine's cough: one short, hard knock.
+pub(crate) const COUGH: Trigger = Trigger::MultiVibration {
+    frequency: 7,
+    amplitudes: [5; 10],
+};
+
+/// Coming down from a jump: one short, heavy thump.
+pub(crate) const LANDING: Trigger = Trigger::MultiVibration {
+    frequency: 9,
+    amplitudes: [4; 10],
+};
+
 pub(crate) const HIT: Trigger = Trigger::MultiVibration {
     frequency: 14,
     amplitudes: [7; 10],
@@ -507,6 +573,38 @@ pub(crate) const EMPTY_WEAK: Trigger = Trigger::Weapon {
     strength: 1,
 };
 
+/// The PS5 speed limiter's notch on a car's R2: one bump at about 70%, as
+/// VODKA's PS5 parity sends it. With the throttle's resistance, a firmer bump.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const LIMIT_NOTCH: Trigger = Trigger::MultiFeedback([0, 0, 0, 0, 0, 0, 0, 1, 0, 0]);
+
+/// The notch as [`Options::notch`] and [`Options::notch_zone`] ask, on a free
+/// R2 or on the pedal's resistance (`None`: no notch).
+pub(crate) fn limit_notch(options: Options, pedal: bool) -> Option<Trigger> {
+    let firm = usize::from(options.notch.checked_sub(1)?.min(1));
+    let mut zones = [u8::from(pedal); 10];
+    zones[usize::from(options.notch_zone.clamp(3, 9))] = if pedal { [3, 5] } else { [1, 3] }[firm];
+    Some(Trigger::MultiFeedback(zones))
+}
+
+/// The notch on a motorcycle's throttle grip: the grip's own spring kept, the bump a
+/// good step above it so it is felt through it.
+pub(crate) fn grip_notch(grip: Option<Trigger>, options: Options) -> Option<Trigger> {
+    let firm = usize::from(options.notch.checked_sub(1)?.min(1));
+    let Some(Trigger::Feedback { position, strength }) = grip else { return limit_notch(options, false) };
+    let mut zones = [0u8; 10];
+    zones.iter_mut().skip(usize::from(position)).for_each(|z| *z = strength);
+    let at = usize::from(options.notch_zone.clamp(3, 9));
+    zones[at] = (strength + [2, 4][firm]).min(8);
+    Some(Trigger::MultiFeedback(zones))
+}
+
+/// A kickdown: R2 pushed past the notch, or to full gas. One short tap, 1
+/// light, 2 strong.
+pub(crate) fn kickdown(level: u8) -> Trigger {
+    Trigger::MultiVibration { frequency: 8, amplitudes: [if level >= 2 { 6 } else { 3 }; 10] }
+}
+
 /// [`Options::throttle`]: the lightest resistance the pad has, even from the
 /// start (no step).
 pub(crate) const THROTTLE: Trigger = Trigger::Feedback {
@@ -577,7 +675,9 @@ pub(crate) fn brake(title: Trigger, brake: u8) -> Trigger {
         0 => return Trigger::Off,
         1 => (1, 3),
         2 => (2, 6),
-        _ => (3, 8),
+        3 => (3, 8),
+        4 => (4, 8),
+        _ => (5, 8),
     };
     Trigger::Slope {
         start: 2,

@@ -107,7 +107,10 @@ impl Out {
         if CHANGED.swap(false, AcqRel) {
             self.muted = false;
         }
-        if self.muted { [None; 2] } else { feel::wanted(&crate::now(), crate::settings::style(), crate::settings::options()) }
+        if self.muted {
+            return [None; 2];
+        }
+        feel::wanted(&crate::now(), crate::settings::style(), crate::settings::options())
     }
 
     /// What goes in the place of the layer's report `r`.

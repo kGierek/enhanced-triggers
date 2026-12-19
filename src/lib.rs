@@ -61,7 +61,18 @@ fn paused() -> bool {
 pub(crate) fn now() -> feel::Now {
     let (wheel, brake_at_end, pulls) = pad::for_triggers();
     let now = title::now(pulls);
-    feel::Now { paused: paused(), wheel, brake_at_end, gym: gym::now(now.titles, now.in_vehicle, pulls), hit: gym::hit(), fishing: fishing::now(now.titles, now.in_vehicle, pulls), ..now }
+    let o = settings::options();
+    let zone = match now.kind {
+        _ if !now.in_vehicle => None,
+        crate::ride::Kind::Other if o.notch > 0 && o.kickdown > 0 => Some(o.notch_zone),
+        // A motorcycle: full gas (93%) is past the last zone.
+        // With a notch on its grip, past the notch as in a car.
+        crate::ride::Kind::Motorcycle if o.bike_kickdown > 0 => Some(if o.bike_notch > 0 { o.bike_zone } else { 8 }),
+        _ => None,
+    };
+    let ms = unsafe { GetTickCount64() };
+    let kickdown = feel::KICK.lock().unwrap_or_else(|e| e.into_inner()).step(pulls[1], zone, ms);
+    feel::Now { paused: paused(), wheel, brake_at_end, kickdown, gym: gym::now(now.titles, now.in_vehicle, pulls), hit: gym::hit(), fishing: fishing::now(now.titles, now.in_vehicle, pulls), ..now }
 }
 
 static SCRIPT: AtomicUsize = AtomicUsize::new(0);

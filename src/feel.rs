@@ -5,6 +5,46 @@
 use crate::ride::{Kind, Rolls};
 use crate::trigger::{self as t, Options, Style, Trigger};
 
+/// How long a kickdown's tap lasts.
+const KICK_MS: u64 = 120;
+
+/// R2 against the speed limiter's notch: where it was, and when it was last
+/// pushed past it.
+#[derive(Default)]
+pub(crate) struct Kick {
+    seen: bool,
+    above: bool,
+    at: Option<u64>,
+}
+
+impl Kick {
+    /// R2 at `pull` (0 to 255) at `ms`, with the notch in `zone` (`None`: no
+    /// notch, not in a car): whether the kickdown's tap is on.
+    pub(crate) fn step(&mut self, pull: u8, zone: Option<u8>, ms: u64) -> bool {
+        let Some(zone) = zone else {
+            *self = Kick::default();
+            return false;
+        };
+        let pull = u32::from(pull) * 100 / 255;
+        // Past the notch's zone; with it at 90%, nearly to the end.
+        let past = pull >= (u32::from(zone) * 10 + 13).min(97);
+        // Getting in with R2 down already is no kickdown.
+        if !self.seen {
+            (self.seen, self.above) = (true, past);
+            return false;
+        }
+        if past && !self.above {
+            self.above = true;
+            self.at = Some(ms);
+        } else if pull < u32::from(zone) * 10 {
+            self.above = false;
+        }
+        self.at.is_some_and(|at| ms.wrapping_sub(at) < KICK_MS)
+    }
+}
+
+pub(crate) static KICK: std::sync::Mutex<Kick> = std::sync::Mutex::new(Kick { seen: false, above: false, at: None });
+
 pub(crate) type Bytes = [u8; 11];
 /// A trigger let go.
 pub(crate) const FREE: Bytes = [5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -47,6 +87,22 @@ pub(crate) struct Now {
     pub air_start: bool,
     /// By a switch, not a lever.
     pub switch: bool,
+    /// R2 has just been pushed past the speed limiter's notch.
+    pub kickdown: bool,
+    /// A heavy vehicle: a truck, a bus, a tank...
+    pub heavy: bool,
+    /// Its wheels spin where it stands.
+    pub burnout: bool,
+    /// Off the ground for a while, and just come down.
+    pub airborne: bool,
+    pub landed: bool,
+    /// How far L2 and R2 are pressed (0 to 255).
+    pub pulls: [u8; 2],
+    /// A damaged engine coughs now; the engine at its limit at full gas.
+    pub cough: bool,
+    pub limit: bool,
+    /// Pulling away hard with L2, backwards (a fast car).
+    pub launch_back: bool,
 }
 
 /// L2's and R2's bytes; `None` leaves that trigger to the layer.
@@ -101,6 +157,8 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
     // A boat has no brake, and its own throttle.
     let options = if boat { Options { throttle: 0, slow_throttle: false, launch: options.boat_engine, ..options } } else { options };
     let options = if boat && options.boat_free { Options { brake: 0, reverse: false, ..options } } else { options };
+    // A truck or a bus brakes heavier, if chosen; never more than the pad has.
+    let options = if now.heavy && now.kind == Kind::Other && options.brake > 0 { Options { brake: options.brake + options.heavy_brake, ..options } } else { options };
     let mut raw: [Option<Bytes>; 2] =
         std::array::from_fn(|i| now.titles[i].map(|effect| t::encode(t::enhance_on(effect, i == 0, now.group, options))));
     // Not aiming: the title's own resistance, which the pull request's rules
@@ -139,17 +197,38 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         // it reverses.
         // A motorcycle's grip takes the place of the title's notch.
         if bike && now.titles[1] != Some(t::STARTING) {
-            raw[1] = Some(t::bike_throttle(options).map_or(FREE, t::encode));
+            let grip = t::bike_throttle(options);
+            let notch = t::grip_notch(grip, Options { notch: options.bike_notch, notch_zone: options.bike_zone, ..options });
+            raw[1] = Some(notch.or(grip).map_or(FREE, t::encode));
         } else if boat && idle(&raw[1]) {
             let lever = t::bike_throttle(Options { bike_throttle: options.boat_throttle, ..options });
             raw[1] = Some(lever.map_or(FREE, t::encode));
         } else if idle(&raw[1]) && let Some(pedal) = t::throttle(options) {
             raw[1] = Some(t::encode(pedal));
         }
+        // The PS5 speed limiter's notch on a car's R2, where R2 is a pedal.
+        let pedal = t::throttle(options).map(t::encode);
+        if now.in_vehicle && now.kind == Kind::Other && (idle(&raw[1]) || raw[1] == pedal)
+            && let Some(notch) = t::limit_notch(options, pedal.is_some())
+        {
+            raw[1] = Some(t::encode(if now.kickdown && options.kickdown > 0 { t::kickdown(options.kickdown) } else { notch }));
+        }
+        // A motorcycle at full gas: the same tap, without a notch.
+        if bike && now.kickdown && options.bike_kickdown > 0 && now.starting.is_none() && now.titles[1] != Some(t::STARTING) {
+            raw[1] = Some(t::encode(t::kickdown(options.bike_kickdown)));
+        }
         if !braking && !bike && options.reverse && idle(&raw[0]) && let Some(pedal) = t::throttle(options) {
             raw[0] = Some(t::encode(pedal));
         }
-        if braking && options.brake_buzz > 0 && options.brake > 0 && now.brake_at_end {
+        // L2 driving a car backwards: a notch too, if chosen.
+        let back_pedal = t::throttle(options).map(t::encode);
+        if !braking && options.reverse && now.in_vehicle && now.kind == Kind::Other && (idle(&raw[0]) || raw[0] == back_pedal)
+            && let Some(notch) = t::limit_notch(Options { notch: options.reverse_notch, notch_zone: options.reverse_zone, ..options }, back_pedal.is_some())
+        {
+            raw[0] = Some(t::encode(notch));
+        }
+        // A motorcycle pushed back or standing has no buzz for its brake at the end.
+        if braking && options.brake_buzz > 0 && options.brake > 0 && now.brake_at_end && !(bike && now.rolls != Rolls::Forward) {
             raw[0] = Some(t::encode(t::buzz(t::BRAKE_END, options.brake_buzz)));
         }
         // A motorcycle's brake lever is there as long as it goes forward. Pushed
@@ -162,8 +241,38 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         if now.slow && options.slow_throttle && now.starting.is_none() && raw[1].is_none_or(|b| b == FREE) {
             raw[1] = Some(t::encode(t::THROTTLE));
         }
-        if now.launch && options.launch > 0 && now.starting.is_none() {
-            raw[1] = Some(t::encode(t::buzz(if boat { t::BOAT_ENGINE } else { t::LAUNCH }, options.launch)));
+        // A bus or a truck hardly spins its wheels: no buzz for pulling away there.
+        let launch = if bike { options.bike_launch } else { options.launch };
+        if now.launch && launch > 0 && now.starting.is_none() && !(now.heavy && now.kind == Kind::Other) {
+            raw[1] = Some(t::encode(t::buzz(if boat { t::BOAT_ENGINE } else { t::LAUNCH }, launch)));
+        }
+        // Pulling away hard backwards: L2, as the gas then.
+        if now.launch_back && options.launch > 0 && now.starting.is_none() && !braking && now.kind == Kind::Other && !now.heavy {
+            raw[0] = Some(t::encode(t::buzz(t::LAUNCH, options.launch)));
+        }
+        // Off the ground: the wheels turn free, and nothing brakes. Down again: a jolt.
+        // Cars only: a motorcycle's wheelie has a wheel off the ground too.
+        if now.kind == Kind::Other && now.starting.is_none() {
+            if now.airborne && options.air_free {
+                raw = [Some(FREE); 2];
+            }
+            if now.landed && options.landing > 0 {
+                raw = [Some(t::encode(t::buzz(t::LANDING, options.landing))); 2];
+            }
+        }
+        // Wheels spinning in place: the pedal that spins them shakes, L2 when reversing.
+        if now.burnout && options.burnout > 0 && matches!(now.kind, Kind::Other | Kind::Motorcycle) && now.starting.is_none() {
+            let slot = if !bike && !braking && now.pulls[0] > now.pulls[1] { 0 } else { 1 };
+            raw[slot] = Some(t::encode(t::buzz(t::BURNOUT, options.burnout)));
+        }
+        // The engine at its limit, or coughing when damaged: on the gas.
+        // Not in the air, where the triggers are free.
+        let engine = matches!(now.kind, Kind::Other | Kind::Motorcycle) && now.starting.is_none() && !(now.airborne && options.air_free);
+        if engine && now.limit {
+            raw[1] = Some(t::encode(t::LIMIT));
+        }
+        if engine && now.cough {
+            raw[1] = Some(t::encode(t::COUGH));
         }
         match now.starting {
             // Either trigger starts it.
@@ -228,6 +337,145 @@ mod tests {
             assert_eq!(*w, [Some(t::encode(t::aim_of(g))), Some(t::encode(t::weapon_profile(g).unwrap().r2))]);
         }
         assert!(all[0] != all[1] && all[1][1] != all[2][1]);
+    }
+
+    #[test]
+    fn the_limiters_notch_only_in_a_car_when_chosen() {
+        let car = Now { titles: [Some(BRAKE), Some(NOTCH)], in_vehicle: true, ..Now::default() };
+        let car = Now { rolls: Rolls::Forward, ..car };
+        let on = Options { notch: 1, ..Options::default() };
+        assert_eq!(wanted(&car, Style::Enhanced, on)[1], Some(t::encode(t::LIMIT_NOTCH)));
+        let pedal = wanted(&car, Style::Enhanced, Options { throttle: 1, ..on })[1];
+        assert_eq!(pedal, Some(t::encode(Trigger::MultiFeedback([1, 1, 1, 1, 1, 1, 1, 3, 1, 1]))));
+        let firm_at_80 = Options { notch: 2, notch_zone: 8, ..on };
+        assert_eq!(wanted(&car, Style::Enhanced, firm_at_80)[1], Some(t::encode(Trigger::MultiFeedback([0, 0, 0, 0, 0, 0, 0, 0, 3, 0]))));
+        assert_eq!(wanted(&Now { kickdown: true, ..car }, Style::Enhanced, on)[1], Some(t::encode(t::kickdown(2))));
+        assert_eq!(wanted(&Now { kickdown: true, ..car }, Style::Enhanced, Options { kickdown: 1, ..on })[1], Some(t::encode(t::kickdown(1))));
+        assert_eq!(wanted(&Now { kickdown: true, ..car }, Style::Enhanced, Options { kickdown: 0, ..on })[1], Some(t::encode(t::LIMIT_NOTCH)));
+        // Whether it rolls or stands.
+        for rolls in [Rolls::Back, Rolls::Unknown] {
+            assert_eq!(wanted(&Now { rolls, ..car }, Style::Enhanced, on)[1], Some(t::encode(t::LIMIT_NOTCH)), "{rolls:?}");
+        }
+        // L2 reversing: its notch only when chosen, never while it brakes.
+        let back = Now { titles: [Some(Trigger::Off); 2], ..car };
+        assert_eq!(wanted(&back, Style::Enhanced, on)[0], Some(FREE));
+        let l2 = Options { reverse_notch: 2, reverse_zone: 4, ..on };
+        assert_eq!(wanted(&back, Style::Enhanced, l2)[0], Some(t::encode(Trigger::MultiFeedback([0, 0, 0, 0, 3, 0, 0, 0, 0, 0]))));
+        assert_ne!(wanted(&car, Style::Enhanced, l2)[0], wanted(&back, Style::Enhanced, l2)[0], "braking: the brake");
+        assert_eq!(wanted(&back, Style::Enhanced, Options { reverse: false, ..l2 })[0], Some(FREE));
+        assert_eq!(wanted(&back, Style::Enhanced, l2)[1], wanted(&back, Style::Enhanced, on)[1], "R2 keeps its own zone");
+        // A motorcycle's grip gets the notch when chosen: on its grip resistance.
+        let ride = Now { kind: Kind::Motorcycle, ..car };
+        let d = Options::default();
+        let grip_notch = wanted(&ride, Style::Enhanced, Options { bike_notch: 1, ..d })[1];
+        // The grip (light: from zone 1 at 1) kept, the bump at 70% two steps above it.
+        assert_eq!(grip_notch, Some(t::encode(Trigger::MultiFeedback([0, 1, 1, 1, 1, 1, 1, 3, 1, 1]))));
+        let firm = wanted(&ride, Style::Enhanced, Options { bike_notch: 2, bike_throttle: 2, ..d })[1];
+        assert_eq!(firm, Some(t::encode(Trigger::MultiFeedback([0, 2, 2, 2, 2, 2, 2, 6, 2, 2]))));
+        let at_40 = wanted(&ride, Style::Enhanced, Options { bike_notch: 1, bike_zone: 4, ..d })[1];
+        assert_eq!(at_40, Some(t::encode(Trigger::MultiFeedback([0, 1, 1, 1, 3, 1, 1, 1, 1, 1]))));
+        assert_ne!(wanted(&ride, Style::Enhanced, d)[1], grip_notch, "off by default");
+        // A motorcycle at full gas taps, notch or not; not while it starts.
+        let bike = Now { kind: Kind::Motorcycle, kickdown: true, ..car };
+        let tap = Options { bike_kickdown: 1, ..Options::default() };
+        assert_eq!(wanted(&bike, Style::Enhanced, tap)[1], Some(t::encode(t::kickdown(1))));
+        assert_ne!(wanted(&bike, Style::Enhanced, Options::default())[1], Some(t::encode(t::kickdown(1))), "none by default without a notch");
+        assert_ne!(wanted(&Now { starting: Some(Start::Bike), ..bike }, Style::Enhanced, tap)[1], Some(t::encode(t::kickdown(1))));
+        assert_eq!(wanted(&car, Style::Enhanced, Options::default())[1], Some(FREE), "off by default");
+        for kind in [Kind::Motorcycle, Kind::Boat, Kind::Plane, Kind::Helicopter, Kind::Bicycle] {
+            assert_ne!(wanted(&Now { kind, ..car }, Style::Enhanced, on)[1], Some(t::encode(t::LIMIT_NOTCH)), "{kind:?}");
+        }
+        assert_ne!(wanted(&Now { launch: true, ..car }, Style::Enhanced, on)[1], Some(t::encode(t::LIMIT_NOTCH)), "pulling away hard");
+        assert_eq!(wanted(&Now { in_vehicle: false, titles: [None; 2], ..car }, Style::Enhanced, on), [None; 2]);
+        assert_eq!(t::encode(t::LIMIT_NOTCH), [0x21, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0], "VODKA's bytes");
+    }
+
+    #[test]
+    fn heavy_vehicles_brake_firmer_when_chosen() {
+        let car = Now { titles: [Some(BRAKE), Some(NOTCH)], in_vehicle: true, ..Now::default() };
+        let truck = Now { heavy: true, ..car };
+        let o = Options { heavy_brake: 1, ..Options::default() };
+        let l2 = |now: &Now, o: Options| wanted(now, Style::Enhanced, o)[0];
+        assert_eq!(l2(&truck, Options::default()), l2(&truck, o), "firmer by default");
+        assert_eq!(l2(&truck, o), Some(t::encode(t::brake(BRAKE, o.brake + 1))));
+        assert_eq!(l2(&truck, Options { heavy_brake: 2, ..o }), Some(t::encode(t::brake(BRAKE, o.brake + 2))));
+        assert_eq!(l2(&truck, Options { heavy_brake: 0, ..o }), l2(&car, o));
+        assert_ne!(l2(&truck, o), l2(&car, o));
+        assert_eq!(l2(&truck, Options { brake: 0, ..o }), l2(&car, Options { brake: 0, ..o }), "no brake stays none");
+        // Burnout: R2 shakes, as strong as chosen, a motorcycle's too; not while it starts.
+        let spin = Now { titles: [Some(BRAKE), Some(NOTCH)], burnout: true, ..car };
+        assert_eq!(wanted(&spin, Style::Enhanced, o)[1], Some(t::encode(t::buzz(t::BURNOUT, 2))));
+        assert_eq!(wanted(&spin, Style::Enhanced, Options { burnout: 3, ..o })[1], Some(t::encode(t::buzz(t::BURNOUT, 3))));
+        assert_ne!(wanted(&spin, Style::Enhanced, Options { burnout: 0, ..o })[1], Some(t::encode(t::buzz(t::BURNOUT, 2))));
+        assert_eq!(wanted(&Now { kind: Kind::Motorcycle, ..spin }, Style::Enhanced, o)[1], Some(t::encode(t::buzz(t::BURNOUT, 2))));
+        assert_ne!(wanted(&Now { starting: Some(Start::Car([false; 2])), ..spin }, Style::Enhanced, o)[1], Some(t::encode(t::buzz(t::BURNOUT, 2))));
+        // Burnout reversing: L2 shakes, not R2.
+        let back_spin = Now { titles: [Some(Trigger::Off); 2], burnout: true, pulls: [255, 0], ..car };
+        assert_eq!(wanted(&back_spin, Style::Enhanced, o)[0], Some(t::encode(t::buzz(t::BURNOUT, 2))));
+        assert_ne!(wanted(&back_spin, Style::Enhanced, o)[1], Some(t::encode(t::buzz(t::BURNOUT, 2))));
+        // Engine: the limit's buzz and the cough on R2, a cough over the buzz; never while starting.
+        let limit = Now { titles: [Some(BRAKE), Some(NOTCH)], limit: true, ..car };
+        assert_eq!(wanted(&limit, Style::Enhanced, o)[1], Some(t::encode(t::LIMIT)));
+        assert_eq!(wanted(&Now { cough: true, ..limit }, Style::Enhanced, o)[1], Some(t::encode(t::COUGH)));
+        assert_eq!(wanted(&Now { kind: Kind::Motorcycle, ..limit }, Style::Enhanced, o)[1], Some(t::encode(t::LIMIT)));
+        assert_ne!(wanted(&Now { kind: Kind::Boat, ..limit }, Style::Enhanced, o)[1], Some(t::encode(t::LIMIT)));
+        assert_eq!(wanted(&Now { airborne: true, cough: true, ..limit }, Style::Enhanced, o), [Some(FREE); 2], "free in the air");
+        assert_ne!(wanted(&Now { starting: Some(Start::Car([false; 2])), cough: true, ..limit }, Style::Enhanced, o)[1], Some(t::encode(t::COUGH)));
+        // Backwards at full L2 from standing (a fast car): L2 buzzes; not when it brakes.
+        let back_go = Now { titles: [Some(Trigger::Off); 2], launch_back: true, ..car };
+        assert_eq!(wanted(&back_go, Style::Enhanced, o)[0], Some(t::encode(t::buzz(t::LAUNCH, 2))));
+        assert_ne!(wanted(&Now { titles: [Some(BRAKE), Some(NOTCH)], ..back_go }, Style::Enhanced, o)[0], Some(t::encode(t::buzz(t::LAUNCH, 2))));
+        // A fast motorcycle pulling away: its own option.
+        let bike_go = Now { kind: Kind::Motorcycle, launch: true, ..car };
+        assert_eq!(wanted(&bike_go, Style::Enhanced, o)[1], Some(t::encode(t::buzz(t::LAUNCH, 2))));
+        assert_eq!(wanted(&bike_go, Style::Enhanced, Options { bike_launch: 3, launch: 1, ..o })[1], Some(t::encode(t::buzz(t::LAUNCH, 3))));
+        assert_ne!(wanted(&bike_go, Style::Enhanced, Options { bike_launch: 0, ..o })[1], Some(t::encode(t::buzz(t::LAUNCH, 2))));
+        // A motorcycle: burnout on R2 even when L2 is deeper; no brake buzz pushed back.
+        let bike_spin = Now { kind: Kind::Motorcycle, burnout: true, pulls: [255, 200], ..car };
+        assert_eq!(wanted(&bike_spin, Style::Enhanced, o)[1], Some(t::encode(t::buzz(t::BURNOUT, 2))));
+        let bike_back = Now { kind: Kind::Motorcycle, brake_at_end: true, rolls: Rolls::Back, ..car };
+        assert_ne!(wanted(&bike_back, Style::Enhanced, o)[0], Some(t::encode(t::buzz(t::BRAKE_END, o.bike_brake_buzz))));
+        // A jump: free in the air, a thump on landing; neither when switched off.
+        let air = Now { titles: [Some(BRAKE), Some(NOTCH)], airborne: true, ..car };
+        assert_eq!(wanted(&air, Style::Enhanced, o), [Some(FREE); 2]);
+        assert_ne!(wanted(&air, Style::Enhanced, Options { air_free: false, ..o }), [Some(FREE); 2]);
+        let down = Now { titles: [Some(BRAKE), Some(NOTCH)], landed: true, ..car };
+        assert_eq!(wanted(&down, Style::Enhanced, o), [Some(t::encode(t::buzz(t::LANDING, 2))); 2]);
+        assert_ne!(wanted(&down, Style::Enhanced, Options { landing: 0, ..o })[0], Some(t::encode(t::buzz(t::LANDING, 2))));
+        assert_ne!(wanted(&Now { kind: Kind::Motorcycle, ..air }, Style::Enhanced, o), [Some(FREE); 2], "a wheelie is no flight");
+        assert_ne!(wanted(&Now { kind: Kind::Boat, ..down }, Style::Enhanced, o)[1], Some(t::encode(t::buzz(t::LANDING, 2))), "not a boat");
+        // Pulling away hard: a car buzzes, a bus does not.
+        let go = Now { titles: [Some(Trigger::Off); 2], launch: true, ..car };
+        assert_eq!(wanted(&go, Style::Enhanced, o)[1], Some(t::encode(t::LAUNCH)));
+        assert_ne!(wanted(&Now { heavy: true, ..go }, Style::Enhanced, o)[1], Some(t::encode(t::LAUNCH)));
+        // The firmest there is: strengths stay within the pad's 8.
+        for b in 0..=5 {
+            if let Trigger::Slope { start_strength, end_strength, .. } = t::brake(BRAKE, b) {
+                assert!(start_strength <= 8 && end_strength <= 8 && start_strength <= end_strength, "{b}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_kickdown_taps_once_per_push_past_the_notch() {
+        let mut k = Kick::default();
+        let at = |p: f32| (p * 255.0 / 100.0).round() as u8;
+        // Resting at the notch (70%, zone 7), then pushed through.
+        assert!(!k.step(at(72.0), Some(7), 0));
+        assert!(k.step(at(90.0), Some(7), 10));
+        assert!(k.step(at(95.0), Some(7), 100));
+        assert!(!k.step(at(95.0), Some(7), 140), "only a moment");
+        assert!(!k.step(at(84.0), Some(7), 500), "held down: no more");
+        // Back below the notch, then through again: once more.
+        assert!(!k.step(at(50.0), Some(7), 600));
+        assert!(k.step(at(88.0), Some(7), 700));
+        // No notch, or out of the car: nothing, and it starts afresh.
+        assert!(!k.step(at(100.0), None, 710));
+        assert!(!k.step(at(100.0), Some(7), 720), "from full gas on getting in: no tap");
+        // The notch at 90%: the very end of the pull is past it.
+        let mut k = Kick::default();
+        assert!(!k.step(at(92.0), Some(9), 0));
+        assert!(k.step(at(100.0), Some(9), 10));
     }
 
     #[test]
@@ -319,7 +567,7 @@ mod tests {
         // The buzzes: each its own option, whatever the strength.
         let at_end = |kind, brake_buzz, bike_brake_buzz, strength| {
             let o = Options { brake_buzz, bike_brake_buzz, strength, ..Options::default() };
-            wanted(&Now { kind, brake_at_end: true, ..car }, Style::Enhanced, o)[0].unwrap()
+            wanted(&Now { kind, brake_at_end: true, rolls: Rolls::Forward, ..car }, Style::Enhanced, o)[0].unwrap()
         };
         let levels = [0, 1, 2, 3].map(|n| at_end(Kind::Other, n, 0, [Strong; 3]));
         assert!(levels[0][0] == 0x21 && levels[1..].iter().all(|b| b[0] == 0x26));
