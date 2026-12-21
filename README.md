@@ -11,15 +11,17 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **No ammo:** R2 goes free when the weapon is empty or loading, with a small click at the very end (on, weak or off)
 - **Starting vehicles:** two light clicks for a car, like a key in the ignition; a lever that gets heavier and ends in a click for a motorcycle
 - **Driving:** the brake gets firmer the further you press and buzzes gently at the end; R2 buzzes when you pull away hard (L2 too when a fast car pulls away backwards); trucks, buses and other heavy vehicles brake firmer
+- **Gear changes:** R2 lets go for a moment, snaps back and buzzes when the car changes gear on the gas, like a shift lever's gate; the same on L2 while braking (off by default). Motorcycles have their own, like a quickshifter's cut
 - **Speed limiter notch:** a PS5-style bump in R2's pull, at 30 to 90%, with a tap when you push through it (kickdown); also on L2 when reversing and on a motorcycle's grip. In VODKA builds with the PS5 limiter, R2 held at the notch keeps the speed limit
 - **Burnout and jumps:** R2 shakes while the wheels spin in place; after a jump both triggers go free until the wheels touch down, then a short thump
 - **Optional engine effects:** a damaged engine that coughs on the gas, and a buzz when the car reaches its top speed (both off by default)
 - **Motorcycles and bicycles:** a throttle spring on motorcycles, light pedals on bicycles; fast motorcycles buzz when they pull away hard
+- **Refuelling:** at the pump, R2 buzzes while the petrol flows, and a full tank shuts off with a knock. Instead, R2 can push back like the nozzle's lever (off by default)
 - **Boats:** a light throttle lever and a deep engine buzz on R2, and no brake on L2
 - **Planes and helicopters:** L2 and R2 are the throttle lever, back and forward, heavier in helicopters, R2 buzzes with the engine as a plane takes off, and the engine starts with a lever (plane) or a switch (helicopter)
 - **Gym:** weights feel heavier with the load and as your character gets tired, both triggers shake when a weight is too heavy and jolt when you drop it; tired arms tremble when you hold a weight up or hang from a bar; kettlebells are heavy at the bottom and light at the top
 - **Fishing:** the rod pulls back harder the further you wind up, a light tremble is a nibble and a strong jolt is the bite, the fish jerks L2 when you hook it, and cutting the line gives two snips
-- **Free when it should be:** no resistance in the weapon wheel, and the car-starting minigame keeps the game's own triggers
+- **Free when it should be:** no resistance in the weapon wheel or in the petrol station's menu, and the car-starting minigame keeps the game's own triggers
 - **Everything is optional:** each effect can be switched off; weapons, cars and motorcycles each have their own strength, and so does every vibration
 - **Menu for keyboard and controller:** 5 colour themes, adjustable size, position and background; long pages tell you there are more options below
 - **7 languages:** English, Spanish, Portuguese (Brazil), French, German, Italian and Polish
@@ -46,7 +48,7 @@ To remove it, delete `EnhancedTriggers.asi`, `.ini` and `.log`. It does not writ
 
 ## What has been tested
 
-- In game: VODKA 0.7.6, 0.7.7 (also a build with the PS5 parity and haptics pull requests) and 0.8.1, over USB and Bluetooth, with VODKA's own triggers on and off.
+- In game: VODKA 0.7.6, 0.7.7 (also a build with the PS5 parity and haptics pull requests) and 0.8.1, over USB and Bluetooth, with VODKA's own triggers on and off. Gear changes, refuelling and the petrol station's menu: VODKA 0.8.1 with ViceHook 0.11.0.
 - Not yet: larp, VIctory and darner. Reports are welcome.
 
 ## Settings

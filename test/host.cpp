@@ -8,6 +8,7 @@ typedef void (*KH)(DWORD,WORD,BYTE,BOOL,BOOL,BOOL,BOOL);
 static KH kh; static void(*mainf)(); static void*host,*fib; static BYTE*t; static DWORD group; static uint64_t holder[300],weap[8],def[8],player[32]; static int seen; static uint64_t veh[40];
 typedef BYTE(*A)(void*,const void*);
 static BYTE layer(void*a,const void*b){seen++;return ((A)(t+0xC16250))(a,b);}
+static void(*unl)(); X void unloadHandlerRegister(HMODULE,void(*u)()){unl=u;} X int unload(){if(!unl)return 0;auto u=unl;unl=0;u();mainf=0;kh=0;return 1;}
 X void scriptRegister(HMODULE,void(*m)()){mainf=m;} X void scriptUnregister(HMODULE){} X void scriptWait(DWORD){SwitchToFiber(host);}
 X void keyboardHandlerRegister(KH h){kh=h;} X void keyboardHandlerUnregister(KH){kh=0;} X void blockGameInput(uint32_t){}
 X void drawRect(float,float,float,float,uint32_t){} X void drawText(const char*,float,float,float,uint32_t,int){}

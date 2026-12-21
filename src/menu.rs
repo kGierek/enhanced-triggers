@@ -13,6 +13,9 @@ use crate::vh::Api;
 use crate::Problem;
 use crate::{inputs, pad, settings as s};
 
+/// Said when turning one refuelling effect on turned the other off.
+const ONE_AT_THE_PUMP: &str = "R2 plays one refuelling effect at a time: the other one is off now.";
+
 const VK_BACK: u32 = 0x08;
 const VK_RETURN: u32 = 0x0D;
 const VK_LEFT: u32 = 0x25;
@@ -52,8 +55,14 @@ const PARTS: [(&str, &[Row]); 7] = [
         Row::Choice(s::GRENADE),
         Row::Choice(s::WHEEL),
     ]),
+    // The speed limiter first: it matters most to whoever drives with it.
     ("Cars", &[
         Row::Choice(s::CAR_STRENGTH),
+        Row::Choice(s::LIMITER),
+        Row::Choice(s::LIMITER_AT),
+        Row::Choice(s::KICKDOWN),
+        Row::Choice(s::REVERSE_NOTCH),
+        Row::Choice(s::REVERSE_NOTCH_AT),
         Row::Choice(s::START_CAR),
         Row::Choice(s::GAS),
         Row::Choice(s::LAUNCH),
@@ -63,28 +72,29 @@ const PARTS: [(&str, &[Row]); 7] = [
         Row::Choice(s::REVERSE),
         Row::Choice(s::BACK_LAUNCH),
         Row::Choice(s::HEAVY_BRAKE),
+        Row::Choice(s::GEAR_SHIFT),
+        Row::Choice(s::GEAR_BRAKE),
+        Row::Choice(s::REFUEL),
+        Row::Choice(s::REFUEL_LEVER),
         Row::Choice(s::BURNOUT),
         Row::Choice(s::AIR_FREE),
         Row::Choice(s::LANDING),
         Row::Choice(s::COUGH),
         Row::Choice(s::LIMIT),
-        Row::Choice(s::LIMITER),
-        Row::Choice(s::LIMITER_AT),
-        Row::Choice(s::KICKDOWN),
-        Row::Choice(s::REVERSE_NOTCH),
-        Row::Choice(s::REVERSE_NOTCH_AT),
     ]),
     ("Motorcycles and bicycles", &[
         Row::Choice(s::BIKE_STRENGTH),
+        Row::Choice(s::BIKE_LIMITER),
+        Row::Choice(s::BIKE_LIMITER_AT),
+        Row::Choice(s::BIKE_KICKDOWN),
         Row::Choice(s::START_BIKE),
         Row::Choice(s::GRIP),
         Row::Choice(s::BIKE_BRAKE),
         Row::Choice(s::BIKE_BUZZ),
         Row::Choice(s::PEDALS),
         Row::Choice(s::BIKE_LAUNCH),
-        Row::Choice(s::BIKE_KICKDOWN),
-        Row::Choice(s::BIKE_LIMITER),
-        Row::Choice(s::BIKE_LIMITER_AT),
+        Row::Choice(s::BIKE_GEAR_SHIFT),
+        Row::Choice(s::BIKE_GEAR_BRAKE),
     ]),
     ("Boats", &[Row::Choice(s::BOAT_GAS), Row::Choice(s::BOAT_ENGINE), Row::Choice(s::BOAT_FREE)]),
     ("Planes and helicopters", &[Row::Choice(s::AIR_START), Row::Choice(s::LEVERS), Row::Choice(s::PLANE_ENGINE), Row::Choice(s::HELI_UP), Row::Choice(s::HELI_DOWN)]),
@@ -192,18 +202,20 @@ impl Menu {
             Do::Back if self.page == Page::Main => self.close(),
             Do::Back => self.go(Page::Main),
             Do::Default => {
-                let changed = match rows[self.sel] {
+                let (changed, off) = match rows[self.sel] {
                     Row::Choice(i) => settings::to_default(i),
-                    Row::Key => inputs::set_key(inputs::defaults().0),
-                    Row::Pad => inputs::set_pad(inputs::defaults().1),
+                    Row::Key => (inputs::set_key(inputs::defaults().0), false),
+                    Row::Pad => (inputs::set_pad(inputs::defaults().1), false),
                     _ => return,
                 };
                 self.dirty |= changed;
-                self.said = "Back to the default.";
+                self.said = if off { ONE_AT_THE_PUMP } else { "Back to the default." };
             }
             Do::Left | Do::Right | Do::Ok => match rows[self.sel] {
                 Row::Choice(i) => {
-                    settings::step(i, by);
+                    if settings::step(i, by) {
+                        self.said = ONE_AT_THE_PUMP;
+                    }
                     self.dirty = true;
                 }
                 Row::Key | Row::Pad => {
@@ -333,6 +345,15 @@ pub(crate) fn set_problem(problem: Option<Problem>) {
 }
 
 /// Once per frame, from the script.
+/// The mod leaves the game (a reload): what was changed is saved, as on closing.
+pub(crate) fn leave() {
+    if let Ok(mut menu) = MENU.try_lock()
+        && std::mem::take(&mut menu.dirty)
+    {
+        settings::save();
+    }
+}
+
 pub(crate) fn frame(api: &Api) {
     let mut menu = MENU.lock().unwrap_or_else(|e| e.into_inner());
     pad::set(menu.open, inputs::pad().1);
@@ -571,7 +592,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 9), (Page::Part(0), 7), (Page::Part(1), 20), (Page::Part(2), 10), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Menu, 8)] {
+            for (page, rows) in [(Page::Main, 9), (Page::Part(0), 7), (Page::Part(1), 24), (Page::Part(2), 12), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Menu, 8)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();
@@ -579,6 +600,9 @@ mod tests {
                 }
             }
             settings::CHOICES.iter().flat_map(|c| c.choices).for_each(|c| { tr(c); });
+            for said in [ONE_AT_THE_PUMP, "Back to the default.", "Everything is as on the first start.", "Press again to reset all settings of this mod."] {
+                tr(said);
+            }
             for g in ["none", "pistol", "revolver", "SMG", "rifle", "repeater", "machine gun", "shotgun", "sniper rifle", "launcher", "thrown", "melee", "other", "in a vehicle"] {
                 tr(g);
             }
@@ -588,7 +612,8 @@ mod tests {
         let known = |t: &str| t == "vice city" || lang::CODES.contains(&t) || t.ends_with('%');
         assert!(missing.iter().all(|t| known(t)), "{:?}", missing.iter().filter(|t| !known(t)).collect::<Vec<_>>());
         // The chosen option reaches the triggers; Delete brings the default back.
-        { let mut m = MENU.lock().unwrap(); m.page = Page::Part(1); m.sel = 5; }
+        let brake = PARTS[1].1.iter().position(|r| *r == Row::Choice(s::BRAKE)).unwrap();
+        { let mut m = MENU.lock().unwrap(); m.page = Page::Part(1); m.sel = brake; }
         press(&[VK_RIGHT]);
         assert_eq!(settings::options().brake, 3);
         press(&[VK_DELETE]);
