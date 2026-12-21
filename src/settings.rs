@@ -310,7 +310,7 @@ const HEAD: &str = "\
 ;   Up Down Left Right, Cross Circle Square Triangle, L1 R1 L2 R2 L3 R3,
 ;   Create Options Touchpad. Xbox: A B X Y, LB RB LT RT LS RS, View Menu.
 ;   Examples: R1 + Down, L2 + Square, Touchpad
-; menu_language: auto (as Windows), en, es, pt-BR, fr, de, it, pl.
+; menu_language: auto (as Windows), en, es, pt-BR, fr, de, it, pl, cs, hu, uk, ru, tr, ar, zh-CN, ja, ko, hi.
 ";
 
 /// The text of the file for what is chosen now.

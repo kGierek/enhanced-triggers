@@ -542,11 +542,15 @@ fn draw(menu: &mut Menu, api: &Api) {
         let (label, value, _, changed) = menu.label(row);
         let ink = if sel { WHITE } else { base_ink };
         let ty = at + (ROW - TEXT) * 0.4;
-        pen.text(&label, P, ty, TEXT, ink, 0);
+        // Where the label and its value (as it is when chosen, so that the
+        // size does not jump) are too wide together, both are written smaller.
+        let both = if value.is_empty() { lang::width(&label) } else { lang::width(&label) + lang::width(&format!("< {value} >")) };
+        let size = if value.is_empty() { fit(&label, TEXT, LINE) } else { TEXT.min((LINE - 0.012) / both) };
+        let ty = ty + (TEXT - size) * 0.6;
+        pen.text(&label, P, ty, size, ink, 0);
         if !value.is_empty() {
             let value = if sel && matches!(row, Row::Choice(_) | Row::Key | Row::Pad) { format!("< {value} >") } else { value };
-            let size = fit(&value, TEXT, LINE - 0.012 - lang::width(&label) * TEXT);
-            pen.text(&value, W - P, ty + (TEXT - size) * 0.6, size, if changed { solid(theme.changed) } else { ink }, 2);
+            pen.text(&value, W - P, ty, size, if changed { solid(theme.changed) } else { ink }, 2);
         }
         at += ROW;
     }

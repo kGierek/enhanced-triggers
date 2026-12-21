@@ -7,18 +7,30 @@ use std::sync::OnceLock;
 
 /// What the ini calls each language (and "auto" first), as `menu_language`'s choices.
 pub(crate) const CODES: &[&str] =
-    &["auto", "en", "es", "pt-BR", "fr", "de", "it", "pl"];
+    &["auto", "en", "es", "pt-BR", "fr", "de", "it", "pl", "cs", "hu", "uk", "ru", "tr", "ar", "zh-CN", "ja", "ko", "hi"];
 /// Their own names, for the menu.
-const NAMES: [&str; 8] =
-    ["auto", "English", "Español", "Português (Brasil)", "Français", "Deutsch", "Italiano", "Polski"];
+const NAMES: [&str; 18] = [
+    "auto", "English", "Español", "Português (Brasil)", "Français", "Deutsch", "Italiano", "Polski", "Čeština", "Magyar", "Українська",
+    "Русский", "Türkçe", "العربية", "简体中文", "日本語", "한국어", "हिन्दी",
+];
 /// From "es" on.
-const TEXTS: [&str; 6] = [
+const TEXTS: [&str; 16] = [
     include_str!("lang/es.txt"),
     include_str!("lang/pt-BR.txt"),
     include_str!("lang/fr.txt"),
     include_str!("lang/de.txt"),
     include_str!("lang/it.txt"),
     include_str!("lang/pl.txt"),
+    include_str!("lang/cs.txt"),
+    include_str!("lang/hu.txt"),
+    include_str!("lang/uk.txt"),
+    include_str!("lang/ru.txt"),
+    include_str!("lang/tr.txt"),
+    include_str!("lang/ar.txt"),
+    include_str!("lang/zh-CN.txt"),
+    include_str!("lang/ja.txt"),
+    include_str!("lang/ko.txt"),
+    include_str!("lang/hi.txt"),
 ];
 const EN: usize = 1;
 
@@ -43,6 +55,16 @@ fn from_id(id: u16) -> usize {
         0x07 => "de",
         0x10 => "it",
         0x15 => "pl",
+        0x05 => "cs",
+        0x0E => "hu",
+        0x22 => "uk",
+        0x19 => "ru",
+        0x1F => "tr",
+        0x01 => "ar",
+        0x04 => "zh-CN",
+        0x11 => "ja",
+        0x12 => "ko",
+        0x39 => "hi",
         _ => "en",
     };
     CODES.iter().position(|&c| c == code).unwrap_or(EN)
@@ -159,7 +181,7 @@ mod tests {
 
     #[test]
     fn every_language_has_every_text() {
-        assert_eq!((CODES.len(), NAMES.len(), TEXTS.len()), (8, 8, 6));
+        assert_eq!((CODES.len(), NAMES.len(), TEXTS.len()), (18, 18, 16));
         let keys: Vec<&str> = TEXTS[0].lines().map(|l| l.split_once(" = ").unwrap().0).collect();
         for (i, text) in TEXTS.iter().enumerate() {
             let code = CODES[i + 2];
@@ -178,7 +200,7 @@ mod tests {
 
     #[test]
     fn windows_languages_are_known() {
-        for (id, code) in [(0x040C, "fr"), (0x0C0A, "es"), (0x0416, "pt-BR"), (0x0407, "de"), (0x0410, "it"), (0x0415, "pl"), (0x0409, "en"), (0x0419, "en")] {
+        for (id, code) in [(0x040C, "fr"), (0x0C0A, "es"), (0x0416, "pt-BR"), (0x0407, "de"), (0x0410, "it"), (0x0415, "pl"), (0x0409, "en"), (0x0419, "ru"), (0x0422, "uk"), (0x0401, "ar"), (0x0804, "zh-CN"), (0x0411, "ja"), (0x0412, "ko"), (0x0439, "hi"), (0x041D, "en")] {
             assert_eq!(CODES[from_id(id)], code);
         }
     }
