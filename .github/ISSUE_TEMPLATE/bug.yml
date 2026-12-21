@@ -14,7 +14,7 @@ body:
     attributes:
       label: Versions
       description: This mod, your layer (VODKA, larp, VIctory, darner...) and ViceHook
-      placeholder: "mod 0.2.1, VODKA 0.8.1, ViceHook 0.11.0"
+      placeholder: "mod 0.2.2, VODKA 0.8.1, ViceHook 0.11.0"
     validations:
       required: true
   - type: dropdown

@@ -299,9 +299,8 @@ pub(crate) struct Options {
     /// A vehicle's L2 while it reverses (the title gives it no brake then)
     /// feels like the throttle ([`throttle`]).
     pub reverse: bool,
-    /// R2 clicks emptily while the aimed weapon cannot fire: 0 not at all,
-    /// 1 weakly ([`EMPTY_WEAK`]), 2 as [`EMPTY`].
-    pub empty_click: u8,
+    /// R2 clicks emptily ([`EMPTY`]) while the aimed weapon has nothing left.
+    pub empty_click: bool,
     /// Both triggers while a car starts ([`START_CAR`]) and a motorcycle ([`START_BIKE`]).
     pub start_car: bool,
     pub start_bike: bool,
@@ -398,7 +397,7 @@ impl Default for Options {
             throw_click: true,
             wheel_free: true,
             reverse: true,
-            empty_click: 2,
+            empty_click: true,
             start_car: true,
             start_bike: true,
             bike_throttle: 1,
@@ -605,12 +604,6 @@ pub(crate) const EMPTY: Trigger = Trigger::Weapon {
     start: 7,
     end: 8,
     strength: 2,
-};
-/// The lightest there is.
-pub(crate) const EMPTY_WEAK: Trigger = Trigger::Weapon {
-    start: 7,
-    end: 8,
-    strength: 1,
 };
 
 /// The PS5 speed limiter's notch on a car's R2: one bump at about 70%, as
@@ -854,6 +847,8 @@ pub(crate) const LIGHT_PULL: Trigger = Trigger::Weapon {
 /// The title's weapon effect on R2 made `profile`'s.
 fn for_weapon(effect: Trigger, profile: WeaponProfile, options: Options) -> Trigger {
     match effect {
+        // Unchanged: the title's own pull, as it has it.
+        Trigger::Weapon { .. } if options.weapons == 3 => effect,
         Trigger::Weapon { .. } => pull_of(profile, options),
         Trigger::Vibration {
             position,
@@ -865,6 +860,8 @@ fn for_weapon(effect: Trigger, profile: WeaponProfile, options: Options) -> Trig
                 None => (amplitude, frequency),
             };
             let amplitude = match options.bursts {
+                // No buzz: the pull, or with the title's own, nothing.
+                0 if options.weapons == 3 => return Trigger::Off,
                 0 => return pull_of(profile, options),
                 1 => amplitude.div_ceil(2),
                 2 => amplitude,
@@ -1001,6 +998,11 @@ mod tests {
         let light = Options { weapons: 1, ..o };
         assert_eq!(enhance_on(pull, false, PISTOL, light), LIGHT_PULL);
         assert_eq!(enhance_on(pull, false, LAUNCHER, light), LIGHT_PULL);
+        // Unchanged: the title's own pull, and with no buzz nothing while it fires.
+        let game = Options { weapons: 3, ..o };
+        assert_eq!(enhance_on(pull, false, SHOTGUN, game), pull);
+        assert_eq!(enhance_on(Trigger::Off, false, SHOTGUN, game), Trigger::Off);
+        assert_eq!(enhance_on(burst, false, RIFLE, Options { bursts: 0, ..game }), Trigger::Off);
         // Bursts at each group's own pace; shotguns keep the title's.
         assert_eq!(
             enhance_on(burst, false, RIFLE, o),

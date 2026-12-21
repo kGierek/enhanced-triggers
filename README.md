@@ -8,7 +8,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 ## Features
 
 - **Weapons:** pistols, rifles and shotguns each have their own R2 pull, and heavier weapons are felt earlier on L2. Automatic weapons shake R2 while they fire, and grenades end in a small click
-- **No ammo:** R2 goes free when the weapon is empty or loading, with a small click at the very end (on, weak or off)
+- **No ammo:** R2 goes free while the weapon loads, as in the game; with no rounds left at all, a small click at the very end (on or off)
 - **Starting vehicles:** two light clicks for a car, like a key in the ignition; a lever that gets heavier and ends in a click for a motorcycle
 - **Driving:** the brake gets firmer the further you press and buzzes gently at the end; R2 buzzes when you pull away hard (L2 too when a fast car pulls away backwards); trucks, buses and other heavy vehicles brake firmer
 - **Gear changes:** R2 lets go for a moment, snaps back and buzzes when the car changes gear on the gas, like a shift lever's gate; the same on L2 while braking (off by default). Motorcycles have their own, like a quickshifter's cut

@@ -95,8 +95,8 @@ pub(crate) const CHOICES: [Choice; 66] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
-    choice("weapon_pull", "Firing: R2 resistance", &["off", "light", "by weapon"], 2,
-        "By weapon: a pistol, a rifle and a shotgun each feel their own way."),
+    choice("weapon_pull", "Firing: R2 resistance", &["off", "light", "by weapon", "unchanged"], 2,
+        "By weapon: a pistol, a rifle and a shotgun each feel their own way. Unchanged: as the game has it."),
     choice("weapon_fire", "Firing: R2 buzz", &["off", "light", "normal", "strong"], 2, "The shaking of R2 while an automatic weapon fires."),
     choice("weapon_aim", "Aiming: L2 resistance", &["off", "light", "by weapon"], 2, "By weapon: heavier weapons are felt earlier in the pull."),
     choice("grenade_click", "Grenade: R2 click", SWITCH, 1, "A small click at the very end of R2, like a pin pulled."),
@@ -110,7 +110,7 @@ pub(crate) const CHOICES: [Choice; 66] = [
     choice("menu_opacity", "Background", &["40%", "60%", "75%", "90%", "100%"], 3, "How solid the menu's background is."),
     choice("menu_colours", "Colours", &["vice city", "sunset", "ocean", "palm", "plain"], 0, "The menu's colours."),
     choice("menu_language", "Language", crate::lang::CODES, 0, "The menu's language. Auto: as Windows."),
-    choice("empty_weapon_click", "No ammo: R2 click", &["off", "weak", "on"], 2, "A small click at the very end of R2 when empty or loading. Off: free."),
+    choice("empty_weapon_click", "No ammo: R2 click", SWITCH, 1, "A small click at the very end of R2 when no rounds are left at all. Reloading stays free. Off: free."),
     choice("start_car", "Car start: double click", SWITCH, 1, "L2 and R2: light, with two clicks, like a key in the ignition."),
     choice("start_motorcycle", "Motorcycle start: kick", SWITCH, 1, "L2 and R2: a lever pushed by foot, heavier and heavier, then a click."),
     choice("motorcycle_throttle", "Motorcycle gas: R2 resistance", &["off", "light", "medium"], 1, "The spring of the throttle grip while you ride."),
@@ -246,7 +246,7 @@ pub(crate) fn options() -> Options {
         throw_click: on(GRENADE),
         wheel_free: on(WHEEL),
         reverse: on(REVERSE),
-        empty_click: value(EMPTY),
+        empty_click: value(EMPTY) != 0,
         start_car: on(START_CAR),
         start_bike: on(START_BIKE),
         bike_throttle: value(GRIP),
@@ -334,10 +334,12 @@ fn read(text: &str) {
             }
             continue;
         }
-        // As 0.1.51 and before called them.
+        // As older versions called them.
         let val = match (key, val) {
             ("gym_strength", "weak") => "light weight baby",
             ("gym_strength", "strong") => "yeah buddy",
+            // Up to 0.2.1 it had a weak click too, felt as the same.
+            ("empty_weapon_click", "weak") => "on",
             _ => val,
         };
         if let Some(i) = CHOICES.iter().position(|c| c.key == key)
@@ -463,6 +465,12 @@ mod tests {
         assert!(options().gym_strength != Options::default().gym_strength && text().contains("gym_strength = light weight baby\r\n"));
         read("gym_strength = strong\r\n");
         assert!(options() == Options::default() && text().contains("gym_strength = yeah buddy\r\n"));
+        reset();
+        // Up to 0.2.1 the empty click had a weak one: now on.
+        read("empty_weapon_click = off\r\n");
+        assert!(!options().empty_click);
+        read("empty_weapon_click = weak\r\n");
+        assert!(options().empty_click && text().contains("empty_weapon_click = on\r\n"));
         reset();
         read("brake = nonsense\r\njunk\r\n= \r\n");
         assert_eq!(options(), Options::default());
