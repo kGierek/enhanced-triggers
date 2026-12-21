@@ -80,8 +80,9 @@ pub(crate) struct Now {
     pub brake_at_end: bool,
     /// L1, which holds the weapon wheel open.
     pub wheel: bool,
-    /// The title has let R2 go for a moment now, while L2 still aims.
-    pub cannot_fire: bool,
+    /// Nothing left at all: the title has let R2 go while L2 aims, and no
+    /// rounds are carried or being loaded.
+    pub empty: bool,
     pub starting: Option<Start>,
     /// A plane or a helicopter waits for R2 to start it.
     pub air_start: bool,
@@ -335,9 +336,9 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         if options.throw_click && idle(&raw[1]) && let Some(click) = t::idle_r2(now.group, now.hash) {
             raw[1] = Some(t::encode(click));
         }
-        // Loading, and with nothing left to load, the title lets R2 go.
-        if options.empty_click != 0 && now.cannot_fire && idle(&raw[1]) && t::weapon_profile(now.group).is_some() {
-            raw[1] = Some(t::encode(if options.empty_click == 1 { t::EMPTY_WEAK } else { t::EMPTY }));
+        // Nothing left at all; loading stays free, as the title has it.
+        if options.empty_click && now.empty && idle(&raw[1]) && t::weapon_profile(now.group).is_some() {
+            raw[1] = Some(t::encode(t::EMPTY));
         }
         if options.wheel_free && now.wheel {
             raw = [Some(FREE); 2];
@@ -822,13 +823,12 @@ mod tests {
 
     #[test]
     fn an_empty_gun_clicks() {
-        let empty = Now { titles: [Some(AIM), Some(Trigger::Off)], group: t::group::SHOTGUN, cannot_fire: true, ..Now::default() };
+        let empty = Now { titles: [Some(AIM), Some(Trigger::Off)], group: t::group::SHOTGUN, empty: true, ..Now::default() };
         let click = Some(t::encode(t::EMPTY));
         let with = |empty_click| wanted(&empty, Style::Enhanced, Options { empty_click, ..Options::default() })[1];
-        assert_eq!([with(0), with(1), with(2)], [Some(FREE), Some(t::encode(t::EMPTY_WEAK)), click]);
-        assert_ne!(with(1), click);
+        assert_eq!([with(false), with(true)], [Some(FREE), click]);
         assert_eq!(enhanced(empty), [Some(t::encode(t::aim_of(empty.group))), click]);
-        assert!(enhanced(Now { cannot_fire: false, ..empty })[1] == Some(FREE));
+        assert!(enhanced(Now { empty: false, ..empty })[1] == Some(FREE));
         assert!(enhanced(Now { group: t::group::MELEE, ..empty })[1] == Some(FREE), "no gun");
         assert!(enhanced(Now { in_vehicle: true, ..empty })[1] != click);
         assert_eq!(enhanced(Now { wheel: true, ..empty }), [Some(FREE); 2]);

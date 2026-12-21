@@ -94,7 +94,9 @@ static DRIVING_AT: AtomicU64 = AtomicU64::new(0);
 
 
 /// The last answer, for the log.
-static CANNOT_FIRE: AtomicBool = AtomicBool::new(false);
+static EMPTY: AtomicBool = AtomicBool::new(false);
+/// How long R2 is let go before a weapon counts as empty: past a shotgun's pump.
+const EMPTY_AFTER: u64 = 1000;
 static STARTING: AtomicU32 = AtomicU32::new(0);
 static HASH: AtomicU32 = AtomicU32::new(0);
 static GROUP: AtomicU32 = AtomicU32::new(0);
@@ -388,9 +390,14 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
     // The title gives R2 its pull with L2's aim and takes it away when the
     // weapon cannot fire. A moment's wait: not at every change of weapon.
     let aiming = matches!(titles[0], Some(t) if t != Trigger::Off && !trigger::is_vehicle_brake(t));
-    let cannot_fire = aiming && titles[1] == Some(Trigger::Off) && at.wrapping_sub(R2_OFF_AT.load(Relaxed)) >= 120;
-    if CANNOT_FIRE.swap(cannot_fire, Relaxed) != cannot_fire {
-        tracing::info!("weapon: {}", if cannot_fire { "aimed, but the title lets R2 go (empty or loading)" } else { "not empty any more, or not aimed" });
+    let off_for = at.wrapping_sub(R2_OFF_AT.load(Relaxed));
+    // It lets it go alike while loading, between a shotgun's shots and with
+    // nothing left at all: empty only when nothing is carried or loading, and
+    // right after a shot a pump's while longer (with rounds still loaded, the
+    // carried ones may be none).
+    let empty = aiming && titles[1] == Some(Trigger::Off) && off_for >= EMPTY_AFTER && crate::ammo::nothing_left(at) == Some(true);
+    if EMPTY.swap(empty, Relaxed) != empty {
+        tracing::info!("weapon: {}", if empty { "aimed, nothing left at all: R2 clicks at its end" } else { "not empty any more, or not aimed" });
     }
     let fresh = at.wrapping_sub(DRIVING_AT.load(Relaxed)) < 1000;
     let in_vehicle = fresh && DRIVING.load(Relaxed);
@@ -433,7 +440,7 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
     Now {
         titles,
         starting,
-        cannot_fire,
+        empty,
         group: GROUP.load(Relaxed),
         hash: HASH.load(Relaxed),
         in_vehicle,
