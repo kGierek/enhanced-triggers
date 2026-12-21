@@ -24,7 +24,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Free when it should be:** no resistance in the weapon wheel or in the petrol station's menu, and the car-starting minigame keeps the game's own triggers
 - **Everything is optional:** each effect can be switched off; weapons, cars and motorcycles each have their own strength, and so does every vibration
 - **Menu for keyboard and controller:** 5 colour themes, adjustable size, position and background; long pages tell you there are more options below
-- **7 languages:** English, Spanish, Portuguese (Brazil), French, German, Italian and Polish
+- **17 languages:** English, Spanish, Portuguese (Brazil), French, German, Italian, Polish, Czech, Hungarian, Ukrainian, Russian, Turkish, Arabic, Simplified Chinese, Japanese, Korean and Hindi
 
 The mod changes only the triggers, not the vibration motors or the controller's speaker.
 
