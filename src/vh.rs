@@ -41,6 +41,8 @@ pub(crate) struct Api {
     game_base: unsafe extern "C" fn() -> *mut c_void,
     native: (unsafe extern "C" fn(u64), unsafe extern "C" fn(u64), unsafe extern "C" fn() -> *const u64),
     exists: Option<unsafe extern "C" fn(u64) -> i32>,
+    /// Since ViceHook 0.10.0: a function to run before a reload unloads the plugin.
+    pub unload_register: Option<unsafe extern "C" fn(HMODULE, unsafe extern "C" fn())>,
 }
 
 // SAFETY: plain function addresses and a module handle.
@@ -84,6 +86,8 @@ pub(crate) fn api() -> Option<&'static Api> {
                 native: (get!("nativeInit"), get!("nativePush64"), get!("nativeCall")),
                 exists: GetProcAddress(module, c"nativeExists".as_ptr().cast())
                     .map(|f| std::mem::transmute::<_, unsafe extern "C" fn(u64) -> i32>(f)),
+                unload_register: GetProcAddress(module, c"unloadHandlerRegister".as_ptr().cast())
+                    .map(|f| std::mem::transmute::<_, unsafe extern "C" fn(HMODULE, unsafe extern "C" fn())>(f)),
             })
         }
     })
@@ -211,6 +215,7 @@ pub(crate) mod fake {
             game_base: p,
             native: (c64, c64, none),
             exists: None,
+            unload_register: None,
         }
     }
 }

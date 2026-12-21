@@ -22,6 +22,22 @@ const VEHICLE_CALL: usize = 0xD1_AB6A;
 const WEAPON_CALL: usize = 0xD1_ACE2;
 /// Title functions: a ped's holder by id, a weapon's group by hash.
 const PLAYER_VEHICLE: usize = 0x4DD_7540;
+/// The handling component by a vehicle's id, and the current gear in it.
+const COMPONENT_10: usize = 0x505_6860;
+const GEAR_AT: usize = 0xd4;
+/// The first bytes of the lookup in build 1.0.2.1 (observed in game): it checks the
+/// kind of the id before anything else.
+const LOOKUP_START: [u8; 12] = [0x89, 0xc8, 0x25, 0x00, 0x00, 0x3e, 0x00, 0x3d, 0x00, 0x00, 0x04, 0x00];
+
+/// Whether the gear's lookup is where it is in build 1.0.2.1.
+fn gear_lookup() -> bool {
+    static THERE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *THERE.get_or_init(|| {
+        let there = read::<[u8; 12]>(BASE.load(Relaxed) + COMPONENT_10) == Some(LOOKUP_START);
+        tracing::info!("gear: {}", if there { "read from the title" } else { "its lookup is not there: no gear clicks" });
+        there
+    })
+}
 const GROUP_OF: usize = 0x213_C320;
 
 type ApplyFn = unsafe extern "system" fn(*mut c_void, *const c_void) -> u8;
@@ -75,6 +91,8 @@ impl Mount {
 
 /// When the vehicle part last ran (ms).
 static DRIVING_AT: AtomicU64 = AtomicU64::new(0);
+
+
 /// The last answer, for the log.
 static CANNOT_FIRE: AtomicBool = AtomicBool::new(false);
 static STARTING: AtomicU32 = AtomicU32::new(0);
@@ -125,15 +143,20 @@ fn note(list: usize) -> bool {
 }
 
 unsafe extern "system" fn apply(pad: *mut c_void, list: *const c_void) -> u8 {
+    let _inside = crate::unload::Inside::enter();
     // Before the layer sees them: its report for them may go out at once.
-    if note(list as usize) {
+    if !crate::unload::gone() && note(list as usize) {
         crate::out::title_changed();
     }
     unsafe { std::mem::transmute::<usize, ApplyFn>(APPLY_WAS.load(Acquire))(pad, list) }
 }
 
 unsafe extern "system" fn vehicle(owner: usize, player: usize) -> u8 {
+    let _inside = crate::unload::Inside::enter();
     let done = unsafe { std::mem::transmute::<usize, VehicleFn>(VEHICLE_WAS.load(Acquire))(owner, player) };
+    if crate::unload::gone() {
+        return done;
+    }
     let driving = || {
         let id = read::<u32>(player + 156)?;
         // SAFETY: the title's lookup its own vehicle part makes, on its thread.
@@ -141,10 +164,30 @@ unsafe extern "system" fn vehicle(owner: usize, player: usize) -> u8 {
             std::mem::transmute::<usize, unsafe extern "system" fn(u32) -> usize>(BASE.load(Relaxed) + PLAYER_VEHICLE)(id)
         };
         let vehicle = read::<usize>(holder + 2200).filter(|&v| v != 0 && read::<u8>(holder + 16).is_some_and(|f| f & 0x20 != 0))?;
-        CLASS.store(u32::from(read::<u8>(vehicle + 250)?), Relaxed);
+        let class = read::<u8>(vehicle + 250)?;
+        CLASS.store(u32::from(class), Relaxed);
+        // The vehicle's gear, read as in mitschud's PR #3695: the handling component by the
+        // vehicle's id, +0xd4; only if enabled, for cars or motorcycles. It exists for a
+        // motorcycle too: in game with 0.1.115 (class 7 in this build) it followed the gears
+        // through 0..4, as detected by the finder of 0.1.115.
+        let o = crate::settings::options();
+        let asked = o.gear_shift > 0 || o.gear_brake > 0 || o.bike_gear_shift > 0 || o.bike_gear_brake > 0;
+        if asked && gear_lookup() {
+            let gear = read::<u32>(vehicle + 156).and_then(|id| {
+                // SAFETY: the title's lookup, on its thread, with its own vehicle's id.
+                let c = unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(u32) -> usize>(BASE.load(Relaxed) + COMPONENT_10)(id) };
+                read::<i32>(c + GEAR_AT).filter(|g| (0..=32).contains(g))
+            });
+            crate::ride::note_gear(gear.unwrap_or(-1));
+        } else {
+            crate::ride::note_gear(-1);
+        }
         Some(true)
     };
     let driving = owner != 0 && player != 0 && driving().unwrap_or(false);
+    if !driving {
+        crate::ride::note_gear(-1);
+    }
     DRIVING_AT.store(unsafe { GetTickCount64() }, Relaxed);
     if DRIVING.swap(driving, Relaxed) != driving {
         let class = CLASS.load(Relaxed);
@@ -160,7 +203,11 @@ unsafe extern "system" fn vehicle(owner: usize, player: usize) -> u8 {
 }
 
 unsafe extern "system" fn weapon(out: *mut u32, held: usize) -> u32 {
+    let _inside = crate::unload::Inside::enter();
     let done = unsafe { std::mem::transmute::<usize, WeaponFn>(WEAPON_WAS.load(Acquire))(out, held) };
+    if crate::unload::gone() {
+        return done;
+    }
     let hash = read::<usize>(held.wrapping_add(0x28)).and_then(|d| read::<u32>(d.wrapping_add(0x20))).unwrap_or(0);
     if HASH.swap(hash, Relaxed) != hash {
         // SAFETY: the lookup behind the title's GET_WEAPONTYPE_GROUP; it only reads.
@@ -201,6 +248,126 @@ pub(crate) fn class() -> u32 {
 
 pub(crate) fn base() -> usize {
     BASE.load(Relaxed)
+}
+
+/// VODKA's (mouselook.rs) for build 1.0.2.1: the HUD manager's table of components sorted
+/// by hash, the check the title makes of one, the shop menu's hash; the UI's modal manager.
+const UI_HUD_MGR: usize = 0x0999_ABD8;
+const HUD_STD_STATE_VFN: usize = 0x04DF_8430;
+const HUD_SHOP_MENU: u32 = 0x4CE0_2008;
+const UI_MODAL_MGR: usize = 0x09E2_4DF8;
+
+/// Reads through a few readable regions, each looked up once.
+struct Regions {
+    known: [(usize, usize); 4],
+    next: usize,
+}
+
+impl Regions {
+    fn get<T: Copy>(&mut self, at: usize) -> Option<T> {
+        let end = at.checked_add(size_of::<T>())?;
+        if at <= 0xFFFF {
+            return None;
+        }
+        if !self.known.iter().any(|&(lo, hi)| lo <= at && end <= hi) {
+            let (lo, hi) = crate::loader::region(at)?;
+            if end > hi {
+                return None;
+            }
+            self.known[self.next % 4] = (lo, hi);
+            self.next += 1;
+        }
+        // SAFETY: inside a region found readable.
+        Some(unsafe { (at as *const T).read_unaligned() })
+    }
+}
+
+/// VODKA's (native_actions.rs) for build 1.0.2.1: the title's controls, `{count: u32,
+/// pointer}` at `CONTROLS_COUNT`, 0x160 bytes each: the control's hash at +0x128, its
+/// mappings `{count: u32 at +4, pointer at +8}` (one active: +0x41 is 1), and the flags
+/// of its frame at +0x158 (0x02: enabled; DISABLE_CONTROL_ACTION clears it).
+const CONTROLS_COUNT: usize = 0x0AB7_7BD4;
+const CONTROL_SIZE: usize = 0x160;
+
+/// A control's state: its flags, and each of its mappings' active byte.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Control {
+    pub(crate) flags: u8,
+    pub(crate) active: Vec<u8>,
+}
+
+/// The state of the title's controls with these hashes (`None` for one it has not),
+/// read as VODKA reads them; only in build 1.0.2.1. The petrol station's menu disables
+/// the pedals' (ride.rs `standing`).
+pub(crate) fn controls(hashes: &[u32]) -> Option<Vec<Option<Control>>> {
+    let base = BASE.load(Relaxed);
+    if base == 0 || !gear_lookup() {
+        return None;
+    }
+    let mut r = Regions { known: [(0, 0); 4], next: 0 };
+    let count = r.get::<u32>(base + CONTROLS_COUNT)? as usize;
+    let table = r.get::<usize>(base + CONTROLS_COUNT + 4)?;
+    if count == 0 || count >= 100_000 || table & 3 != 0 {
+        return None;
+    }
+    // Where each hash sits, found once for this table.
+    static FOUND: Mutex<(usize, usize, Vec<(u32, Option<usize>)>)> = Mutex::new((0, 0, Vec::new()));
+    let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+    if found.0 != table || found.1 != count || hashes.iter().any(|h| !found.2.iter().any(|(k, _)| k == h)) {
+        let mut at = vec![None; hashes.len()];
+        for n in 0..count {
+            let Some(hash) = r.get::<u32>(table + n * CONTROL_SIZE + 0x128) else { continue };
+            if let Some(k) = hashes.iter().position(|&h| h == hash) {
+                at[k] = Some(n);
+            }
+        }
+        *found = (table, count, hashes.iter().copied().zip(at).collect());
+    }
+    let mut state = |n: usize| {
+        let control = table + n * CONTROL_SIZE;
+        let flags = r.get::<u8>(control + 0x158)?;
+        let (maps, list) = (r.get::<u32>(control + 4)? as usize, r.get::<usize>(control + 8)?);
+        let active = (0..maps.min(16)).map(|k| r.get::<usize>(list + k * 8).and_then(|m| r.get::<u8>(m + 0x41)).unwrap_or(9)).collect();
+        Some(Control { flags, active })
+    };
+    let at: Vec<Option<usize>> = hashes.iter().map(|h| found.2.iter().find(|(k, _)| k == h).and_then(|&(_, n)| n)).collect();
+    Some(at.into_iter().map(|n| n.and_then(&mut state)).collect())
+}
+
+/// Whether the title shows its shop menu and a modal, read as VODKA reads them (only
+/// reads); `None` without the table.
+pub(crate) fn shop_menu() -> Option<(bool, bool)> {
+    let base = BASE.load(Relaxed);
+    if base == 0 {
+        return None;
+    }
+    let mgr = read::<usize>(base + UI_HUD_MGR)?;
+    let (entries, count) = (read::<usize>(mgr + 0x20)?, usize::from(read::<u16>(mgr + 0x28)?));
+    if !(1..=4096).contains(&count) {
+        return None;
+    }
+    let shown = |comp: usize| {
+        Some(
+            read::<usize>(read::<usize>(comp)? + 0x28)? == base + HUD_STD_STATE_VFN
+                && read::<u8>(comp + 0x3A)? == 2
+                && read::<u16>(comp + 0x38)? == 0
+                && read::<u32>(comp + 0x34).is_some_and(|v| v & 2 != 0 || v & 1 == 0),
+        )
+    };
+    let (mut lo, mut hi, mut shop) = (0, count, false);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        match read::<u32>(entries + mid * 16)?.cmp(&HUD_SHOP_MENU) {
+            std::cmp::Ordering::Less => lo = mid + 1,
+            std::cmp::Ordering::Greater => hi = mid,
+            std::cmp::Ordering::Equal => {
+                shop = read::<usize>(entries + mid * 16 + 8).and_then(shown).unwrap_or(false);
+                break;
+            }
+        }
+    }
+    let modal = read::<usize>(base + UI_MODAL_MGR).and_then(|m| read::<u32>(m + 0x14)).is_some_and(|v| v != 0);
+    Some((shop, modal))
 }
 
 /// Whether the player is in a vehicle, as the title last had it.
@@ -280,6 +447,12 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
         airborne: in_vehicle && air.0,
         pulls,
         cough: in_vehicle && engine.0,
+        // The car's petrol rising: on foot by the pump, R2 held.
+        refuel: crate::ride::refuelling(),
+        shut_off: crate::ride::shut_off(),
+        // Set only in a vehicle; not tied to the hook, which may rest while a menu is up.
+        held_up: crate::ride::held_up(),
+        shift: if in_vehicle && matches!(kind, Kind::Other | Kind::Motorcycle) { crate::ride::shift() } else { None },
         limit: in_vehicle && engine.1,
         landed: in_vehicle && air.1,
         launch: hard && pulls_away,
@@ -311,7 +484,7 @@ fn call(at: usize) -> Option<([u8; 5], usize)> {
 ///
 /// # Safety
 /// `base` is the mapped title of the build the offsets are for; this module
-/// stays loaded.
+/// stays while the title leads to it (see unload.rs).
 pub(crate) unsafe fn install(base: usize) -> Result<(), String> {
     let size = image_size(base);
     if size < APPLY_SLOT + 8 {

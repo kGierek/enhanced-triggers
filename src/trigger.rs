@@ -347,6 +347,17 @@ pub(crate) struct Options {
     pub bike_launch: u8,
     /// A fast car pulling away hard backwards: L2's buzz, 0 off to 3 strong.
     pub back_launch: u8,
+    /// A gear change on the gas (R2) and while braking (L2): 0 off, 1 light, 2 normal, 3 strong.
+    pub gear_shift: u8,
+    pub gear_brake: u8,
+    /// Refuelling: pulsing vibration on R2, 0 off, 2 normal, 3 strong (1, light, is not offered
+    /// because it is not perceptible).
+    pub refuel: u8,
+    /// [`lever`] at the pump instead of the pump's buzz: 0 off, 1-3.
+    pub refuel_lever: u8,
+    /// A motorcycle's gear change on the gas and while braking, as `gear_shift`.
+    pub bike_gear_shift: u8,
+    pub bike_gear_brake: u8,
     pub bike_zone: u8,
     pub limit: u8,
     pub landing: u8,
@@ -377,7 +388,8 @@ impl Default for Options {
             weapons: 2,
             bursts: 2,
             aim: 2,
-            strength: [Intensity::Strong; 3],
+            // Cars a third lighter than the effects are made: what most like at the wheel.
+            strength: [Intensity::Strong, Intensity::Medium, Intensity::Strong],
             brake: 2,
             bike_brake: 2,
             throttle: 0,
@@ -401,7 +413,7 @@ impl Default for Options {
             notch_zone: 7,
             reverse_notch: 0,
             reverse_zone: 7,
-            kickdown: 2,
+            kickdown: 0,
             bike_kickdown: 0,
             heavy_brake: 1,
             burnout: 2,
@@ -410,6 +422,12 @@ impl Default for Options {
             bike_notch: 0,
             bike_launch: 2,
             back_launch: 2,
+            gear_shift: 1,
+            gear_brake: 0,
+            refuel: 2,
+            refuel_lever: 0,
+            bike_gear_shift: 1,
+            bike_gear_brake: 0,
             bike_zone: 7,
             limit: 0,
             landing: 2,
@@ -468,6 +486,25 @@ pub(crate) const COUGH: Trigger = Trigger::MultiVibration {
 pub(crate) const LANDING: Trigger = Trigger::MultiVibration {
     frequency: 9,
     amplitudes: [4; 10],
+};
+
+/// Nozzle lever at the pump, selected instead of the pump vibration: a light spring with
+/// constant strength over the full R2 travel, so that it has no click point (a real lever is not a
+/// brake pedal). 1 light, 2 medium, 3 firm: 2, 3 and 4 of 8. In-game tests: 6 is far too strong
+/// (0.1.108), 1 is slightly too weak (0.1.109), and the controller has no intermediate steps.
+pub(crate) fn lever(level: u8) -> Trigger {
+    Trigger::Feedback { position: 1, strength: [0, 2, 3, 4][usize::from(level.min(3))] }
+}
+
+/// The tank is full: the nozzle shuts off with a knock. 1 light, 2 medium, 3 firm.
+pub(crate) fn shut_off(level: u8) -> Trigger {
+    Trigger::MultiVibration { frequency: 10, amplitudes: [[0, 4, 6, 8][usize::from(level.min(3))]; 10] }
+}
+
+/// A petrol pump running: a slow, even throb through the pull.
+pub(crate) const PUMP: Trigger = Trigger::MultiVibration {
+    frequency: 18,
+    amplitudes: [2; 10],
 };
 
 pub(crate) const HIT: Trigger = Trigger::MultiVibration {
@@ -602,6 +639,16 @@ pub(crate) fn grip_notch(grip: Option<Trigger>, options: Options) -> Option<Trig
     Some(Trigger::MultiFeedback(zones))
 }
 
+/// A gear change's feel, `level` 1 light to 3 strong: let go, a snap, a buzz.
+pub(crate) fn shift(phase: crate::ride::Phase, level: u8) -> Trigger {
+    let s = [0, 3, 5, 8][usize::from(level.min(3))];
+    match phase {
+        crate::ride::Phase::Release => Trigger::Off,
+        crate::ride::Phase::Snap => Trigger::Weapon { start: 2, end: 8, strength: s },
+        crate::ride::Phase::Buzz => Trigger::Vibration { position: 0, amplitude: s, frequency: 60 },
+    }
+}
+
 /// A kickdown: R2 pushed past the notch, or to full gas. One short tap, 1
 /// light, 2 strong.
 pub(crate) fn kickdown(level: u8) -> Trigger {
@@ -670,12 +717,27 @@ pub(crate) fn aim_of(group: u32) -> Trigger {
     }
 }
 
+/// A motorcycle's lightest brake lever, below a car's light pedal (see [`brake`]).
+pub(crate) const LIGHTEST_BRAKE: u8 = 9;
+
+/// A motorcycle's brake option (0 off, 1 light, 2 medium, 3 firm) as the level for [`brake`]:
+/// one step lighter than for a car, so that a motorcycle's medium equals a car's light.
+pub(crate) fn bike_brake(level: u8) -> u8 {
+    match level {
+        0 => 0,
+        1 => LIGHTEST_BRAKE,
+        2 => 1,
+        _ => 2,
+    }
+}
+
 /// A vehicle's brake: a short free travel, then resistance that builds to a
 /// pedal as firm as `brake` asks; firmer when the title asks for more.
 pub(crate) fn brake(title: Trigger, brake: u8) -> Trigger {
     let hard = matches!(title, Trigger::MultiFeedback(z) if z.iter().any(|&s| s >= 3));
     let (from, to) = match brake {
         0 => return Trigger::Off,
+        LIGHTEST_BRAKE => (1, 2),
         1 => (1, 3),
         2 => (2, 6),
         3 => (3, 8),

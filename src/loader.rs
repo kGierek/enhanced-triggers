@@ -1,6 +1,7 @@
 //! Hooks and patches in the running title and the program's imports.
 
 use std::ffi::c_void;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::*};
 
 use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
@@ -20,6 +21,15 @@ pub(crate) fn readable(addr: usize, len: usize) -> bool {
         && addr.checked_add(len).is_some_and(|end| end <= info.BaseAddress as usize + info.RegionSize)
 }
 
+/// The readable region around `addr`: committed and accessible, `[start, end)`.
+pub(crate) fn region(addr: usize) -> Option<(usize, usize)> {
+    let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: plain query.
+    let got = unsafe { VirtualQuery(addr as *const c_void, &mut info, size_of::<MEMORY_BASIC_INFORMATION>()) };
+    (got != 0 && info.State == MEM_COMMIT && info.Protect & (PAGE_NOACCESS | PAGE_GUARD) == 0)
+        .then(|| (info.BaseAddress as usize, info.BaseAddress as usize + info.RegionSize))
+}
+
 /// The size of the mapped image at `base`, from its header (0: none).
 pub(crate) fn image_size(base: usize) -> usize {
     // SAFETY: each read is checked first.
@@ -37,9 +47,52 @@ pub(crate) fn image_size(base: usize) -> usize {
 
 /// Writes `new` over `old` in one store (a thread may run by it meanwhile).
 ///
+/// What this module changed, to put back when it leaves a running game.
+enum Change {
+    /// A function slot: where, what we put there, what it held.
+    Slot { at: usize, ours: usize, was: usize },
+    /// Code: where, the title's bytes, ours.
+    Code { at: usize, old: Vec<u8>, new: Vec<u8> },
+}
+
+static CHANGES: Mutex<Vec<Change>> = Mutex::new(Vec::new());
+
+fn note(change: Change) {
+    CHANGES.lock().unwrap_or_else(|e| e.into_inner()).push(change);
+}
+
+/// Puts back what this module changed, the newest first. False where another mod has
+/// changed it again since (its hook over ours): that stays as it is.
+///
+/// # Safety
+/// Nothing else of this module changes code or slots meanwhile.
+pub(crate) unsafe fn undo() -> bool {
+    let Ok(mut changes) = CHANGES.try_lock() else { return false };
+    let mut clean = true;
+    while let Some(change) = changes.pop() {
+        clean &= match change {
+            // SAFETY: a slot this module wrote.
+            Change::Slot { at, ours, was } => unsafe { put(at, ours, was) },
+            // SAFETY: code this module wrote, the same instruction.
+            Change::Code { at, old, new } => unsafe { swap(at, &new, &old) }.is_ok(),
+        };
+    }
+    clean
+}
+
+/// Writes `new` over `old` in one store and notes it, to be put back when the mod leaves.
+///
 /// # Safety
 /// `at` is mapped code and both are the same whole instruction's bytes.
 pub(crate) unsafe fn patch(at: usize, old: &[u8], new: &[u8]) -> Result<(), String> {
+    unsafe { swap(at, old, new) }?;
+    note(Change::Code { at, old: old.to_vec(), new: new.to_vec() });
+    Ok(())
+}
+
+/// # Safety
+/// `at` is mapped code and both are the same whole instruction's bytes.
+unsafe fn swap(at: usize, old: &[u8], new: &[u8]) -> Result<(), String> {
     // The aligned 8 bytes around it, so the store is one the processor does whole.
     let word = at & !7;
     let shift = at - word;
@@ -103,8 +156,11 @@ pub(crate) unsafe fn import(base: usize, name: &[u8]) -> Option<usize> {
     None
 }
 
+/// Points `slot` at `to` and notes it, to be put back when the mod leaves.
+///
 /// # Safety
-/// `slot` is an import slot; `to` has the function's signature and stays loaded.
+/// `slot` is an import slot; `to` has the function's signature and stays loaded
+/// while the slot leads to it.
 pub(crate) unsafe fn redirect(slot: usize, to: usize, original: &AtomicUsize) -> bool {
     unsafe {
         let mut was = 0;
@@ -112,10 +168,59 @@ pub(crate) unsafe fn redirect(slot: usize, to: usize, original: &AtomicUsize) ->
             return false;
         }
         let cell = AtomicUsize::from_ptr(slot as *mut usize);
-        original.store(cell.load(Acquire), Release);
+        let held = cell.load(Acquire);
+        original.store(held, Release);
         cell.store(to, Release);
         let mut now = 0;
         VirtualProtect(slot as *const c_void, 8, was, &mut now);
+        note(Change::Slot { at: slot, ours: to, was: held });
     }
     true
+}
+
+/// Puts `was` back in `slot` if it still holds `ours`.
+///
+/// # Safety
+/// `slot` is a function slot this module wrote.
+unsafe fn put(slot: usize, ours: usize, was: usize) -> bool {
+    unsafe {
+        let mut old = 0;
+        if VirtualProtect(slot as *const c_void, 8, PAGE_READWRITE, &mut old) == 0 {
+            return false;
+        }
+        let back = AtomicUsize::from_ptr(slot as *mut usize).compare_exchange(ours, was, AcqRel, Acquire).is_ok();
+        let mut now = 0;
+        VirtualProtect(slot as *const c_void, 8, old, &mut now);
+        back
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_changed_goes_back_unless_changed_again() {
+        // A slot, and a call in code: changed, then put back.
+        let slot: &'static mut usize = Box::leak(Box::new(0x1111));
+        let at = slot as *mut usize as usize;
+        let code: &'static mut u64 = Box::leak(Box::new(u64::from_le_bytes([0xE8, 1, 2, 3, 4, 0x90, 0x90, 0x90])));
+        let code_at = code as *mut u64 as usize;
+        static WAS: AtomicUsize = AtomicUsize::new(0);
+        unsafe {
+            assert!(redirect(at, 0x2222, &WAS));
+            patch(code_at, &[0xE8, 1, 2, 3, 4], &[0xE8, 9, 9, 9, 9]).unwrap();
+            assert_eq!((*(at as *const usize), WAS.load(Acquire)), (0x2222, 0x1111));
+            assert_eq!(*(code_at as *const [u8; 5]), [0xE8, 9, 9, 9, 9]);
+            assert!(undo());
+            assert_eq!(*(at as *const usize), 0x1111);
+            assert_eq!(*(code_at as *const [u8; 8]), [0xE8, 1, 2, 3, 4, 0x90, 0x90, 0x90]);
+            // Another mod's hook over ours stays, and says so.
+            assert!(redirect(at, 0x2222, &WAS));
+            *(at as *mut usize) = 0x3333;
+            assert!(!undo());
+            assert_eq!(*(at as *const usize), 0x3333);
+            assert!(undo(), "nothing left to put back");
+        }
+    }
 }

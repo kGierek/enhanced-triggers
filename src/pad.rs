@@ -93,6 +93,16 @@ pub(crate) fn set(open: bool, (hold, press): (u32, u32)) {
 }
 
 /// L1 is held; L2 is at its end; how far L2 and R2 are pressed.
+/// When cross, square or triangle was last pressed on a PlayStation pad (ms).
+static FACE_AT: AtomicU64 = AtomicU64::new(0);
+/// Which of them: cross, square or triangle.
+static FACE: AtomicU32 = AtomicU32::new(0);
+
+/// When cross, square or triangle was last pressed, and which.
+pub(crate) fn face_pressed() -> (u64, u32) {
+    (FACE_AT.load(Relaxed), FACE.load(Relaxed))
+}
+
 pub(crate) fn for_triggers() -> (bool, bool, [u8; 2]) {
     (L1_HELD.load(Relaxed), L2_AT_END.load(Relaxed), [0, 1].map(|i| PULLS[i].load(Relaxed) as u8))
 }
@@ -195,6 +205,10 @@ fn on_report(pid: u16, report: &mut [u8], edges: &mut Edges) {
     if pressed != 0 {
         PRESSED.fetch_or(pressed, Relaxed);
     }
+    if pressed & (A | X | Y) != 0 && pressed & TOGGLE == 0 {
+        FACE.store(pressed & (A | X | Y), Relaxed);
+        FACE_AT.store(unsafe { GetTickCount64() }, Relaxed);
+    }
     HELD.store(now, Relaxed);
     L1_HELD.store(now & L1 != 0, Relaxed);
     // L2's travel, with a gap so that it does not flicker at the edge.
@@ -235,21 +249,24 @@ type PlainFn = unsafe extern "system" fn(HANDLE, *const OVERLAPPED, *mut u32, i3
 static PLAIN: AtomicUsize = AtomicUsize::new(0);
 
 unsafe extern "system" fn read_file(handle: HANDLE, buffer: *mut u8, len: u32, got: *mut u32, overlapped: *mut OVERLAPPED) -> i32 {
+    let _inside = crate::unload::Inside::enter();
     // Only note it: this is every file the layer reads.
-    if !overlapped.is_null() && (64..=1024).contains(&len) {
+    if !overlapped.is_null() && (64..=1024).contains(&len) && !crate::unload::gone() {
         READ.set(Read { handle, buffer, len, overlapped });
     }
     unsafe { std::mem::transmute::<usize, ReadFileFn>(READ_FILE.load(Acquire))(handle, buffer, len, got, overlapped) }
 }
 
 unsafe extern "system" fn result(handle: HANDLE, overlapped: *const OVERLAPPED, got: *mut u32, ms: u32, alertable: i32) -> i32 {
+    let _inside = crate::unload::Inside::enter();
     let done = unsafe { std::mem::transmute::<usize, ResultFn>(RESULT.load(Acquire))(handle, overlapped, got, ms, alertable) };
-    unsafe { ended(done, handle, overlapped, got) }
+    if crate::unload::gone() { done } else { unsafe { ended(done, handle, overlapped, got) } }
 }
 
 unsafe extern "system" fn plain(handle: HANDLE, overlapped: *const OVERLAPPED, got: *mut u32, wait: i32) -> i32 {
+    let _inside = crate::unload::Inside::enter();
     let done = unsafe { std::mem::transmute::<usize, PlainFn>(PLAIN.load(Acquire))(handle, overlapped, got, wait) };
-    unsafe { ended(done, handle, overlapped, got) }
+    if crate::unload::gone() { done } else { unsafe { ended(done, handle, overlapped, got) } }
 }
 
 /// A read has been asked about; `done` is the answer, and is returned.
@@ -297,8 +314,8 @@ pub(crate) fn install() -> bool {
     static DONE: OnceLock<bool> = OnceLock::new();
     *DONE.get_or_init(|| {
         let exe = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
-        // SAFETY: the running program; each stand-in has its function's signature
-        // and this module stays loaded.
+        // SAFETY: the running program; each stand-in has its function's signature,
+        // and this module stays while a slot leads to it (see unload.rs).
         unsafe {
             let Some(read) = import(exe, b"ReadFile") else { return false };
             let (timed, untimed) = (import(exe, b"GetOverlappedResultEx"), import(exe, b"GetOverlappedResult"));
