@@ -409,10 +409,22 @@ struct Last {
 struct Tank {
     car: [u64; 2],
     left_at: Option<u64>,
+    /// When he got out of it (0: in it, or not seen).
+    out_at: u64,
     read_at: u64,
 }
 
-static TANK: Mutex<Tank> = Mutex::new(Tank { car: [0; 2], left_at: None, read_at: 0 });
+static TANK: Mutex<Tank> = Mutex::new(Tank { car: [0; 2], left_at: None, out_at: 0, read_at: 0 });
+
+/// The refuel scene takes him out of the car: it starts as he gets out (the same moment
+/// in every log), never later. The gym's machines run the same tasks (163, 164) at their
+/// weight prompt, a minute after parking: R2 buzzed there (his 21 Dec test).
+const SCENE_STARTS_MS: u64 = 2000;
+
+/// Whether a refuel scene can start now: he got out of the car just before.
+fn just_out(out_at: u64, ms: u64) -> bool {
+    out_at != 0 && ms.wrapping_sub(out_at) <= SCENE_STARTS_MS
+}
 
 /// Both triggers let go: a menu has the pedals (the petrol station's, in the car or
 /// sitting in its scene).
@@ -584,7 +596,7 @@ static SCENE: Mutex<Scene> = Mutex::new(Scene {
 /// gets out, and at the pump holds R2 while the petrol flows; the scene's camera takes
 /// him back in. Sitting in the car in the scene: the triggers let go (`held_up`). Standing
 /// with the usual camera: the pump is in his hand.
-fn at_the_pump(api: &Api, capacity: f32, litres: f32, ms: u64) {
+fn at_the_pump(api: &Api, capacity: f32, litres: f32, fresh: bool, ms: u64) {
     const TASK_ACTIVE: u64 = 0x3855_BEAA_4F89_FCCE;
     const GAME_CAM: u64 = 0xB7CB_1BED_799F_158E;
     /// IS_PED_SITTING_IN_ANY_VEHICLE (ped as two cells) -> bool.
@@ -600,7 +612,16 @@ fn at_the_pump(api: &Api, capacity: f32, litres: f32, ms: u64) {
         return;
     }
     let is = |task: u64| api.ask(TASK_ACTIVE, &[a, b, task])[0] & 0xFF != 0;
-    let in_scene = is(SCENE_TASK) && is(PUMP_TASK) && !is(GYM_TASK);
+    let tasks = is(SCENE_TASK) && is(PUMP_TASK) && !is(GYM_TASK);
+    // A scene goes on once started; a new one only as he gets out (`just_out`).
+    let open = SCENE.lock().unwrap_or_else(|e| e.into_inner()).since.is_some();
+    let in_scene = tasks && (open || fresh);
+    if tasks && !in_scene {
+        static TOLD: AtomicU32 = AtomicU32::new(0);
+        if TOLD.fetch_add(1, Relaxed) < 5 {
+            tracing::info!("refuel: the scene's tasks, but not as he got out of the car: not refuelling (a gym machine's prompt runs them too)");
+        }
+    }
     let seated = in_scene && api.has(SITTING) && api.ask(SITTING, &[a, b])[0] & 0xFF != 0;
     let cam = api.has(GAME_CAM) && api.ask(GAME_CAM, &[])[0] & 0xFF != 0;
     let in_hand = in_scene && !seated && cam;
@@ -712,7 +733,7 @@ fn by_the_car(api: &Api, vehicle: [u64; 2]) {
     static LOOKED_BACK: AtomicBool = AtomicBool::new(false);
     if vehicle != [0; 2] {
         LOOKED_BACK.store(true, Relaxed);
-        (tank.car, tank.left_at) = (vehicle, None);
+        (tank.car, tank.left_at, tank.out_at) = (vehicle, None, 0);
         scene_over(&mut SCENE.lock().unwrap_or_else(|e| e.into_inner()), ms);
         return;
     }
@@ -724,8 +745,11 @@ fn by_the_car(api: &Api, vehicle: [u64; 2]) {
         if car == [0; 2] {
             return;
         }
-        (tank.car, tank.left_at) = (car, Some(ms));
+        (tank.car, tank.left_at, tank.out_at) = (car, Some(ms), ms);
         tracing::info!("refuel: loaded on foot: the last vehicle is watched for a minute");
+    }
+    if tank.out_at == 0 {
+        tank.out_at = ms;
     }
     if ms.wrapping_sub(tank.read_at) < 100 {
         return;
@@ -749,7 +773,8 @@ fn by_the_car(api: &Api, vehicle: [u64; 2]) {
     }
     let (mut capacity, mut level) = (0f32, 0f32);
     api.ask(PETROL, &[car[0], car[1], &raw mut capacity as u64, &raw mut level as u64]);
-    at_the_pump(api, capacity, level, ms);
+    let fresh = just_out(tank.out_at, ms);
+    at_the_pump(api, capacity, level, fresh, ms);
 }
 
 /// From the script, each frame.
@@ -833,6 +858,13 @@ pub(crate) fn poll(api: &Api, driving: bool) {
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn a_refuel_scene_starts_only_as_he_gets_out() {
+        assert!(just_out(1000, 1000) && just_out(1000, 3000), "at once, and up to two seconds after");
+        assert!(!just_out(1000, 3001), "later: the gym's machines");
+        assert!(!just_out(0, 500), "in the car, or never seen getting out");
+    }
 
     #[test]
     fn the_stations_menu_has_the_pedals_until_the_game_takes_them_again() {
