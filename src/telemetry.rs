@@ -1,0 +1,338 @@
+//! The engine's own numbers, as the title's components hold them: the
+//! revolutions, the redline and the gear. The chain is Kerosene's (MIT; see
+//! THIRD-PARTY.txt) for build 1.0.2.1: its component lookups, their bytes
+//! checked here before anything is called, and their offsets.
+//!
+//! Only reads, from the script thread, and every number is checked before it
+//! is believed; where the chain does not hold, the triggers go by the speed as
+//! they did.
+
+use std::ffi::c_void;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering::Relaxed};
+
+use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+/// The title's component lookups, and the entity's own: the same accessor.
+const CHECK: usize = 0x0575_280;
+const ENGINE: usize = 0x505_72A0;
+const GEARBOX: usize = 0x505_6860;
+/// What each of them starts with.
+const ACCESSOR: [u8; 16] = [0x89, 0xC8, 0x25, 0, 0, 0x3E, 0, 0x3D, 0, 0, 4, 0, 0x75, 0x3A, 0x81, 0xE1];
+/// Radians a second to revolutions a minute.
+const RPM_PER_RAD: f32 = 9.549_296_586;
+
+/// The engine, where its numbers are read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Engine {
+    pub rpm: f32,
+    pub redline: f32,
+    pub idle: f32,
+    /// -1 reversing, 1 and up forwards.
+    pub gear: i32,
+    /// The last one forwards.
+    pub top: i32,
+}
+
+static BASE: AtomicUsize = AtomicUsize::new(0);
+static KNOWN: AtomicBool = AtomicBool::new(false);
+static RPM: AtomicU32 = AtomicU32::new(0);
+static REDLINE: AtomicU32 = AtomicU32::new(0);
+static IDLE: AtomicU32 = AtomicU32::new(0);
+static GEAR: AtomicI32 = AtomicI32::new(0);
+static TOP: AtomicI32 = AtomicI32::new(0);
+/// The entity whose numbers were last logged (0: none).
+static LAST_ECS: AtomicU32 = AtomicU32::new(0);
+/// Reads that failed in a row: a moment's miss is no news.
+static FAILS: AtomicU32 = AtomicU32::new(0);
+/// Said once, for the log.
+static TOLD: AtomicBool = AtomicBool::new(false);
+/// How long a resolved vehicle chain is reused before it is checked again.
+const CHAIN_MS: u64 = 1_000;
+
+/// The resolved pointers for the vehicle in use: the component lookups and
+/// the engine's redline/idle change rarely, so they are re-resolved once a
+/// second (or at once when the vehicle changes) instead of every frame.
+struct Chain {
+    vehicle: usize,
+    engine: usize,
+    redline: f32,
+    gearbox: Option<GearBox>,
+    at: u64,
+}
+
+/// The gearbox fields that do not change with each gear: its block, the
+/// number of gears, the first forward slot and the reverse slot. The current
+/// slot at `+0xC4` is read every frame for the gear-change feedback.
+#[derive(Clone, Copy)]
+struct GearBox {
+    box0: usize,
+    count: i32,
+    first: i32,
+    reverse: i32,
+}
+
+impl GearBox {
+    fn read(box0: usize) -> Option<Self> {
+        let count = read::<i32>(box0 + 0xD4)?;
+        let first = read::<i32>(box0 + 0xE8)?;
+        let reverse = read::<i32>(box0 + 0xE4)?;
+        if !(1..=16).contains(&count) || first < 0 || first >= count || reverse < -1 || reverse >= first {
+            return None;
+        }
+        Some(Self { box0, count, first, reverse })
+    }
+
+    fn current(&self) -> Option<i32> {
+        let now = read::<i32>(self.box0 + 0xC4)?;
+        (0..self.count).contains(&now).then(|| if now == self.reverse { -1 } else { now - self.first + 1 })
+    }
+
+    fn top(&self) -> i32 {
+        self.count - self.first
+    }
+}
+
+static CHAIN: Mutex<Option<Chain>> = Mutex::new(None);
+
+/// The engine's numbers now, where they are read.
+pub(crate) fn engine() -> Option<Engine> {
+    KNOWN.load(Relaxed).then(|| Engine {
+        rpm: f32::from_bits(RPM.load(Relaxed)),
+        redline: f32::from_bits(REDLINE.load(Relaxed)),
+        idle: f32::from_bits(IDLE.load(Relaxed)),
+        gear: GEAR.load(Relaxed),
+        top: TOP.load(Relaxed),
+    })
+}
+
+/// Checks the title's own bytes, once: without them nothing here is called.
+/// The vehicle check is shorter than the two lookups: that is how far
+/// Kerosene compares it.
+pub(crate) fn install(base: usize) -> bool {
+    let held = read::<[u8; 13]>(base + CHECK).is_some_and(|b| b.as_slice() == &ACCESSOR[..13])
+        && [ENGINE, GEARBOX].iter().all(|&rva| read::<[u8; 16]>(base + rva) == Some(ACCESSOR));
+    if held {
+        BASE.store(base, Relaxed);
+    }
+    held
+}
+
+fn say(why: &str) {
+    if !TOLD.swap(true, Relaxed) {
+        tracing::info!("engine: {why}; the triggers go by its speed");
+    }
+}
+
+/// A vehicle that cannot be read: tried again next frame, said once it stays so.
+fn fail(why: &str) {
+    KNOWN.store(false, Relaxed);
+    LAST_ECS.store(0, Relaxed);
+    if FAILS.fetch_add(1, Relaxed) + 1 >= 20 {
+        say(why);
+    }
+}
+
+/// A vehicle's engine, from its own entity: `vehicle` is the title's pointer.
+/// The component chain is re-resolved once a second or when the vehicle
+/// changes; every frame only the engine's revolutions are read.
+pub(crate) fn poll(vehicle: usize) {
+    let base = BASE.load(Relaxed);
+    if base == 0 {
+        return;
+    }
+    let now = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() };
+    let mut slot = CHAIN.lock().unwrap_or_else(|e| e.into_inner());
+    let stale = slot
+        .as_ref()
+        .is_none_or(|c| c.vehicle != vehicle || now.wrapping_sub(c.at) >= CHAIN_MS);
+    if stale {
+        let Some(ecs) = read::<u32>(vehicle + 0x9C).filter(|&e| e != 0) else {
+            drop(slot);
+            fail("no entity");
+            return;
+        };
+        // The title's own check: a handle of another kind is no vehicle.
+        if component(base, CHECK, ecs) != 0 {
+            drop(slot);
+            fail("no vehicle in it");
+            return;
+        }
+        let (drive, trans) = (component(base, ENGINE, ecs), component(base, GEARBOX, ecs));
+        if !valid(drive) {
+            drop(slot);
+            fail("no engine");
+            return;
+        }
+        // The engine's component holds the engine itself at +0xF0; its numbers are there.
+        let Some(engine) = read::<usize>(drive + 0xF0).filter(|&p| valid(p)) else {
+            drop(slot);
+            fail("no engine in it");
+            return;
+        };
+        // The gearbox is only for the log: on a motorcycle its layout can differ,
+        // but the engine's own revolutions are what the kick needs.
+        let gears = valid(trans).then_some(trans + 0x10);
+        let Some((rpm, redline, idle, gear, top)) = read_engine(engine, gears) else {
+            drop(slot);
+            fail("its numbers are not read here");
+            return;
+        };
+        RPM.store(rpm.to_bits(), Relaxed);
+        REDLINE.store(redline.to_bits(), Relaxed);
+        IDLE.store(idle.to_bits(), Relaxed);
+        (GEAR.store(gear, Relaxed), TOP.store(top, Relaxed));
+        let gearbox = gears.and_then(GearBox::read);
+        *slot = Some(Chain { vehicle, engine, redline, gearbox, at: now });
+        if LAST_ECS.swap(ecs, Relaxed) != ecs {
+            if top > 0 {
+                tracing::info!("engine: {rpm:.0} rpm of {redline:.0}, idle {idle:.0}, gear {gear} of {top}");
+            } else {
+                tracing::info!("engine: {rpm:.0} rpm of {redline:.0}, idle {idle:.0}");
+            }
+        }
+    }
+    let Some(chain) = slot.as_ref() else {
+        drop(slot);
+        fail("no engine");
+        return;
+    };
+    let engine = chain.engine;
+    let redline = chain.redline;
+    let gearbox = chain.gearbox;
+    let rpm = read::<f32>(engine + 0x34)
+        .map(|v| v * RPM_PER_RAD)
+        .filter(|r| (0.0..=40_000.0).contains(r));
+    match rpm {
+        Some(rpm) => {
+            RPM.store(rpm.to_bits(), Relaxed);
+            REDLINE.store(redline.to_bits(), Relaxed);
+            if let Some(gb) = gearbox
+                && let Some(gear) = gb.current()
+            {
+                GEAR.store(gear, Relaxed);
+            }
+            KNOWN.store(true, Relaxed);
+            FAILS.store(0, Relaxed);
+        }
+        None => {
+            drop(slot);
+            fail("its numbers are not read here");
+        }
+    }
+}
+
+/// Out of a vehicle: nothing of it carries over.
+pub(crate) fn clear() {
+    KNOWN.store(false, Relaxed);
+    LAST_ECS.store(0, Relaxed);
+    *CHAIN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// (RPM, redline, idle, gear, top gear); the gearbox is optional, the engine
+/// numbers are not. Every number that is read has to make sense.
+fn read_engine(engine: usize, gears: Option<usize>) -> Option<(f32, f32, f32, i32, i32)> {
+    let rpm = read::<f32>(engine + 0x34)? * RPM_PER_RAD;
+    let redline = read::<f32>(engine + 0x70)? * RPM_PER_RAD;
+    if !(0.0..=40_000.0).contains(&rpm) || !(1000.0..=25_000.0).contains(&redline) {
+        return None;
+    }
+    let idle = read::<f32>(engine + 0x74).map_or(f32::NAN, |v| v * RPM_PER_RAD);
+    let idle = if (300.0..redline * 0.6).contains(&idle) { idle } else { 850.0f32.min(redline * 0.4) };
+    let (gear, top) = gears.and_then(read_gears).unwrap_or((0, 0));
+    Some((rpm, redline, idle, gear, top))
+}
+
+/// The current gear and the top one, where the gearbox has the car's layout.
+fn read_gears(box0: usize) -> Option<(i32, i32)> {
+    let gb = GearBox::read(box0)?;
+    let gear = gb.current()?;
+    Some((gear, gb.top()))
+}
+
+fn component(base: usize, rva: usize, ecs: u32) -> usize {
+    // SAFETY: the title's own accessor, whose bytes install checked; a handle
+    // of another kind is answered with 0 by it.
+    unsafe { std::mem::transmute::<usize, unsafe extern "C" fn(u32) -> usize>(base + rva)(ecs) }
+}
+
+fn valid(at: usize) -> bool {
+    at >= 0x1_0000 && at < 0x8000_0000_0000 && at & 7 == 0
+}
+
+/// The title's own memory, read without a fault if it is not there.
+fn read<T: Copy>(at: usize) -> Option<T> {
+    if at < 0x1_0000 {
+        return None;
+    }
+    let mut out = std::mem::MaybeUninit::<T>::uninit();
+    let mut got = 0;
+    // SAFETY: a buffer of T's own size, this process's memory.
+    let ok = unsafe { ReadProcessMemory(GetCurrentProcess(), at as *const c_void, out.as_mut_ptr().cast(), size_of::<T>(), &mut got) };
+    (ok != 0 && got == size_of::<T>()).then(|| unsafe { out.assume_init() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_accessors_bytes_are_the_ones_checked() {
+        // The vehicle check compares the first 13; the two lookups all 16.
+        assert_eq!(ACCESSOR[..13], [0x89, 0xC8, 0x25, 0, 0, 0x3E, 0, 0x3D, 0, 0, 4, 0, 0x75]);
+        assert_eq!(ACCESSOR[13..], [0x3A, 0x81, 0xE1]);
+    }
+
+    #[test]
+    fn nothing_is_believed_where_it_cannot_be() {
+        assert!(!valid(0) && !valid(0xFFFF) && !valid(0x1_0004));
+        assert!(valid(0x1_0000) && valid(0x1_0008) && valid(0x7FFF_FFFF_FFF8));
+        assert!(read::<u32>(0).is_none() && read::<u32>(usize::MAX - 8).is_none());
+    }
+
+    /// The fields read where Kerosene finds them: radians a second made rpm,
+    /// the gear counted from the first forward one, reverse as -1.
+    #[test]
+    fn the_engine_fields_are_read_where_they_lie() {
+        let engine = vec![0u64; 32];
+        let gears = vec![0u64; 64];
+        let e = engine.as_ptr() as *mut u8;
+        let b = gears.as_ptr() as *mut u8;
+        // SAFETY: plain writes into the buffers above, at aligned offsets inside them.
+        unsafe {
+            (e.add(0x34) as *mut f32).write(5000.0 / RPM_PER_RAD);
+            (e.add(0x70) as *mut f32).write(7000.0 / RPM_PER_RAD);
+            (e.add(0x74) as *mut f32).write(800.0 / RPM_PER_RAD);
+            (b.add(0xD4) as *mut i32).write(6);
+            (b.add(0xE8) as *mut i32).write(0);
+            (b.add(0xE4) as *mut i32).write(-1);
+            (b.add(0xC4) as *mut i32).write(2);
+        }
+        let (rpm, redline, idle, gear, top) = read_engine(engine.as_ptr() as usize, Some(gears.as_ptr() as usize)).unwrap();
+        assert!((rpm - 5000.0).abs() < 0.1 && (redline - 7000.0).abs() < 0.1 && (idle - 800.0).abs() < 0.1);
+        assert_eq!((gear, top), (3, 6));
+        // Reverse is the reversing gear, whatever its index; no reverse lets a
+        // slot zero be first.
+        // SAFETY: as above.
+        unsafe {
+            (b.add(0xE4) as *mut i32).write(0);
+            (b.add(0xE8) as *mut i32).write(1);
+            (b.add(0xC4) as *mut i32).write(0);
+        }
+        let (_, _, _, gear, top) = read_engine(engine.as_ptr() as usize, Some(gears.as_ptr() as usize)).unwrap();
+        assert_eq!((gear, top), (-1, 5));
+        // Without the car's gearbox (a motorcycle, or a gear out of the box)
+        // the engine's own numbers are still read.
+        // SAFETY: as above.
+        unsafe { (b.add(0xC4) as *mut i32).write(6) };
+        let (rpm, _, _, gear, top) = read_engine(engine.as_ptr() as usize, Some(gears.as_ptr() as usize)).unwrap();
+        assert!((rpm - 5000.0).abs() < 0.1 && (gear, top) == (0, 0));
+        let (rpm, _, _, gear, top) = read_engine(engine.as_ptr() as usize, None).unwrap();
+        assert!((rpm - 5000.0).abs() < 0.1 && (gear, top) == (0, 0));
+        // An impossible speed is still no reading.
+        // SAFETY: as above.
+        unsafe { (e.add(0x34) as *mut f32).write(-1.0) };
+        assert!(read_engine(engine.as_ptr() as usize, None).is_none());
+    }
+}

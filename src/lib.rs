@@ -5,11 +5,13 @@
 #![cfg_attr(test, allow(dead_code))]
 
 mod ammo;
+mod cost;
 mod feel;
 mod fishing;
 mod gym;
 mod inputs;
 mod lang;
+mod live_ammo;
 mod loader;
 mod menu;
 mod out;
@@ -17,9 +19,12 @@ mod models;
 mod pad;
 mod ride;
 mod settings;
+mod telemetry;
 mod title;
 mod trigger;
+mod unload;
 mod vh;
+mod weapon_catalog;
 
 use std::ffi::c_void;
 use std::path::PathBuf;
@@ -37,10 +42,14 @@ use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 const NAME: &str = "EnhancedTriggers";
 /// The title's PE timestamp in build 1.0.2.1.
 const BUILD: u32 = 1_794_606_036;
-/// Set by the copy that runs: "pid script key", for a copy loaded later
-/// (ViceHook's reload). The hooks in the title cannot go, so the first copy
-/// stays and a later one only hands its place to it.
+/// "pid script key", set by the copy that runs, for a copy loaded later (ViceHook's
+/// reload): while it is set, the later copy only hands the running one its place.
+/// A copy that leaves before the reload (unload.rs) takes it away, so the next one
+/// starts afresh; one that is never told of reloads (ViceHook before 0.10.0, and
+/// every copy before 0.1.100) stays for good.
 const SHARED: &str = "ENHANCED_TRIGGERS";
+/// "pid": a copy has written the log in this game already; a later one adds to it.
+const LOGGED: &str = "ENHANCED_TRIGGERS_LOG";
 
 /// Why the mod does not run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,8 +106,19 @@ fn folder(module: HMODULE) -> Option<PathBuf> {
 
 fn start(api: &vh::Api) {
     if let Some(dir) = folder(api.module) {
-        if let Ok(file) = std::fs::File::create(dir.join(format!("{NAME}.log"))) {
+        let path = dir.join(format!("{NAME}.log"));
+        let pid = unsafe { GetCurrentProcessId() }.to_string();
+        let again = std::env::var(LOGGED).is_ok_and(|v| v == pid);
+        // Always added to at its end: a copy that leaves writes its last lines after the next one began.
+        let fresh = if again { Ok(()) } else { std::fs::File::create(&path).map(drop) };
+        let file = fresh.and_then(|()| std::fs::OpenOptions::new().append(true).open(&path));
+        if let Ok(file) = file {
             let _ = tracing_subscriber::fmt().with_writer(Mutex::new(file)).with_ansi(false).with_target(false).try_init();
+            // SAFETY: the process's own environment, as any program sets it.
+            unsafe { std::env::set_var(LOGGED, &pid) };
+        }
+        if again {
+            tracing::info!("reloaded: a new copy goes on with this log");
         }
         settings::load(dir.join(format!("{NAME}.ini")));
     }
@@ -117,8 +137,14 @@ fn start(api: &vh::Api) {
         Some(Problem::Failed)
     } else {
         // SAFETY: the mapped title of the build the offsets are for, on one of
-        // its threads. This module is pinned.
-        unsafe { title::install(base) }.map_err(|e| tracing::warn!("title: {e}")).err().map(|()| Problem::Failed)
+        // its threads. This module stays while the title leads to it (unload.rs).
+        let title = unsafe { title::install(base) }.map_err(|e| tracing::warn!("title: {e}")).err().map(|()| Problem::Failed);
+        if title.is_none() {
+            let engine = telemetry::install(base);
+            tracing::info!("engine: {}", if engine { "its own numbers are read" } else { "not read here" });
+            live_ammo::install(base);
+        }
+        title
     };
     menu::set_problem(problem);
     tracing::info!("pad: its buttons {}", if pads { "are read beside the game" } else { "are not seen: no weapon wheel, no brake buzz" });
@@ -141,15 +167,36 @@ unsafe extern "C" fn script() {
     loop {
         // After a reload the script runs again; an older one left over idles.
         if TURN.load(Acquire) == turn {
+            let _timed = cost::Timed::start(cost::Site::Script);
             RAN.store(unsafe { GetTickCount64() }, Relaxed);
+            let part = cost::Timed::start(cost::Site::Menu);
             menu::frame(api);
+            drop(part);
             let (weapon, gun) = title::gun();
+            let part = cost::Timed::start(cost::Site::Ammo);
             ammo::poll(api, weapon, gun);
+            live_ammo::poll(weapon, title::group(), gun, settings::options().fire_rate_kick, unsafe { GetTickCount64() });
+            drop(part);
+            let part = cost::Timed::start(cost::Site::Ride);
             ride::poll(api, title::driving());
+            drop(part);
+            let part = cost::Timed::start(cost::Site::Gym);
             gym::poll(api);
+            drop(part);
+            let _part = cost::Timed::start(cost::Site::Fishing);
             fishing::poll(api, weapon);
         }
         api.wait();
+    }
+}
+
+/// This copy leaves the game: the next one is not to hand it its place.
+pub(crate) fn left() {
+    let mine = script as *const () as usize;
+    let named = std::env::var(SHARED).is_ok_and(|v| v.split(' ').nth(1).and_then(|p| p.parse::<usize>().ok()) == Some(mine));
+    if named {
+        // SAFETY: the process's own environment, as any program sets it.
+        unsafe { std::env::remove_var(SHARED) };
     }
 }
 
@@ -164,16 +211,27 @@ fn attach(module: HMODULE) -> bool {
         let mine = (script as *const () as usize, on_key as *const () as usize);
         // SAFETY: the process's own environment, as any program sets it.
         unsafe { std::env::set_var(SHARED, format!("{pid} {} {}", mine.0, mine.1)) };
-        let mut pinned = std::ptr::null_mut();
-        // SAFETY: keeps this module loaded: the title's code will lead into it.
-        unsafe {
-            GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, mine.0 as *const u16, &mut pinned);
+        match api.unload_register {
+            // Told before a reload: the copy leaves then. Until it has, it stays
+            // loaded whoever frees it, as the title's code leads into it.
+            // SAFETY: ViceHook's export, with this module and a function of it.
+            Some(register) => unsafe {
+                register(module, unload::on_unload);
+                unload::hold();
+            },
+            None => {
+                let mut pinned = std::ptr::null_mut();
+                // SAFETY: keeps this module loaded: the title's code will lead into it.
+                unsafe {
+                    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, mine.0 as *const u16, &mut pinned);
+                }
+            }
         }
         mine
     });
     SCRIPT.store(run, Release);
     KEY.store(key, Release);
-    // SAFETY: functions of the first copy, which is pinned.
+    // SAFETY: functions of this copy, or of an older one that stays for good (pinned).
     unsafe {
         let key: vh::KeyHandler = std::mem::transmute(key);
         (api.key_unregister)(key); // never twice
@@ -187,8 +245,9 @@ fn attach(module: HMODULE) -> bool {
 unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *mut c_void) -> i32 {
     match reason {
         DLL_PROCESS_ATTACH => i32::from(attach(module)),
-        // Not when the process ends.
-        DLL_PROCESS_DETACH if reserved.is_null() && KEY.load(Acquire) != 0 => {
+        // Not when the process ends, nor after the mod left on its own: ViceHook
+        // has dropped what was registered then.
+        DLL_PROCESS_DETACH if reserved.is_null() && KEY.load(Acquire) != 0 && !unload::gone() => {
             if let Some(api) = vh::api() {
                 unsafe {
                     (api.key_unregister)(std::mem::transmute::<usize, vh::KeyHandler>(KEY.load(Acquire)));
@@ -197,7 +256,7 @@ unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *mut c
             }
             1
         }
-        DLL_PROCESS_DETACH => {
+        DLL_PROCESS_DETACH if !reserved.is_null() => {
             // The program ends: no stiff triggers left behind.
             out::end();
             1

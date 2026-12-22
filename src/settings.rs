@@ -83,13 +83,39 @@ pub(crate) const LIMIT: usize = 55;
 pub(crate) const BIKE_LIMITER: usize = 56;
 pub(crate) const BIKE_LIMITER_AT: usize = 57;
 pub(crate) const BIKE_LAUNCH: usize = 58;
+pub(crate) const BACK_LAUNCH: usize = 59;
+pub(crate) const GEAR_SHIFT: usize = 60;
+pub(crate) const GEAR_BRAKE: usize = 61;
+pub(crate) const REFUEL: usize = 62;
+pub(crate) const REFUEL_LEVER: usize = 63;
+pub(crate) const BIKE_GEAR_SHIFT: usize = 64;
+pub(crate) const BIKE_GEAR_BRAKE: usize = 65;
 
-pub(crate) const CHOICES: [Choice; 59] = [
+pub(crate) const CAR_KICK: usize = 66;
+pub(crate) const CAR_R2_KICK: usize = 67;
+pub(crate) const CAR_L2_KICK: usize = 68;
+pub(crate) const BIKE_KICK: usize = 69;
+pub(crate) const BIKE_R2_KICK: usize = 70;
+pub(crate) const BIKE_L2_KICK: usize = 71;
+pub(crate) const RPM_KICK_AT: usize = 72;
+pub(crate) const BRAKE_KICK_AT: usize = 73;
+pub(crate) const CAR_L2_FREE: usize = 74;
+pub(crate) const CAR_R2_FREE: usize = 75;
+pub(crate) const BIKE_L2_FREE: usize = 76;
+pub(crate) const BIKE_R2_FREE: usize = 77;
+pub(crate) const FIRE_RATE_KICK: usize = 78;
+pub(crate) const WEAPON_FIRE_PRESET: usize = 79;
+pub(crate) const TELEMETRY_GEAR: usize = 80;
+
+const FREE_TRAVEL: &[&str] = &["0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"];
+const FREE_TRAVEL_HELP: &str = "Share of the trigger's travel left free before resistance or effects start. 0%: from the start.";
+
+pub(crate) const CHOICES: [Choice; 81] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
-    choice("weapon_pull", "Firing: R2 resistance", &["off", "light", "by weapon"], 2,
-        "By weapon: a pistol, a rifle and a shotgun each feel their own way."),
+    choice("weapon_pull", "Firing: R2 resistance", &["off", "light", "by weapon", "unchanged"], 2,
+        "By weapon: a pistol, a rifle and a shotgun each feel their own way. Unchanged: as the game has it."),
     choice("weapon_fire", "Firing: R2 buzz", &["off", "light", "normal", "strong"], 2, "The shaking of R2 while an automatic weapon fires."),
     choice("weapon_aim", "Aiming: L2 resistance", &["off", "light", "by weapon"], 2, "By weapon: heavier weapons are felt earlier in the pull."),
     choice("grenade_click", "Grenade: R2 click", SWITCH, 1, "A small click at the very end of R2, like a pin pulled."),
@@ -103,14 +129,14 @@ pub(crate) const CHOICES: [Choice; 59] = [
     choice("menu_opacity", "Background", &["40%", "60%", "75%", "90%", "100%"], 3, "How solid the menu's background is."),
     choice("menu_colours", "Colours", &["vice city", "sunset", "ocean", "palm", "plain"], 0, "The menu's colours."),
     choice("menu_language", "Language", crate::lang::CODES, 0, "The menu's language. Auto: as Windows."),
-    choice("empty_weapon_click", "No ammo: R2 click", &["off", "weak", "on"], 2, "A small click at the very end of R2 when empty or loading. Off: free."),
+    choice("empty_weapon_click", "No ammo: R2 click", SWITCH, 1, "A small click at the very end of R2 when no rounds are left at all. Reloading stays free. Off: free."),
     choice("start_car", "Car start: double click", SWITCH, 1, "L2 and R2: light, with two clicks, like a key in the ignition."),
     choice("start_motorcycle", "Motorcycle start: kick", SWITCH, 1, "L2 and R2: a lever pushed by foot, heavier and heavier, then a click."),
     choice("motorcycle_throttle", "Motorcycle gas: R2 resistance", &["off", "light", "medium"], 1, "The spring of the throttle grip while you ride."),
     choice("hard_start_buzz", "Pulling away hard: R2 buzz", BUZZES, 2, "A car at full gas from a standstill, until it is rolling fast."),
     choice("pull_away_resistance", "Pulling away: light R2 resistance", SWITCH, 0, "The lightest there is, in a car, until it is rolling fast."),
     choice("bicycle_pedals", "Bicycle: light R2 resistance", SWITCH, 1, "The pedals push back a little."),
-    choice("car_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
+    choice("car_strength", "Resistance strength", STRENGTHS, 1, STRENGTH_HELP),
     choice("motorcycle_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
     choice("motorcycle_brake", "Brake: L2 resistance", &["off", "light", "medium", "firm"], 2, "Grows the further you press, like a pedal."),
     choice("motorcycle_brake_buzz", "Brake at the end: L2 buzz", BUZZES, 2, "L2 buzzes gently once it is pressed all the way."),
@@ -133,8 +159,8 @@ pub(crate) const CHOICES: [Choice; 59] = [
     choice("helicopter_down", "Helicopter: L2 resistance", &["off", "light", "medium", "firm"], 2, "The same lever, let down to sink."),
     choice("speed_limiter", "Speed limiter: R2 notch", &["off", "on", "firm"], 0, "A bump in R2's pull, where you choose below. In VODKA builds with the PS5 limiter, R2 held there keeps the speed limit. Requested by Negpa."),
     choice("speed_limiter_at", "Speed limiter: notch at", &["30%", "40%", "50%", "60%", "70%", "80%", "90%"], 4, "Where the notch is in R2's pull. 70%: as on the PS5."),
-    choice("kickdown_click", "Speed limiter: kickdown tap", &["off", "light", "strong"], 2, "A short tap when R2 is pushed past the notch, and the car lets go of the limit."),
-    choice("motorcycle_kickdown", "Kickdown tap", &["with the limiter", "off", "light", "strong"], 0, "A short tap when R2 passes the notch, or reaches full gas without one. With the limiter: strong, only while the notch is on."),
+    choice("kickdown_click", "Speed limiter: kickdown tap", &["off", "light", "strong"], 0, "A short tap when R2 is pushed past the notch, and the car lets go of the limit."),
+    choice("motorcycle_kickdown", "Kickdown tap", &["with the limiter", "off", "light", "strong"], 1, "A short tap when R2 passes the notch, or reaches full gas without one. With the limiter: light, only while the notch is on."),
     choice("reverse_notch", "Reversing: L2 notch", &["as R2", "off", "weak", "firm"], 0, "While L2 drives backwards, a notch like R2's. As R2: as strong as the speed limiter's, or none."),
     choice("reverse_notch_at", "Reversing: L2 notch at", &["as R2", "30%", "40%", "50%", "60%", "70%", "80%", "90%"], 0, "Where L2's notch is. As R2: where the speed limiter's notch is."),
     choice("heavy_brake", "Trucks and buses: brake", &["as a car", "firmer", "much firmer"], 1, "Trucks, buses, construction, fire and army vehicles brake heavier on L2."),
@@ -146,6 +172,31 @@ pub(crate) const CHOICES: [Choice; 59] = [
     choice("motorcycle_limiter", "Speed limiter: R2 notch", &["as cars", "off", "weak", "firm"], 0, "The speed limiter's notch on the throttle grip, where it is for cars. As cars: as the Cars page has it."),
     choice("motorcycle_limiter_at", "Speed limiter: notch at", &["as cars", "30%", "40%", "50%", "60%", "70%", "80%", "90%"], 0, "Where the notch is on the grip. As cars: where the Cars page has it."),
     choice("motorcycle_hard_start_buzz", "Pulling away hard: R2 buzz", BUZZES, 2, "A fast motorcycle at full gas from a standstill, until it is rolling fast."),
+    choice("hard_start_back_buzz", "Pulling away hard backwards: L2 buzz", BUZZES, 2, "A fast car at full L2 from a standstill, reversing."),
+    choice("gear_shift", "Gear change: on the gas", BUZZES, 1, "A gear change on the gas: R2 lets go, snaps back and buzzes, like a shift lever's gate."),
+    choice("gear_shift_braking", "Gear change: while braking", BUZZES, 0, "A gear change while you brake: the same click on L2."),
+    choice("refuel_buzz", "Refuelling: fuel flow buzz", &["off", "normal", "strong"], 1, "At the pump, R2 buzzes as the petrol flows while you hold it. A full tank shuts off with a knock."),
+    choice("refuel_lever", "Refuelling: lever resistance instead", &["off", "light", "medium", "firm"], 0, "Instead of the fuel flow buzz, R2 pushes back like the nozzle's lever: felt as you press it, not as the petrol flows. A trigger can do one or the other, not both."),
+    choice("motorcycle_gear_shift", "Gear change: on the gas", BUZZES, 1, "A motorcycle's gear change on the gas: the throttle lets go for a moment and snaps back, like a quickshifter's cut."),
+    choice("motorcycle_gear_shift_braking", "Gear change: while braking", BUZZES, 0, "A motorcycle's gear change while you brake: the same on L2."),
+    choice("car_kick_preset", "Car L2/R2 kick preset", &["modified", "author"], 0, "Modified: my rev-limiter and deceleration kicks. Author: the original speed and L2-travel kicks."),
+    choice("car_r2_kick_strength", "Car R2 kick strength", BUZZES, 2, "Strength of my rev-limiter kick on R2 in cars. Off: none."),
+    choice("car_l2_kick_strength", "Car L2 kick strength", BUZZES, 2, "Strength of my brake kick on L2 in cars. Off: none."),
+    choice("bike_kick_preset", "Motorcycle L2/R2 kick preset", &["modified", "author"], 0, "Modified: my rev-limiter and deceleration kicks. Author: the original speed and L2-travel kicks."),
+    choice("bike_r2_kick_strength", "Motorcycle R2 kick strength", BUZZES, 2, "Strength of my rev-limiter kick on R2 on motorcycles. Off: none."),
+    choice("bike_l2_kick_strength", "Motorcycle L2 kick strength", BUZZES, 2, "Strength of my brake kick on L2 on motorcycles. Off: none."),
+    choice("rpm_kick_at", "R2 kick: RPM threshold", &["50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%"], 9, "From this share of the redline, the modified R2 kick watches for the rev limiter's drop and rise."),
+    choice("brake_kick_at", "L2 brake kick: travel threshold", &["50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%"], 8, "From this share of L2's travel, the modified brake kick can come on when the slowdown is hard enough."),
+    choice("car_l2_free_travel", "Car L2: free travel", FREE_TRAVEL, 0, FREE_TRAVEL_HELP),
+    choice("car_r2_free_travel", "Car R2: free travel", FREE_TRAVEL, 0, FREE_TRAVEL_HELP),
+    choice("bike_l2_free_travel", "Motorcycle L2: free travel", FREE_TRAVEL, 0, FREE_TRAVEL_HELP),
+    choice("bike_r2_free_travel", "Motorcycle R2: free travel", FREE_TRAVEL, 0, FREE_TRAVEL_HELP),
+    choice("fire_rate_kick", "Fire rate: dynamic R2 kick", SWITCH, 0,
+        "Full-auto weapons use their measured fire rate for R2's buzz; semi-auto weapons kick once per shot."),
+    choice("weapon_fire_preset", "Per-weapon firing feedback", SWITCH, 1,
+        "Full-auto weapons use their own preset frequency (from measured rates) instead of the weapon-group preset."),
+    choice("telemetry_gear", "Gear reading: our telemetry", SWITCH, 1,
+        "Use our engine telemetry for gear-change feedback instead of the author's gear lookup."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -161,9 +212,22 @@ pub(crate) fn value(i: usize) -> u8 {
     VALUES[i].load(Relaxed)
 }
 
-/// Back to the default; whether that changed it.
-pub(crate) fn to_default(i: usize) -> bool {
-    VALUES[i].swap(CHOICES[i].default, Relaxed) != CHOICES[i].default
+/// Back to its default: whether anything changed, and whether that turned another off.
+pub(crate) fn to_default(i: usize) -> (bool, bool) {
+    let changed = VALUES[i].swap(CHOICES[i].default, Relaxed) != CHOICES[i].default;
+    let off = one_at_the_pump(i);
+    (changed || off, off)
+}
+
+/// The fuel flow's buzz and the lever's resistance: R2 plays one or the other, so
+/// turning one on turns the other off (his wish, 0.1.111). Whether it did.
+fn one_at_the_pump(i: usize) -> bool {
+    let other = match i {
+        REFUEL => REFUEL_LEVER,
+        REFUEL_LEVER => REFUEL,
+        _ => return false,
+    };
+    value(i) != 0 && VALUES[other].swap(0, Relaxed) != 0
 }
 
 /// Everything as on the first start.
@@ -186,12 +250,27 @@ pub(crate) fn menu_alpha() -> u32 {
     [102, 153, 191, 230, 255][usize::from(value(OPACITY)).min(4)]
 }
 
-pub(crate) fn step(i: usize, by: i32) {
+/// One choice on; whether that turned another off (see `one_at_the_pump`).
+pub(crate) fn step(i: usize, by: i32) -> bool {
     let n = CHOICES[i].choices.len() as i32;
     VALUES[i].store((i32::from(value(i)) + by).rem_euclid(n) as u8, Relaxed);
+    one_at_the_pump(i)
 }
 
 // ---- What the triggers read ------------------------------------------------
+
+/// The chosen share of the redline where the modified R2 kick watches for the
+/// rev limiter: 50 to 100 in steps of 5.
+pub(crate) fn rpm_kick_percent() -> f32 {
+    50.0 + 5.0 * f32::from(value(RPM_KICK_AT))
+}
+
+/// The L2 travel where the modified brake kick may come on: 50 to 100 in
+/// steps of 5, as the raw travel (0 to 255).
+pub(crate) fn brake_kick_pull() -> u8 {
+    let pct = 50.0 + 5.0 * f32::from(value(BRAKE_KICK_AT));
+    (pct * 2.55).round() as u8
+}
 
 pub(crate) fn style() -> Style {
     [Style::Off, Style::Game, Style::Enhanced][usize::from(value(STYLE)).min(2)]
@@ -217,7 +296,7 @@ pub(crate) fn options() -> Options {
         throw_click: on(GRENADE),
         wheel_free: on(WHEEL),
         reverse: on(REVERSE),
-        empty_click: value(EMPTY),
+        empty_click: value(EMPTY) != 0,
         start_car: on(START_CAR),
         start_bike: on(START_BIKE),
         bike_throttle: value(GRIP),
@@ -245,7 +324,7 @@ pub(crate) fn options() -> Options {
         reverse_notch: match value(REVERSE_NOTCH) { 0 => value(LIMITER), n => n - 1 },
         reverse_zone: match value(REVERSE_NOTCH_AT) { 0 => 3 + value(LIMITER_AT), n => 2 + n },
         kickdown: value(KICKDOWN),
-        bike_kickdown: match value(BIKE_KICKDOWN) { 0 if bike_notch > 0 => 2, 0 => 0, n => n - 1 },
+        bike_kickdown: match value(BIKE_KICKDOWN) { 0 if bike_notch > 0 => 1, 0 => 0, n => n - 1 },
         heavy_brake: value(HEAVY_BRAKE),
         burnout: value(BURNOUT),
         air_free: on(AIR_FREE),
@@ -253,8 +332,29 @@ pub(crate) fn options() -> Options {
         cough: value(COUGH),
         bike_notch,
         bike_launch: value(BIKE_LAUNCH),
+        back_launch: value(BACK_LAUNCH),
+        gear_shift: value(GEAR_SHIFT),
+        gear_brake: value(GEAR_BRAKE),
+        // No light: he could not feel it at all (0.1.114).
+        refuel: [0, 2, 3][usize::from(value(REFUEL)).min(2)],
+        refuel_lever: value(REFUEL_LEVER),
+        bike_gear_shift: value(BIKE_GEAR_SHIFT),
+        bike_gear_brake: value(BIKE_GEAR_BRAKE),
         bike_zone: match value(BIKE_LIMITER_AT) { 0 => 3 + value(LIMITER_AT), n => 2 + n },
         limit: value(LIMIT),
+        car_kick_mine: value(CAR_KICK) == 0,
+        bike_kick_mine: value(BIKE_KICK) == 0,
+        car_r2_kick: value(CAR_R2_KICK),
+        car_l2_kick: value(CAR_L2_KICK),
+        bike_r2_kick: value(BIKE_R2_KICK),
+        bike_l2_kick: value(BIKE_L2_KICK),
+        car_l2_free: value(CAR_L2_FREE) * 10,
+        car_r2_free: value(CAR_R2_FREE) * 10,
+        bike_l2_free: value(BIKE_L2_FREE) * 10,
+        bike_r2_free: value(BIKE_R2_FREE) * 10,
+        fire_rate_kick: on(FIRE_RATE_KICK),
+        weapon_fire_preset: on(WEAPON_FIRE_PRESET),
+        telemetry_gear: on(TELEMETRY_GEAR),
     }
 }
 
@@ -273,7 +373,7 @@ const HEAD: &str = "\
 ;   Up Down Left Right, Cross Circle Square Triangle, L1 R1 L2 R2 L3 R3,
 ;   Create Options Touchpad. Xbox: A B X Y, LB RB LT RT LS RS, View Menu.
 ;   Examples: R1 + Down, L2 + Square, Touchpad
-; menu_language: auto (as Windows), en, es, pt-BR, fr, de, it, pl.
+; menu_language: auto (as Windows), en, es, pt-BR, fr, de, it, pl, cs, hu, uk, ru, tr, ar, zh-CN, ja, ko, hi.
 ";
 
 /// The text of the file for what is chosen now.
@@ -297,10 +397,12 @@ fn read(text: &str) {
             }
             continue;
         }
-        // As 0.1.51 and before called them.
+        // As older versions called them.
         let val = match (key, val) {
             ("gym_strength", "weak") => "light weight baby",
             ("gym_strength", "strong") => "yeah buddy",
+            // Up to 0.2.1 it had a weak click too, felt as the same.
+            ("empty_weapon_click", "weak") => "on",
             _ => val,
         };
         if let Some(i) = CHOICES.iter().position(|c| c.key == key)
@@ -308,6 +410,10 @@ fn read(text: &str) {
         {
             VALUES[i].store(v as u8, Relaxed);
         }
+    }
+    // A file from before 0.1.111 may have both: the lever is what played.
+    if one_at_the_pump(REFUEL_LEVER) {
+        tracing::info!("settings: refuel_buzz and refuel_lever were both on; R2 plays one, so the buzz is off");
     }
 }
 
@@ -337,7 +443,37 @@ pub(crate) fn save() {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
+
+    #[test]
+    fn one_refuelling_effect_at_a_time() {
+        to_default(REFUEL);
+        to_default(REFUEL_LEVER);
+        assert_eq!((value(REFUEL), value(REFUEL_LEVER)), (1, 0));
+        assert!(step(REFUEL_LEVER, 1), "the lever on turns the buzz off");
+        assert_eq!((value(REFUEL), value(REFUEL_LEVER)), (0, 1));
+        assert!(!step(REFUEL_LEVER, 1), "already off");
+        assert_eq!((value(REFUEL), value(REFUEL_LEVER)), (0, 2));
+        assert!(step(REFUEL, 1), "the buzz on turns the lever off");
+        assert_eq!((value(REFUEL), value(REFUEL_LEVER)), (1, 0));
+        assert_eq!(options().refuel, 2, "normal, the first step on: no light");
+        step(REFUEL, 1);
+        assert_eq!(options().refuel, 3, "strong");
+        step(REFUEL, -1);
+        assert!(!step(REFUEL, -1), "off: nothing else changes");
+        assert_eq!((value(REFUEL), value(REFUEL_LEVER)), (0, 0));
+        step(REFUEL_LEVER, 1);
+        assert_eq!(to_default(REFUEL), (true, true), "the buzz's default is on");
+        assert_eq!((value(REFUEL), value(REFUEL_LEVER)), (1, 0));
+        read("refuel_buzz = light\n");
+        assert_eq!(value(REFUEL), 1, "light is gone: an old file's light is the default");
+        read("refuel_buzz = normal\nrefuel_lever = light\n");
+        assert_eq!((value(REFUEL), value(REFUEL_LEVER)), (0, 1), "both in an old file: the lever, as it played");
+        assert_eq!(options().refuel, 0);
+        to_default(REFUEL);
+        to_default(REFUEL_LEVER);
+    }
 
     #[test]
     fn l2s_notch_follows_r2s_unless_set() {
@@ -359,11 +495,14 @@ mod tests {
         assert_eq!(options().bike_zone, options().notch_zone);
         step(BIKE_LIMITER_AT, 1);
         assert_eq!(options().bike_zone, 3);
-        // The motorcycle's kickdown: strong while a notch is on, none without, unless set.
+        // The motorcycle's kickdown: off by default; "with the limiter", light while a
+        // notch is on and none without; or as set.
         reset();
         assert_eq!(options().bike_kickdown, 0);
         step(LIMITER, 1);
-        assert_eq!(options().bike_kickdown, 2);
+        assert_eq!(options().bike_kickdown, 0, "off by default, the limiter on or not");
+        step(BIKE_KICKDOWN, -1);
+        assert_eq!(options().bike_kickdown, 1, "with the limiter");
         step(BIKE_LIMITER, 1);
         assert_eq!((options().bike_notch, options().bike_kickdown), (0, 0), "its notch off");
         step(BIKE_KICKDOWN, 2);
@@ -389,6 +528,12 @@ mod tests {
         assert!(options().gym_strength != Options::default().gym_strength && text().contains("gym_strength = light weight baby\r\n"));
         read("gym_strength = strong\r\n");
         assert!(options() == Options::default() && text().contains("gym_strength = yeah buddy\r\n"));
+        reset();
+        // Up to 0.2.1 the empty click had a weak one: now on.
+        read("empty_weapon_click = off\r\n");
+        assert!(!options().empty_click);
+        read("empty_weapon_click = weak\r\n");
+        assert!(options().empty_click && text().contains("empty_weapon_click = on\r\n"));
         reset();
         read("brake = nonsense\r\njunk\r\n= \r\n");
         assert_eq!(options(), Options::default());

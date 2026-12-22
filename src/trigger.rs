@@ -299,9 +299,8 @@ pub(crate) struct Options {
     /// A vehicle's L2 while it reverses (the title gives it no brake then)
     /// feels like the throttle ([`throttle`]).
     pub reverse: bool,
-    /// R2 clicks emptily while the aimed weapon cannot fire: 0 not at all,
-    /// 1 weakly ([`EMPTY_WEAK`]), 2 as [`EMPTY`].
-    pub empty_click: u8,
+    /// R2 clicks emptily ([`EMPTY`]) while the aimed weapon has nothing left.
+    pub empty_click: bool,
     /// Both triggers while a car starts ([`START_CAR`]) and a motorcycle ([`START_BIKE`]).
     pub start_car: bool,
     pub start_bike: bool,
@@ -345,6 +344,19 @@ pub(crate) struct Options {
     pub bike_notch: u8,
     /// A fast motorcycle pulling away hard: R2's buzz, 0 off to 3 strong.
     pub bike_launch: u8,
+    /// A fast car pulling away hard backwards: L2's buzz, 0 off to 3 strong.
+    pub back_launch: u8,
+    /// A gear change on the gas (R2) and while braking (L2): 0 off, 1 light, 2 normal, 3 strong.
+    pub gear_shift: u8,
+    pub gear_brake: u8,
+    /// Refuelling: R2's throb, 0 off, 2 normal, 3 strong (1, light, is not offered: he
+    /// could not feel it).
+    pub refuel: u8,
+    /// [`lever`] at the pump instead of the pump's buzz: 0 off, 1-3.
+    pub refuel_lever: u8,
+    /// A motorcycle's gear change on the gas and while braking, as `gear_shift`.
+    pub bike_gear_shift: u8,
+    pub bike_gear_brake: u8,
     pub bike_zone: u8,
     pub limit: u8,
     pub landing: u8,
@@ -367,6 +379,30 @@ pub(crate) struct Options {
     pub line_cut: bool,
     /// The lightest resistance on R2 while pedalling a bicycle.
     pub pedals: bool,
+    /// A car's L2 and R2 kicks: true uses my presets, false the author's.
+    pub car_kick_mine: bool,
+    /// A motorcycle's L2 and R2 kicks: true uses my presets, false the author's.
+    pub bike_kick_mine: bool,
+    /// My kicks' strengths (as [`Options::brake_buzz`]): a car's R2 and L2, a
+    /// motorcycle's R2 and L2.
+    pub car_r2_kick: u8,
+    pub car_l2_kick: u8,
+    pub bike_r2_kick: u8,
+    pub bike_l2_kick: u8,
+    /// Free travel before any resistance or effect starts, per trigger (0 to 100%).
+    pub car_l2_free: u8,
+    pub car_r2_free: u8,
+    pub bike_l2_free: u8,
+    pub bike_r2_free: u8,
+    /// Full-auto weapons use the fire rate measured from the live magazine;
+    /// semi-auto weapons kick once per shot.
+    pub fire_rate_kick: bool,
+    /// Full-auto weapons use their own measured preset frequency instead of
+    /// the weapon-group preset.
+    pub weapon_fire_preset: bool,
+    /// Gear-change feedback reads the gear from our engine telemetry instead
+    /// of the author's own gear lookup.
+    pub telemetry_gear: bool,
 }
 
 impl Default for Options {
@@ -375,7 +411,8 @@ impl Default for Options {
             weapons: 2,
             bursts: 2,
             aim: 2,
-            strength: [Intensity::Strong; 3],
+            // Cars a third lighter than the effects are made: what most like at the wheel.
+            strength: [Intensity::Strong, Intensity::Medium, Intensity::Strong],
             brake: 2,
             bike_brake: 2,
             throttle: 0,
@@ -384,7 +421,7 @@ impl Default for Options {
             throw_click: true,
             wheel_free: true,
             reverse: true,
-            empty_click: 2,
+            empty_click: true,
             start_car: true,
             start_bike: true,
             bike_throttle: 1,
@@ -399,7 +436,7 @@ impl Default for Options {
             notch_zone: 7,
             reverse_notch: 0,
             reverse_zone: 7,
-            kickdown: 2,
+            kickdown: 0,
             bike_kickdown: 0,
             heavy_brake: 1,
             burnout: 2,
@@ -407,6 +444,13 @@ impl Default for Options {
             cough: 0,
             bike_notch: 0,
             bike_launch: 2,
+            back_launch: 2,
+            gear_shift: 1,
+            gear_brake: 0,
+            refuel: 2,
+            refuel_lever: 0,
+            bike_gear_shift: 1,
+            bike_gear_brake: 0,
             bike_zone: 7,
             limit: 0,
             landing: 2,
@@ -422,6 +466,19 @@ impl Default for Options {
             bite: 2,
             line_cut: true,
             pedals: true,
+            car_kick_mine: true,
+            bike_kick_mine: true,
+            car_r2_kick: 2,
+            car_l2_kick: 2,
+            bike_r2_kick: 2,
+            bike_l2_kick: 2,
+            car_l2_free: 0,
+            car_r2_free: 0,
+            bike_l2_free: 0,
+            bike_r2_free: 0,
+            fire_rate_kick: false,
+            weapon_fire_preset: true,
+            telemetry_gear: true,
         }
     }
 }
@@ -465,6 +522,25 @@ pub(crate) const COUGH: Trigger = Trigger::MultiVibration {
 pub(crate) const LANDING: Trigger = Trigger::MultiVibration {
     frequency: 9,
     amplitudes: [4; 10],
+};
+
+/// The nozzle's lever at the pump, chosen instead of the pump's buzz: a light spring
+/// with one strength all along R2's pull, so that nothing in it clicks (a real lever is
+/// no brake pedal). 1 light, 2 medium, 3 firm: 2, 3 and 4 of 8. His tests: 6 was far too
+/// strong (0.1.108), 1 a touch too weak (0.1.109), and the pad has nothing in between.
+pub(crate) fn lever(level: u8) -> Trigger {
+    Trigger::Feedback { position: 1, strength: [0, 2, 3, 4][usize::from(level.min(3))] }
+}
+
+/// The tank is full: the nozzle shuts off with a knock. 1 light, 2 medium, 3 firm.
+pub(crate) fn shut_off(level: u8) -> Trigger {
+    Trigger::MultiVibration { frequency: 10, amplitudes: [[0, 4, 6, 8][usize::from(level.min(3))]; 10] }
+}
+
+/// A petrol pump running: a slow, even throb through the pull.
+pub(crate) const PUMP: Trigger = Trigger::MultiVibration {
+    frequency: 18,
+    amplitudes: [2; 10],
 };
 
 pub(crate) const HIT: Trigger = Trigger::MultiVibration {
@@ -566,12 +642,6 @@ pub(crate) const EMPTY: Trigger = Trigger::Weapon {
     end: 8,
     strength: 2,
 };
-/// The lightest there is.
-pub(crate) const EMPTY_WEAK: Trigger = Trigger::Weapon {
-    start: 7,
-    end: 8,
-    strength: 1,
-};
 
 /// The PS5 speed limiter's notch on a car's R2: one bump at about 70%, as
 /// VODKA's PS5 parity sends it. With the throttle's resistance, a firmer bump.
@@ -597,6 +667,16 @@ pub(crate) fn grip_notch(grip: Option<Trigger>, options: Options) -> Option<Trig
     let at = usize::from(options.notch_zone.clamp(3, 9));
     zones[at] = (strength + [2, 4][firm]).min(8);
     Some(Trigger::MultiFeedback(zones))
+}
+
+/// A gear change's feel, `level` 1 light to 3 strong: let go, a snap, a buzz.
+pub(crate) fn shift(phase: crate::ride::Phase, level: u8) -> Trigger {
+    let s = [0, 3, 5, 8][usize::from(level.min(3))];
+    match phase {
+        crate::ride::Phase::Release => Trigger::Off,
+        crate::ride::Phase::Snap => Trigger::Weapon { start: 2, end: 8, strength: s },
+        crate::ride::Phase::Buzz => Trigger::Vibration { position: 0, amplitude: s, frequency: 60 },
+    }
 }
 
 /// A kickdown: R2 pushed past the notch, or to full gas. One short tap, 1
@@ -636,10 +716,17 @@ pub(crate) fn buzz(effect: Trigger, level: u8) -> Trigger {
     }
 }
 
-/// [`Options::brake_buzz`]: the brake once pressed to its end, a gentle buzz
-/// in its last zones, as a brake at its limit.
+/// [`Options::brake_buzz`], the author's preset: the brake once pressed to its
+/// end, a gentle buzz in its last zones, as a brake at its limit.
 pub(crate) const BRAKE_END: Trigger = Trigger::MultiVibration {
     frequency: 30,
+    amplitudes: [0, 0, 0, 0, 0, 0, 0, 1, 2, 2],
+};
+
+/// [`Options::brake_buzz`], my preset: the same zones at 12 Hz, near the kick
+/// of a pedal under ABS.
+pub(crate) const BRAKE_END_MOD: Trigger = Trigger::MultiVibration {
+    frequency: 12,
     amplitudes: [0, 0, 0, 0, 0, 0, 0, 1, 2, 2],
 };
 
@@ -667,12 +754,27 @@ pub(crate) fn aim_of(group: u32) -> Trigger {
     }
 }
 
+/// A motorcycle's lightest brake lever, below a car's light pedal (see [`brake`]).
+pub(crate) const LIGHTEST_BRAKE: u8 = 9;
+
+/// A motorcycle's brake option (0 off, 1 light, 2 medium, 3 firm) as [`brake`] takes it:
+/// a step lighter than a car's, his medium being a car's light.
+pub(crate) fn bike_brake(level: u8) -> u8 {
+    match level {
+        0 => 0,
+        1 => LIGHTEST_BRAKE,
+        2 => 1,
+        _ => 2,
+    }
+}
+
 /// A vehicle's brake: a short free travel, then resistance that builds to a
 /// pedal as firm as `brake` asks; firmer when the title asks for more.
 pub(crate) fn brake(title: Trigger, brake: u8) -> Trigger {
     let hard = matches!(title, Trigger::MultiFeedback(z) if z.iter().any(|&s| s >= 3));
     let (from, to) = match brake {
         0 => return Trigger::Off,
+        LIGHTEST_BRAKE => (1, 2),
         1 => (1, 3),
         2 => (2, 6),
         3 => (3, 8),
@@ -778,6 +880,63 @@ fn pull_of(profile: WeaponProfile, options: Options) -> Trigger {
     }
 }
 
+/// The R2 pull of `group` for a non-full-auto weapon between shots, where
+/// the title keeps sending a firing vibration.
+pub(crate) fn pull_for(group: u32, options: Options) -> Trigger {
+    weapon_profile(group).map_or(Trigger::Off, |profile| pull_of(profile, options))
+}
+
+/// One shot's kick on R2 for a semi-auto weapon: a short vibration, as wide
+/// as [`Options::bursts`] asks, at the group's firing rate (or 14 Hz).
+pub(crate) fn single_kick(options: Options, group: u32) -> Option<Trigger> {
+    let amplitude = match options.bursts {
+        0 => return None,
+        1 => 2,
+        2 => 4,
+        _ => 6,
+    };
+    let frequency = weapon_profile(group).and_then(|profile| profile.fire).and_then(|(_, rate)| rate).unwrap_or(14);
+    Some(Trigger::Vibration {
+        position: 0,
+        amplitude,
+        frequency,
+    })
+}
+
+/// One of a three-round burst's three kicks: 10 Hz, as wide as
+/// [`Options::bursts`] asks.
+pub(crate) fn burst_kick(options: Options) -> Option<Trigger> {
+    let amplitude = match options.bursts {
+        0 => return None,
+        1 => 2,
+        2 => 4,
+        _ => 6,
+    };
+    Some(Trigger::Vibration {
+        position: 0,
+        amplitude,
+        frequency: 10,
+    })
+}
+
+/// The buzz of a full-auto gun where the title sends no vibration: at the
+/// measured rate `hz` (0: the group's preset, or 14 Hz), as wide as
+/// [`Options::bursts`] asks.
+pub(crate) fn auto_kick(options: Options, hz: u8, group: u32) -> Option<Trigger> {
+    let amplitude = match options.bursts {
+        0 => return None,
+        1 => 2,
+        2 => 4,
+        _ => 6,
+    };
+    let frequency = if hz != 0 { hz } else { weapon_profile(group).and_then(|profile| profile.fire).and_then(|(_, rate)| rate).unwrap_or(14) };
+    Some(Trigger::Vibration {
+        position: 0,
+        amplitude,
+        frequency,
+    })
+}
+
 /// [`Options::weapons`] light: one light, short pull with a soft break, the
 /// same for every weapon.
 pub(crate) const LIGHT_PULL: Trigger = Trigger::Weapon {
@@ -789,6 +948,8 @@ pub(crate) const LIGHT_PULL: Trigger = Trigger::Weapon {
 /// The title's weapon effect on R2 made `profile`'s.
 fn for_weapon(effect: Trigger, profile: WeaponProfile, options: Options) -> Trigger {
     match effect {
+        // Unchanged: the title's own pull, as it has it.
+        Trigger::Weapon { .. } if options.weapons == 3 => effect,
         Trigger::Weapon { .. } => pull_of(profile, options),
         Trigger::Vibration {
             position,
@@ -800,6 +961,8 @@ fn for_weapon(effect: Trigger, profile: WeaponProfile, options: Options) -> Trig
                 None => (amplitude, frequency),
             };
             let amplitude = match options.bursts {
+                // No buzz: the pull, or with the title's own, nothing.
+                0 if options.weapons == 3 => return Trigger::Off,
                 0 => return pull_of(profile, options),
                 1 => amplitude.div_ceil(2),
                 2 => amplitude,
@@ -936,6 +1099,11 @@ mod tests {
         let light = Options { weapons: 1, ..o };
         assert_eq!(enhance_on(pull, false, PISTOL, light), LIGHT_PULL);
         assert_eq!(enhance_on(pull, false, LAUNCHER, light), LIGHT_PULL);
+        // Unchanged: the title's own pull, and with no buzz nothing while it fires.
+        let game = Options { weapons: 3, ..o };
+        assert_eq!(enhance_on(pull, false, SHOTGUN, game), pull);
+        assert_eq!(enhance_on(Trigger::Off, false, SHOTGUN, game), Trigger::Off);
+        assert_eq!(enhance_on(burst, false, RIFLE, Options { bursts: 0, ..game }), Trigger::Off);
         // Bursts at each group's own pace; shotguns keep the title's.
         assert_eq!(
             enhance_on(burst, false, RIFLE, o),

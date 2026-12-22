@@ -92,6 +92,9 @@ static ENDED: AtomicBool = AtomicBool::new(false);
 static CHANGED: AtomicBool = AtomicBool::new(false);
 /// For the log: the layer's reports changed and our own sent.
 static COUNTS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+/// How often the layer let go of both triggers on its own while the title wanted
+/// something, and ours waited for it (for the 30 s line).
+static MUTES: AtomicU32 = AtomicU32::new(0);
 
 fn lock() -> MutexGuard<'static, Out> {
     OUT.lock().unwrap_or_else(|e| e.into_inner())
@@ -121,6 +124,9 @@ impl Out {
         let title = now.titles.iter().flatten().any(|t| *t != crate::trigger::Trigger::Off);
         CHANGED.store(false, Release);
         if layer == [Some(FREE); 2] && title && !now.wheel {
+            if !self.muted {
+                MUTES.fetch_add(1, Relaxed);
+            }
             self.muted = true;
         } else if layer.iter().flatten().any(|b| *b != FREE) || !title {
             self.muted = false;
@@ -232,6 +238,8 @@ static ROOM: [AtomicUsize; KEPT] = [const { AtomicUsize::new(0) }; KEPT];
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 unsafe extern "system" fn write<const N: usize>(h: HANDLE, b: *const u8, n: u32, got: *mut u32, o: *mut OVERLAPPED) -> i32 {
+    let _inside = crate::unload::Inside::enter();
+    let _timed = crate::cost::Timed::start(crate::cost::Site::Write);
     let real = unsafe { std::mem::transmute::<usize, WriteFn>(WRITE[N].load(Acquire)) };
     // Every file the program writes comes by here: first what costs nothing.
     if b.is_null() || !(33..=LONGEST as u32).contains(&n) || !matches!(unsafe { *b }, 0x02 | 0x31) || ENDED.load(Relaxed) {
@@ -462,8 +470,13 @@ fn run() {
         if told.elapsed().as_secs() >= 30 {
             told = Instant::now();
             let [a, b] = [0, 1].map(|i| COUNTS[i].swap(0, Relaxed));
-            if a + b > 0 {
-                tracing::info!("30 s: {a} of the layer's reports changed, {b} sent");
+            let mutes = MUTES.swap(0, Relaxed);
+            if a + b + mutes > 0 {
+                let muted = if mutes > 0 { format!("; the layer let go {mutes} times, ours waited") } else { String::new() };
+                tracing::info!("30 s: {a} of the layer's reports changed, {b} sent{muted}");
+            }
+            if let Some(line) = crate::cost::line() {
+                tracing::info!("30 s: {line}");
             }
         }
     }
@@ -489,6 +502,7 @@ pub(crate) fn end() {
 type TerminateFn = unsafe extern "system" fn(HANDLE, u32) -> i32;
 static TERMINATE: AtomicUsize = AtomicUsize::new(0);
 unsafe extern "system" fn terminate(process: HANDLE, code: u32) -> i32 {
+    let _inside = crate::unload::Inside::enter();
     if process as isize == -1 {
         end();
     }
@@ -497,8 +511,8 @@ unsafe extern "system" fn terminate(process: HANDLE, code: u32) -> i32 {
 
 /// Looks at what the layer (and SDL) writes from now on; false when nothing can be.
 pub(crate) fn install() -> bool {
-    // SAFETY: loaded images; each stand-in has its function's signature and
-    // this module is pinned.
+    // SAFETY: loaded images; each stand-in has its function's signature, and this
+    // module stays while a slot leads to it (see unload.rs).
     let any = unsafe {
         let exe = GetModuleHandleW(std::ptr::null()) as usize;
         let sdl = GetModuleHandleA(c"SDL3.dll".as_ptr().cast()) as usize;
@@ -515,9 +529,55 @@ pub(crate) fn install() -> bool {
         any
     };
     if any {
-        std::thread::spawn(run);
+        *THREAD.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::thread::spawn(run));
     }
     any
+}
+
+/// The thread that sends on its own.
+static THREAD: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+
+/// The mod leaves a running game (a reload): the reports pass untouched from now on,
+/// the sending thread ends, and both triggers are let go without waiting for the pad;
+/// a new copy sets them again.
+pub(crate) fn leave() {
+    if ENDED.swap(true, AcqRel) {
+        return;
+    }
+    let Ok(out) = OUT.try_lock() else { return };
+    if out.own == 0 || out.last.is_empty() || out.has.iter().all(|h| h.is_none_or(|b| b == FREE)) {
+        return;
+    }
+    let r = out.again([FREE; 2], false).leak();
+    // SAFETY: our own handle; the report and the OVERLAPPED stay for good, as the
+    // write may end after this module has gone.
+    unsafe {
+        let event = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
+        if event.is_null() {
+            return;
+        }
+        let o: &'static mut OVERLAPPED = Box::leak(Box::new(std::mem::zeroed()));
+        o.hEvent = (event as usize | 1) as HANDLE;
+        WriteFile(out.own as HANDLE, r.as_ptr(), r.len() as u32, std::ptr::null_mut(), o);
+    }
+}
+
+/// Waits for the sending thread to end, after `leave`.
+pub(crate) fn join() {
+    let thread = THREAD.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(thread) = thread {
+        let _ = thread.join();
+    }
+}
+
+/// Closes our own handles to the pad: nothing uses them any more.
+pub(crate) fn close() {
+    let Ok(mut out) = OUT.try_lock() else { return };
+    let own = std::mem::take(&mut out.own);
+    for h in out.old.drain(..).chain((own != 0).then_some(own)) {
+        // SAFETY: our own handle, used nowhere any more.
+        unsafe { CloseHandle(h as HANDLE) };
+    }
 }
 
 #[cfg(test)]

@@ -6,6 +6,9 @@
 //! 0.34 to 0.49 s and 140 took 0.72, 0.91 and 1.14 s. The more tired, the slower, too.
 //! So the next repetition is as hard as the last one was slow.
 //!
+//! The QTE (cross to mash for a weight too heavy) is that slowness too: the weight creeps
+//! up, cross pressed or not. Nothing else of the title's tells it.
+//!
 //! A kettlebell is heavy at the bottom, less on its way and light at the top, by the
 //! height of the hand. Never free: the game counts a press even at the very top.
 
@@ -72,6 +75,13 @@ pub(crate) fn growing(set: Lifting) -> Trigger {
     })
 }
 
+/// How far the hand rose (m) over the last `ms` of the way, up to `at`; `None` before.
+fn rose(way: &[(u64, f32)], at: u64, ms: u64) -> Option<f32> {
+    let &(_, now) = way.last()?;
+    let then = way.iter().rev().find(|&&(t, _)| at.wrapping_sub(t) >= ms)?.1;
+    Some(now - then)
+}
+
 fn span(way: &[(u64, f32)]) -> [f32; 2] {
     way.iter().fold([f32::MAX, f32::MIN], |[l, h], &(_, z)| [l.min(z), h.max(z)])
 }
@@ -94,6 +104,41 @@ fn travel(way: &[(u64, f32)]) -> (f32, u64) {
     let Some(from) = way.iter().position(|&(_, z)| inside(z)) else { return (size, 0) };
     let to = way[from..].iter().position(|&(_, z)| !inside(z)).map_or(way.len() - 1, |n| from + n);
     (size, way[to].0 - way[from].0)
+}
+
+/// How long (ms) it took from where it began to move (5 cm up) to 85% of the way, the
+/// first time through; `None` under 0.2 m.
+fn climb(way: &[(u64, f32)]) -> Option<u64> {
+    let [low, high] = span(way);
+    let size = high - low;
+    if way.is_empty() || size < 0.2 {
+        return None;
+    }
+    let from = way.iter().position(|&(_, z)| z - low >= 0.05)?;
+    let to = from + way[from..].iter().position(|&(_, z)| z - low >= 0.85 * size)?;
+    Some(way[to].0 - way[from].0)
+}
+
+/// How far the hand goes (of the way) in its first 250 ms from 2 cm up, at least, in one
+/// he lifts: of 0.63 m, his went 28 to 44 cm and two slower ones 14 (their stamina going
+/// as in one he lifts, not three times as fast as in the QTE), his QTEs 3 to 7.5 (his
+/// 0.1.124 to 0.1.127 logs).
+const STARTS: f32 = 0.16;
+
+/// Where the way is not known: a start under this (m) with the stamina going this fast
+/// (of 1 a second) is the QTE.
+const BLIND: f32 = 0.10;
+const DRAINING: f32 = 0.05;
+
+/// The climb of one he lifts on the bench (ms; his logs: 280 to 310), and the least
+/// taken as a set's quickest.
+const BENCH: u64 = 300;
+const QUICKEST: u64 = 250;
+
+/// How far (of the way) one he lifts has gone `ms` after it began to move, at worst: as
+/// one 2.5 times as slow as `climb`, straight from 8% (5 cm of 0.63 m) on; at most 85%.
+fn due(ms: u64, climb: u64) -> f32 {
+    (0.08 + 0.77 * ms as f32 / (2.5 * climb as f32)).min(0.85)
 }
 
 /// A weight that comes down this fast (m/s), the triggers let go within this time (ms),
@@ -131,6 +176,9 @@ const WAY_UP: u64 = 2500;
 fn jerks(t: u64) -> bool {
     [150, 600, 1220].iter().any(|from| (*from..from + 120).contains(&(t % 1600)))
 }
+/// Cross pressed this recently (ms) is being mashed: his presses in the QTE came closer
+/// together (0.1.120, where each one shook for this long, felt as one shaking).
+const MASHING: u64 = 400;
 /// A hand that has not moved for this long (ms) is where it was going.
 const STILL: u64 = 700;
 
@@ -187,9 +235,8 @@ struct Set {
     quickest: u64,
     level: u8,
     height: u8,
-    /// Cross pressed while both triggers are held, and when last; whether it was so in this set.
+    /// Cross pressed while both triggers are held; how many repetitions in this set had it.
     pushes: u32,
-    pushed: u64,
     struggled: u32,
     /// The way down: when it began and the triggers were free, the hand before, its greatest speed (m/s).
     down: Option<Down>,
@@ -218,10 +265,33 @@ struct Set {
     /// Cross pressed again and again: a treadmill or a bike.
     taps: u32,
     cross: bool,
+    /// The QTE: both shake for it now; this repetition had it.
+    qte: bool,
+    had_qte: bool,
+    /// Both shake now (for the log).
+    shaking: bool,
+    /// When cross was last pressed (ms; 0: not yet).
+    pressed_at: u64,
+    /// Where the hand began to move in this repetition (ms, m: 2 cm up), and whether its
+    /// first 250 ms have been looked at.
+    starts: Option<(u64, f32)>,
+    started: bool,
+    /// The QTE told without the way known (the one before went under 0.2 m): up is where
+    /// the hand stops.
+    blind: bool,
+    /// Up, where the way is not known: it stays up till he lets go (0.1.130: the hand
+    /// stirring at the top shook it again and again).
+    topped: bool,
+    /// The quickest climb (ms; 0: none yet) in this set of a repetition he lifted: what
+    /// tells the QTE.
+    lifted: u64,
+    /// The stamina while they are held (ms, of 1), as it changes: how fast it goes tells
+    /// the QTE where the way is not known.
+    breath: Vec<(u64, f32)>,
 }
 
 impl Set {
-    const NEW: Self = Self { kind: None, last: 0, since: None, reps: 0, quickest: u64::MAX, level: 0, height: 0, pushes: 0, pushed: 0, struggled: 0, down: None, dropped: false, stamina: 1.0, top: None, moves: None, rests: (0, f32::NAN), way: Vec::new(), far: 0.0, feet: false, bell: false, limbs: [[f32::MAX, f32::MIN]; 2], rough: false, lowest: f32::MAX, taps: 0, cross: false };
+    const NEW: Self = Self { kind: None, last: 0, since: None, reps: 0, quickest: u64::MAX, level: 0, height: 0, pushes: 0, struggled: 0, down: None, dropped: false, stamina: 1.0, top: None, moves: None, rests: (0, f32::NAN), way: Vec::new(), far: 0.0, feet: false, bell: false, limbs: [[f32::MAX, f32::MIN]; 2], rough: false, lowest: f32::MAX, taps: 0, cross: false, qte: false, had_qte: false, shaking: false, pressed_at: 0, starts: None, started: false, blind: false, topped: false, lifted: 0, breath: Vec::new() };
 
     /// The one of `[hand, foot]` that tells how the weight goes.
     fn limb(&mut self, both: [Option<f32>; 2]) -> Option<f32> {
@@ -267,15 +337,21 @@ impl Set {
         self.last = at;
         let pressed = cross && !self.cross;
         self.cross = cross;
+        if pressed {
+            self.pressed_at = at;
+        }
         self.taps += u32::from(pressed);
         if self.since.is_some() {
             if pressed {
-                (self.pushes, self.pushed) = (self.pushes + 1, at);
+                self.pushes += 1;
             }
             if pressed && self.pushes == 2 && kind != Kind::Kettlebell {
                 // Once more each time, whatever the pace says.
                 self.struggled += 1;
                 self.level = self.level.max((3 + 2 * self.struggled).min(HARDEST.into()) as u8);
+            }
+            if self.breath.len() < 4000 && self.breath.last().is_none_or(|&(_, s)| s != self.stamina) {
+                self.breath.push((at, self.stamina));
             }
             if let Some(z) = hand && self.way.len() < 4000 {
                 self.way.push((at, z));
@@ -286,6 +362,37 @@ impl Set {
                 }
                 if self.moves.is_none() && high - low >= 0.05 {
                     self.moves = Some(at);
+                }
+                if self.starts.is_none() && z - low >= 0.02 {
+                    self.starts = Some((at, z));
+                }
+                // The QTE as it comes: the weight creeps up from the start (his wish, 21 Dec:
+                // at once; 0.1.127 told it 0.2 to 1 s later, the slower it crept the later).
+                if !self.started
+                    && kind != Kind::Kettlebell
+                    && let Some((from, z0)) = self.starts
+                    && at.wrapping_sub(from) >= 250
+                {
+                    self.started = true;
+                    let went = z - z0;
+                    // The way unknown (the first one of a set, his max on the bench; or the one
+                    // before only 11 cm, his 0.1.128 test): a slow start and the stamina going as
+                    // in the QTE, 9 to 11%/s against 1.5 to 2.5 in one he lifts.
+                    let before = self.breath.iter().rev().find(|b| b.0 <= from).map_or(self.stamina, |b| b.1);
+                    let draining = (before - self.stamina) * 1000.0 / at.wrapping_sub(from).max(1) as f32;
+                    let blind = self.far < 0.2 && went < BLIND && draining >= DRAINING;
+                    if (self.far >= 0.2 && went < STARTS * self.far || blind) && !self.qte {
+                        self.blind = self.far < 0.2;
+                        (self.qte, self.had_qte) = (true, true);
+                        static TOLD: AtomicU32 = AtomicU32::new(0);
+                        if TOLD.fetch_add(1, Relaxed) < 60 {
+                            tracing::info!(
+                                "gym: the QTE: {:.1} cm in its first 250 ms, one he lifts {:.1} at least: both triggers shake",
+                                went * 100.0,
+                                STARTS * self.far * 100.0
+                            );
+                        }
+                    }
                 }
             }
         }
@@ -301,6 +408,9 @@ impl Set {
                 self.pushes = 0;
                 self.way.clear();
                 self.moves = None;
+                (self.qte, self.had_qte) = (false, false);
+                (self.starts, self.started, self.blind, self.topped) = (None, false, false, false);
+                self.breath.clear();
                 if kind == Kind::Kettlebell {
                     tracing::info!("gym: pressed at {:.2} m, step {}", hand.unwrap_or(f32::NAN) - self.lowest, self.height);
                 }
@@ -319,8 +429,13 @@ impl Set {
                         self.bell = true;
                         self.lowest = span(&self.way)[0];
                     }
+                    // Up and held, or let go on its way (his 0.1.127 test: a QTE let go at 0.25 m
+                    // made the next one up at 23 cm)? Only a whole one tells the way and the pace.
+                    let high = span(&self.way)[1];
+                    let topped = self.way.iter().find(|&&(_, z)| z >= high - 0.015).map_or(at, |&(t, _)| t);
+                    let whole = moved >= 0.93 * self.far || at.wrapping_sub(topped) >= 150;
                     // The last one's: getting into place goes further (hip thrusts: 0.34 m, then 0.28).
-                    if moved >= 0.2 || self.far == 0.0 {
+                    if moved >= 0.2 && whole || self.far == 0.0 {
                         self.far = moved;
                         self.rough = self.reps == 1;
                     }
@@ -342,10 +457,24 @@ impl Set {
                         down.limit = dropped_at(moved);
                     }
                     self.level = if self.reps == 2 && moved >= 0.2 && kind != Kind::Kettlebell { level.max(least) } else { self.level.max(level) };
+                    let climbed = climb(&self.way);
                     tracing::info!(
-                        "gym: repetition {} held {took} ms, the hand {moved:.2} m in {ms} ms, cross {} times, level {}",
-                        self.reps, self.pushes, self.level
+                        "gym: repetition {} held {took} ms, the hand {moved:.2} m in {ms} ms, climbed in {}, cross {} times, level {}{}",
+                        self.reps,
+                        climbed.map_or("-".into(), |ms| format!("{ms} ms")),
+                        self.pushes,
+                        self.level,
+                        if self.had_qte { ", the QTE" } else { "" }
                     );
+                    // What tells the QTE in the next ones: the quickest he lifted.
+                    if let Some(ms) = climbed
+                        && whole
+                        && ms <= TOO_LONG
+                        && !self.had_qte
+                        && self.pushes < 2
+                    {
+                        self.lifted = if self.lifted == 0 { ms } else { self.lifted.min(ms) };
+                    }
                 }
             }
             _ => {}
@@ -355,10 +484,59 @@ impl Set {
             let [low, high] = span(&self.way);
             let gone = if self.far > 0.0 { (high - low) / self.far } else { 0.0 };
             // Or most of the way and at rest.
-            let up = gone >= 0.93 || gone >= 0.75 && at.wrapping_sub(self.rests.0) >= STILL;
+            let up = if self.blind {
+                self.topped |= high - low >= 0.15 && at.wrapping_sub(self.rests.0) >= 250;
+                self.topped
+            } else {
+                gone >= 0.93 || gone >= 0.75 && at.wrapping_sub(self.rests.0) >= STILL
+            };
             let slow = self.far > 0.0 && !self.rough && self.moves.is_some_and(|m| (TOO_LONG..4000).contains(&at.wrapping_sub(m)));
-            let pushed = self.pushes >= 2 && at.wrapping_sub(self.pushed) < 400;
-            let struggle = self.since.is_some() && !up && (slow || pushed);
+            // Pushed with cross twice: the title's QTE for a weight too heavy.
+            let pushed = self.pushes >= 2;
+            // Cross pressed now or a moment ago: he helps it up, and nothing shakes (his wish,
+            // 21 Dec: in the QTE only while he does not press it).
+            let mashing = self.cross || self.pressed_at != 0 && at.wrapping_sub(self.pressed_at) < MASHING;
+            // The QTE, cross pressed or not (his wish, 21 Dec): the weight creeps up from the
+            // start, and from halfway or sooner the title asks for cross until it is up. In his
+            // logs (0.1.123, 0.1.124), 200 ms after it began to move his QTEs had gone 14 to
+            // 19% of the way and the ones he lifted 44 to 71%; the middle 70% of it took 0.72
+            // to 0.94 s against 0.25 to 0.36. So: behind where one 2.5 times as slow as this
+            // set's quickest would be (the bench's if none yet), still on its way. A fifth
+            // less where the way is the first one's, which may be a quarter too long (hip
+            // thrusts: 0.34 m, then 0.28). Not in the first one: nothing to go by. Both
+            // shake until it is up, let go or still, but not while he presses cross.
+            let quickest = if self.lifted > 0 { self.lifted.max(QUICKEST) } else { BENCH };
+            let after = self.moves.map_or(0, |m| at.wrapping_sub(m));
+            let least = due(after, quickest) * if self.rough { 0.8 } else { 1.0 };
+            let on_its_way = rose(&self.way, at, 150).is_some_and(|d| d >= 0.02 * self.far)
+                && rose(&self.way, at, 300).is_some_and(|d| d >= 0.05 * self.far);
+            if !self.qte && self.far >= 0.2 && self.since.is_some() && self.moves.is_some() && after >= 200 && !up && gone < least && on_its_way {
+                (self.qte, self.had_qte) = (true, true);
+                static TOLD: AtomicU32 = AtomicU32::new(0);
+                if TOLD.fetch_add(1, Relaxed) < 60 {
+                    tracing::info!(
+                        "gym: the QTE: {:.0}% of the way {after} ms after it began to move, one he lifts {:.0}% at least: both triggers shake",
+                        gone * 100.0,
+                        least * 100.0
+                    );
+                }
+            }
+            if self.qte && (up || self.since.is_none() || gone >= 0.6 && at.wrapping_sub(self.rests.0) >= 250) {
+                self.qte = false;
+            }
+            let struggle = self.since.is_some() && !up && (slow || pushed || self.qte) && !mashing;
+            if struggle != self.shaking {
+                self.shaking = struggle;
+                static TOLD: AtomicU32 = AtomicU32::new(0);
+                if TOLD.fetch_add(1, Relaxed) < 200 {
+                    let why = [(slow, "too long"), (pushed, "the QTE's cross"), (self.qte, "the QTE")].iter().filter(|w| w.0).map(|w| w.1).collect::<Vec<_>>();
+                    let stops = if self.since.is_none() { "let go" } else if up { "up" } else if mashing { "cross pressed" } else { "" };
+                    match struggle {
+                        true => tracing::info!("gym: both triggers shake ({}) at {:.0}% of the way", why.join(", "), gone * 100.0),
+                        false => tracing::info!("gym: the shaking stops ({stops}) at {:.0}% of the way", gone * 100.0),
+                    }
+                }
+            }
             let hangs = self.far < 0.2 && !(high - low >= 0.05);
             self.top = if self.since.is_some() && up { self.top.or(Some(at)) } else { None };
             let held = if hangs { self.since } else { self.top };
@@ -518,7 +696,7 @@ pub(crate) fn poll(api: &Api) {
     }
     const STAMINA_NOW: u64 = 0x76C5_574A_88A5_E358;
     const STAMINA_MOST: u64 = 0x49EC_11AA_34BD_501D;
-    if look && going_on && [STAMINA_NOW, STAMINA_MOST].iter().all(|&id| api.has(id)) {
+    if going_on && [STAMINA_NOW, STAMINA_MOST].iter().all(|&id| api.has(id)) {
         let [now, most] = [STAMINA_NOW, STAMINA_MOST].map(|id| f32::from_bits(api.ask(id, &[a, b])[0] as u32));
         STAMINA.store(if most > 0.0 { now / most } else { f32::NAN }.to_bits(), Relaxed);
     }
@@ -671,7 +849,7 @@ mod tests {
     }
 
     #[test]
-    fn pushing_with_cross_is_felt_and_makes_it_harder() {
+    fn cross_makes_it_harder_and_quiets_the_shaking() {
         let mut set = Set::NEW;
         let mut at = 1000;
         let mut step = |ms: u64, pull: u8, cross: bool| {
@@ -682,9 +860,11 @@ mod tests {
         let before = [step(100, 255, false), step(100, 255, true), step(100, 255, false)];
         assert!(before.iter().all(|l| !l.struggle && l.level == 0), "once may be anything");
         let now = step(100, 255, true);
-        assert!(now.struggle && now.level == 5);
-        assert!(step(300, 255, false).struggle && !step(700, 255, false).struggle, "until he stops");
-        assert!(!step(100, 0, false).struggle);
+        assert!(!now.struggle && now.level == 5, "the QTE, cross pressed: still");
+        assert!(!step(300, 255, false).struggle, "mashed");
+        assert!(step(700, 255, false).struggle, "no more: it shakes");
+        assert!(!step(100, 255, true).struggle, "pressed again: still");
+        assert!(step(500, 255, false).struggle && !step(100, 0, false).struggle, "until he lets go");
         assert!(step(100, 0, false).level >= 5, "and it stays hard");
         for (ms, pull, cross) in [(100, 255, false), (100, 255, true), (100, 255, false), (100, 255, true), (100, 255, false)] {
             step(ms, pull, cross);
@@ -714,14 +894,15 @@ mod tests {
             at += ms;
             set.step(at, Some(Kind::Lift), [pull; 2], Some(z), cross).unwrap().struggle
         };
-        // One that goes up by itself, then one that does not.
+        // One that goes up by itself, then one that does not: cross twice, then not.
         for i in 0..=10 {
             assert!(!step(50, 255, i as f32 * 0.048, false));
         }
         step(500, 0, 0.0, false);
         step(500, 255, 0.0, false);
-        let shakes: Vec<bool> = (0..12).map(|i| step(100, 255, (i as f32 * 0.06).min(0.48), i % 2 == 1)).collect();
-        assert_eq!(shakes, [false, false, false, true, true, true, true, true, false, false, false, false]);
+        let shakes: Vec<bool> = (0..20).map(|i| step(100, 255, (i as f32 * 0.03).min(0.48), i == 1 || i == 3)).collect();
+        let from = shakes.iter().position(|&s| s);
+        assert!(from == Some(7) && shakes[7..15].iter().all(|&s| s) && !shakes[15..].iter().any(|&s| s), "{shakes:?}");
     }
 
     #[test]
@@ -743,6 +924,203 @@ mod tests {
         assert!([2.32, 1.96, 2.41, 2.03, 1.84, 1.82, 1.75].iter().all(|&v| falls(0.28, v)) && !falls(0.28, 1.11));
         assert!(falls(0.60, 2.44) && !falls(0.60, 1.54) && falls(0.48, 3.44) && !falls(0.48, 0.67) && !falls(0.0, 2.2));
         assert_eq!([lands(2.6, 100), lands(3.5, 100), lands(1.5, 100), lands(2.17, 100), lands(2.6, 900)], [1, 1, 0, 0, 0]);
+    }
+
+    #[test]
+    fn the_qte_shakes_without_cross_while_the_weight_creeps_up() {
+        // His two sets in 0.1.124: the QTE without cross, then with it (cross left out
+        // here: how it goes must tell), after one and after three he lifted.
+        for set in [&[(LIFTED, 1.0), (QTE, 1.0), (QTE_CROSS, 1.0)][..], &SECOND.map(|w| (w, 1.0))] {
+            let all = shaken(set);
+            let qtes = all.len() - 2;
+            assert!(all[..qtes].iter().all(|&s| s == (0, 0, false)), "{all:?}");
+            assert!(all[qtes..].iter().all(|&(ms, from, qte)| qte && ms >= 700 && from <= 25), "{all:?}");
+        }
+    }
+
+    #[test]
+    fn the_qte_shakes_as_it_begins_to_creep() {
+        // His 0.1.127 sets: every QTE from its first quarter second on, however slowly it
+        // creeps; the ones he lifted, the slower ones too, never.
+        let third = shaken(&THIRD.map(|w| (w, 1.0)));
+        assert!(third[0] == (0, 0, false) && third[1..].iter().all(|&(ms, from, qte)| qte && ms >= 400 && from <= 12), "{third:?}");
+        let fourth = shaken(&FOURTH.map(|w| (w, 1.0)));
+        assert!(fourth.iter().zip([false, true, false, false, true]).all(|(&(ms, from, qte), was)| qte == was && (ms > 0) == was && from <= 20), "{fourth:?}");
+    }
+
+    #[test]
+    fn after_a_short_first_one_the_qte_is_told_by_the_stamina() {
+        // His 0.1.128 set: the first only 11 cm, then the QTE (stamina 10%/s), then one
+        // started as slowly but with the stamina as in one he lifts (2%/s).
+        let mut set = Set::NEW;
+        let mut at = 1000;
+        let mut run = |set: &mut Set, way: &[i32], drain: f32| {
+            let mut shook = 0;
+            for t in (0..=(way.len() as u64 - 1) * 100).step_by(20) {
+                at += 20;
+                let x = t as f32 / 100.0;
+                let i = (x as usize).min(way.len() - 2);
+                let cm = way[i] as f32 + (way[i + 1] - way[i]) as f32 * (x - i as f32);
+                set.stamina = 0.9 - drain * t as f32 / 1000.0;
+                shook += 20 * u64::from(set.step(at, Some(Kind::Lift), [255; 2], Some(0.5 + cm / 100.0), false).unwrap().struggle);
+            }
+            for _ in 0..40 {
+                at += 20;
+                set.step(at, Some(Kind::Lift), [0; 2], Some(0.5), false);
+            }
+            shook
+        };
+        let short: &[i32] = &[0, 2, 5, 8, 10, 11, 11, 11, 11, 11, 11, 11, 11];
+        let qte: &[i32] = &[0, 0, 4, 4, 5, 6, 8, 9, 12, 15, 20, 25, 30, 37, 41, 44, 46, 47, 48, 48, 48, 48, 48];
+        assert_eq!(run(&mut set, short, 0.02), 0);
+        let shook = run(&mut set, qte, 0.10);
+        assert!((1000..1800).contains(&shook), "{shook}");
+        let mut other = Set::NEW;
+        run(&mut other, short, 0.02);
+        assert_eq!(run(&mut other, qte, 0.02), 0, "slow, but the stamina as in one he lifts");
+        // The first of a set: his max on the bench (0.1.129, 9%/s), and one he lifts (2%/s).
+        let first: &[i32] = &[0, 0, 0, 2, 5, 7, 11, 14, 19, 23, 27, 33, 37, 42, 47, 53, 56, 59, 63, 64, 63, 63, 63, 62];
+        let shook = run(&mut { Set::NEW }, first, 0.09);
+        assert!((1000..1800).contains(&shook), "{shook}");
+        assert_eq!(run(&mut { Set::NEW }, LIFTED, 0.02), 0);
+        assert_eq!(run(&mut { Set::NEW }, first, 0.02), 0, "getting into place");
+    }
+
+    #[test]
+    fn mashing_cross_in_the_qte_quiets_it_until_he_stops() {
+        // His second set's QTE with cross: told 0.2 s after it began to move (0.7 s),
+        // cross pressed at 0.8 and 0.95 s, for 40 ms each.
+        let mut set = Set::NEW;
+        let mut at = 1000;
+        let mut shook = Vec::new();
+        for (r, way) in SECOND.iter().enumerate() {
+            for t in (0..=(way.len() as u64 - 1) * 100).step_by(10) {
+                at += 10;
+                let x = t as f32 / 100.0;
+                let i = (x as usize).min(way.len() - 2);
+                let cm = way[i] as f32 + (way[i + 1] - way[i]) as f32 * (x - i as f32);
+                let cross = r == 4 && [800, 950].iter().any(|&p| (p..p + 40).contains(&t));
+                if set.step(at, Some(Kind::Lift), [255; 2], Some(0.5 + cm / 100.0), cross).unwrap().struggle && r == 4 {
+                    shook.push(t);
+                }
+            }
+            for _ in 0..80 {
+                at += 10;
+                set.step(at, Some(Kind::Lift), [0; 2], Some(0.5), false);
+            }
+        }
+        // Up at 1.71 s: shaking until he presses, none while he does, again 0.4 s after.
+        assert!(shook.iter().all(|&t| t < 800 || t >= 950 + MASHING), "{shook:?}");
+        assert!(shook.iter().any(|&t| t < 800) && shook.iter().filter(|&&t| t >= 1350).count() >= 30, "{shook:?}");
+    }
+
+    #[test]
+    fn a_set_he_lifts_does_not_shake_however_tired() {
+        let tired = [1.0, 1.15, 1.3, 1.45, 1.6, 1.7].map(|by| (LIFTED, by));
+        assert!(shaken(&tired).iter().all(|&s| s == (0, 0, false)), "{:?}", shaken(&tired));
+        // His slower ones, slower still: at most "too long" at the very end, never the QTE.
+        let second = SECOND[..3].iter().chain(&SECOND[1..3]).map(|&w| (w, 1.3)).collect::<Vec<_>>();
+        assert!(shaken(&second).iter().all(|&(ms, from, qte)| !qte && (ms == 0 || from >= 85)), "{:?}", shaken(&second));
+    }
+
+    #[test]
+    fn at_the_heaviest_the_qte_shakes_from_the_second_on() {
+        // Every one the QTE (his max on the bench): the first has nothing to go by.
+        let all = shaken(&[(QTE, 1.0), (QTE, 1.0), (QTE_CROSS, 1.0), (QTE, 1.2), (SECOND[3], 1.0)]);
+        assert!(all[0] == (0, 0, false) && all[1..].iter().all(|&(ms, from, qte)| qte && ms >= 700 && from <= 25), "{all:?}");
+    }
+
+    #[test]
+    fn a_shaky_hand_changes_nothing() {
+        // A centimetre either way in each frame, as a hand in the title may go.
+        let mut seed = 7u32;
+        let mut jitter = |cm: f32| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            cm + ((seed >> 16) % 201) as f32 / 100.0 - 1.0
+        };
+        let mut set = Set::NEW;
+        let mut at = 1000;
+        let mut shook = Vec::new();
+        for (way, by) in [(LIFTED, 1.0), (LIFTED, 1.4), (QTE, 1.0), (LIFTED, 1.6), (QTE_CROSS, 1.0), (LIFTED, 1.2)] {
+            let mut ms = 0;
+            for t in (0..=((way.len() - 1) as f32 * 100.0 * by) as u64).step_by(16) {
+                at += 16;
+                let x = t as f32 / (100.0 * by);
+                let i = (x as usize).min(way.len() - 2);
+                let cm = jitter(way[i] as f32 + (way[i + 1] - way[i]) as f32 * (x - i as f32));
+                ms += 16 * u64::from(set.step(at, Some(Kind::Lift), [255; 2], Some(0.5 + cm / 100.0), false).unwrap().struggle);
+            }
+            for _ in 0..50 {
+                at += 16;
+                set.step(at, Some(Kind::Lift), [0; 2], Some(0.5), false);
+            }
+            shook.push(ms);
+        }
+        assert!(shook[0] == 0 && shook[1] == 0 && shook[3] == 0 && shook[5] == 0, "{shook:?}");
+        assert!(shook[2] >= 600 && shook[4] >= 600, "{shook:?}");
+    }
+
+    /// His 0.1.124 set: the hand every 100 ms, cm above where it began.
+    const LIFTED: &[i32] = &[0, 0, 0, 4, 26, 44, 54, 59, 62, 63, 62, 62, 62, 62];
+    const QTE: &[i32] = &[0, 0, 0, 1, 3, 5, 9, 12, 19, 23, 31, 37, 42, 50, 54, 59, 62, 63, 63, 62, 62, 62];
+    const QTE_CROSS: &[i32] = &[0, 0, 0, 3, 3, 5, 7, 9, 14, 17, 22, 30, 34, 41, 50, 56, 58, 61, 63, 63, 63, 63, 62];
+    /// His 0.1.127 sets: the first, then the second (the QTE let go at 0.25 m, two slower
+    /// ones he lifted, the QTE let go again).
+    const THIRD: [&[i32]; 6] = [
+        &[0, 0, 0, 12, 26, 45, 54, 61, 62, 63, 63, 62],
+        &[0, 0, 0, 2, 4, 5, 8, 12, 17, 23, 31, 35, 40, 49, 55, 58, 61, 63, 63, 63, 62, 62],
+        &[0, 0, 0, 1, 3, 4, 6, 8, 14, 20, 26, 32, 40, 45, 51, 56, 60, 62, 63, 63, 62],
+        &[0, 0, 1, 3, 3, 5, 6, 6, 9, 13, 18, 23, 29, 39, 46, 53],
+        &[0, 0, 1, 3, 4, 5, 7, 9, 12, 15],
+        &[0, 0, 2, 2, 3, 3, 4, 5, 5, 6, 8, 9, 12, 14, 16, 21, 25, 30, 37, 43, 50, 55, 59, 63, 63, 63, 63, 63],
+    ];
+    const FOURTH: [&[i32]; 5] = [
+        &[0, 0, 0, 8, 23, 39, 54, 59, 61, 63, 63],
+        &[0, 0, 0, 2, 2, 2, 3, 3, 4, 6, 8, 11, 15, 21, 25],
+        &[0, 0, 0, 3, 8, 15, 21, 27, 33, 37, 45, 52],
+        &[0, 0, 2, 5, 12, 20, 23, 32, 38, 45, 51, 54, 58, 60, 61, 63, 63, 63, 63, 62, 62],
+        &[0, 0, 0, 1, 4, 7, 10, 14, 20, 26, 33],
+    ];
+
+    /// His second: three he lifted, the QTE without cross, then with it.
+    const SECOND: [&[i32]; 5] = [
+        &[0, 0, 0, 2, 25, 39, 52, 60, 62, 63, 63, 63, 63, 62, 62],
+        &[0, 0, 2, 9, 21, 39, 47, 56, 60, 62, 63, 63, 62, 62],
+        &[0, 0, 1, 9, 18, 37, 47, 55, 59, 62, 63, 63, 63, 62, 62, 62, 62, 62, 62, 62],
+        &[0, 0, 0, 3, 4, 6, 8, 10, 15, 21, 26, 33, 38, 45, 52, 58, 62, 63, 63, 63, 62, 62, 62, 62, 62, 62, 62, 62, 62],
+        &[0, 0, 0, 3, 4, 5, 7, 10, 12, 16, 19, 23, 28, 34, 41, 47, 53, 58, 63, 63, 63, 63, 63, 63, 63, 63, 63],
+    ];
+
+    /// A set of these ways, each slower `by` so much (1: as it was), gone through every
+    /// 20 ms and let go: how long each shook while held (ms), from where (% of the way),
+    /// and whether it was the QTE.
+    fn shaken(reps: &[(&[i32], f32)]) -> Vec<(u64, u32, bool)> {
+        let mut set = Set::NEW;
+        let mut at = 1000;
+        let top = reps.iter().flat_map(|r| r.0.iter()).max().map_or(1.0, |&cm| cm as f32);
+        reps.iter()
+            .map(|&(way, by)| {
+                let (mut shook, mut from) = (0, 0);
+                for t in (0..=((way.len() - 1) as f32 * 100.0 * by) as u64).step_by(20) {
+                    at += 20;
+                    let x = t as f32 / (100.0 * by);
+                    let i = (x as usize).min(way.len() - 2);
+                    let cm = way[i] as f32 + (way[i + 1] - way[i]) as f32 * (x - i as f32);
+                    if set.step(at, Some(Kind::Lift), [255; 2], Some(0.5 + cm / 100.0), false).unwrap().struggle {
+                        if shook == 0 {
+                            from = (cm / top * 100.0).round() as u32;
+                        }
+                        shook += 20;
+                    }
+                }
+                let qte = set.had_qte;
+                for _ in 0..40 {
+                    at += 20;
+                    set.step(at, Some(Kind::Lift), [0; 2], Some(0.5), false);
+                }
+                (shook, from, qte)
+            })
+            .collect()
     }
 
     #[test]
