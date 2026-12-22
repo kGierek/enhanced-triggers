@@ -4,45 +4,36 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::*};
 
-use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
-use windows_sys::Win32::System::Memory::{
-    MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE_READWRITE, PAGE_GUARD, PAGE_NOACCESS, PAGE_READWRITE, VirtualProtect, VirtualQuery,
-};
+use windows_sys::Win32::System::Diagnostics::Debug::{FlushInstructionCache, ReadProcessMemory};
+use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, PAGE_READWRITE, VirtualProtect};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
-/// Whether `len` bytes at `addr` can be read (they lie in one region).
-pub(crate) fn readable(addr: usize, len: usize) -> bool {
-    let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
-    // SAFETY: plain query.
-    let got = unsafe { VirtualQuery(addr as *const c_void, &mut info, size_of::<MEMORY_BASIC_INFORMATION>()) };
-    got != 0
-        && info.State == MEM_COMMIT
-        && info.Protect & (PAGE_NOACCESS | PAGE_GUARD) == 0
-        && addr.checked_add(len).is_some_and(|end| end <= info.BaseAddress as usize + info.RegionSize)
-}
-
-/// The readable region around `addr`: committed and accessible, `[start, end)`.
-pub(crate) fn region(addr: usize) -> Option<(usize, usize)> {
-    let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
-    // SAFETY: plain query.
-    let got = unsafe { VirtualQuery(addr as *const c_void, &mut info, size_of::<MEMORY_BASIC_INFORMATION>()) };
-    (got != 0 && info.State == MEM_COMMIT && info.Protect & (PAGE_NOACCESS | PAGE_GUARD) == 0)
-        .then(|| (info.BaseAddress as usize, info.BaseAddress as usize + info.RegionSize))
+/// A copy of the plain data at `at` (a type any bytes are valid for); `None` where it
+/// cannot be read: an error, not a fault. It takes under a microsecond. Asking
+/// `VirtualQuery` first does not do here: it walks a region's pages to its end, about
+/// 11 ms in the title's 1 GB heap, and most reads are on the title's own threads.
+pub(crate) fn read<T: Copy>(at: usize) -> Option<T> {
+    // Nothing is ever mapped there: a null pointer, or a field of one.
+    if at <= 0xFFFF {
+        return None;
+    }
+    let (mut to, mut got) = (std::mem::MaybeUninit::<T>::uninit(), 0);
+    // SAFETY: writes at most a `T`'s size into `to`; used only when all of it was written.
+    unsafe {
+        let ok = ReadProcessMemory(GetCurrentProcess(), at as *const c_void, to.as_mut_ptr().cast(), size_of::<T>(), &mut got);
+        (ok != 0 && got == size_of::<T>()).then(|| to.assume_init())
+    }
 }
 
 /// The size of the mapped image at `base`, from its header (0: none).
 pub(crate) fn image_size(base: usize) -> usize {
-    // SAFETY: each read is checked first.
-    unsafe {
-        if !readable(base, 0x40) || *(base as *const u16) != 0x5A4D {
-            return 0;
-        }
-        let nt = base + *((base + 0x3C) as *const u32) as usize;
-        if !readable(nt, 0x54) || *(nt as *const u32) != 0x4550 {
-            return 0;
-        }
-        *((nt + 0x50) as *const u32) as usize
-    }
+    let size = || {
+        read::<u16>(base).filter(|&magic| magic == 0x5A4D)?;
+        let nt = base + read::<u32>(base + 0x3C)? as usize;
+        read::<u32>(nt).filter(|&magic| magic == 0x4550)?;
+        read::<u32>(nt + 0x50)
+    };
+    size().unwrap_or(0) as usize
 }
 
 /// Writes `new` over `old` in one store (a thread may run by it meanwhile).
@@ -198,6 +189,45 @@ unsafe fn put(slot: usize, ours: usize, was: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_read_is_the_data_or_nothing() {
+        use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_GUARD, PAGE_NOACCESS, VirtualAlloc, VirtualFree};
+        const PAGE: usize = 0x1000;
+        // Three pages: data, one to protect, one never committed.
+        // SAFETY: memory of its own, freed at the end.
+        unsafe {
+            let p = VirtualAlloc(std::ptr::null(), 3 * PAGE, MEM_RESERVE, PAGE_READWRITE);
+            assert!(!p.is_null() && !VirtualAlloc(p, 2 * PAGE, MEM_COMMIT, PAGE_READWRITE).is_null());
+            let at = p as usize;
+            let edge = at + PAGE - 4;
+            (edge as *mut [u8; 8]).write_unaligned([1, 2, 3, 4, 5, 6, 7, 8]);
+            assert_eq!((read(edge), read(edge + 1)), (Some([1u8, 2, 3, 4]), Some(0x0302u16)), "aligned or not");
+            assert_eq!(read(edge), Some([1u8, 2, 3, 4, 5, 6, 7, 8]), "over a page's end");
+            for protect in [PAGE_NOACCESS, PAGE_READWRITE | PAGE_GUARD] {
+                let mut was = 0;
+                assert!(VirtualProtect((at + PAGE) as *const c_void, PAGE, protect, &mut was) != 0);
+                // Twice: looking at a guarded page must not take its guard away.
+                assert_eq!([read::<u8>(at + PAGE), read::<u8>(at + PAGE)], [None; 2]);
+                assert_eq!(read::<[u8; 8]>(edge), None, "no half of it");
+                assert_eq!(read(edge), Some([1u8, 2, 3, 4]), "what lies before it still is");
+            }
+            assert_eq!(read::<u8>(at + 2 * PAGE), None, "not committed");
+            VirtualFree(p, 0, MEM_RELEASE);
+        }
+        assert_eq!([0, 0x28, 0xFFFF, usize::MAX - 8].map(read::<u8>), [None; 4], "null, a field of it, and no address");
+    }
+
+    #[test]
+    fn an_image_tells_its_size() {
+        use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+        // SAFETY: the test's own program.
+        let exe = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let size = image_size(exe);
+        assert!(size > 0x1000 && read::<u8>(exe + size - 1).is_some(), "{size:#x}");
+        let data = [0u8; 64];
+        assert_eq!([image_size(0), image_size(data.as_ptr() as usize)], [0; 2], "none there");
+    }
 
     #[test]
     fn what_was_changed_goes_back_unless_changed_again() {

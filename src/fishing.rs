@@ -7,10 +7,9 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
 
-use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
-use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
+use crate::loader::read;
 use crate::trigger::Trigger;
 use crate::vh::Api;
 
@@ -193,13 +192,6 @@ pub(crate) fn motor(strength: f32) {
 /// with the game's vibration at 0 as well, where the motors are not asked. The places
 /// are VODKA's (`haptics.rs`) for this build.
 fn haptic_sound(base: usize) -> Option<f32> {
-    fn read<T: Copy + Default>(at: usize) -> Option<T> {
-        let (mut to, mut got) = (T::default(), 0);
-        // SAFETY: plain data of that size; what is not mapped is an error, not a fault.
-        // Checking each place first takes 0.1 s here.
-        let ok = unsafe { ReadProcessMemory(GetCurrentProcess(), at as *const _, (&raw mut to).cast(), size_of::<T>(), &mut got) };
-        (ok != 0 && got == size_of::<T>()).then_some(to)
-    }
     const MANAGER: usize = 0xA92_4088;
     const PAD_HAPTICS: usize = 0xAA3_6944;
     let manager: usize = read(base + MANAGER)?;

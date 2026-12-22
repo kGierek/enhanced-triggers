@@ -10,7 +10,7 @@ use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_R
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 
 use crate::feel::{Now, Start};
-use crate::loader::{image_size, patch, readable, redirect};
+use crate::loader::{image_size, patch, read, redirect};
 use crate::ride::Kind;
 use crate::trigger::{self, Trigger};
 
@@ -100,11 +100,6 @@ const EMPTY_AFTER: u64 = 1000;
 static STARTING: AtomicU32 = AtomicU32::new(0);
 static HASH: AtomicU32 = AtomicU32::new(0);
 static GROUP: AtomicU32 = AtomicU32::new(0);
-
-fn read<T: Copy>(at: usize) -> Option<T> {
-    // SAFETY: checked just before; plain data at every use.
-    (at > 0xFFFF && readable(at, size_of::<T>())).then(|| unsafe { (at as *const T).read_unaligned() })
-}
 
 /// The effects in the title's list `{ pointer, count }`; whether a trigger's was there.
 fn note(list: usize) -> bool {
@@ -259,31 +254,6 @@ const HUD_STD_STATE_VFN: usize = 0x04DF_8430;
 const HUD_SHOP_MENU: u32 = 0x4CE0_2008;
 const UI_MODAL_MGR: usize = 0x09E2_4DF8;
 
-/// Reads through a few readable regions, each looked up once.
-struct Regions {
-    known: [(usize, usize); 4],
-    next: usize,
-}
-
-impl Regions {
-    fn get<T: Copy>(&mut self, at: usize) -> Option<T> {
-        let end = at.checked_add(size_of::<T>())?;
-        if at <= 0xFFFF {
-            return None;
-        }
-        if !self.known.iter().any(|&(lo, hi)| lo <= at && end <= hi) {
-            let (lo, hi) = crate::loader::region(at)?;
-            if end > hi {
-                return None;
-            }
-            self.known[self.next % 4] = (lo, hi);
-            self.next += 1;
-        }
-        // SAFETY: inside a region found readable.
-        Some(unsafe { (at as *const T).read_unaligned() })
-    }
-}
-
 /// VODKA's (native_actions.rs) for build 1.0.2.1: the title's controls, `{count: u32,
 /// pointer}` at `CONTROLS_COUNT`, 0x160 bytes each: the control's hash at +0x128, its
 /// mappings `{count: u32 at +4, pointer at +8}` (one active: +0x41 is 1), and the flags
@@ -306,9 +276,8 @@ pub(crate) fn controls(hashes: &[u32]) -> Option<Vec<Option<Control>>> {
     if base == 0 || !gear_lookup() {
         return None;
     }
-    let mut r = Regions { known: [(0, 0); 4], next: 0 };
-    let count = r.get::<u32>(base + CONTROLS_COUNT)? as usize;
-    let table = r.get::<usize>(base + CONTROLS_COUNT + 4)?;
+    let count = read::<u32>(base + CONTROLS_COUNT)? as usize;
+    let table = read::<usize>(base + CONTROLS_COUNT + 4)?;
     if count == 0 || count >= 100_000 || table & 3 != 0 {
         return None;
     }
@@ -318,22 +287,22 @@ pub(crate) fn controls(hashes: &[u32]) -> Option<Vec<Option<Control>>> {
     if found.0 != table || found.1 != count || hashes.iter().any(|h| !found.2.iter().any(|(k, _)| k == h)) {
         let mut at = vec![None; hashes.len()];
         for n in 0..count {
-            let Some(hash) = r.get::<u32>(table + n * CONTROL_SIZE + 0x128) else { continue };
+            let Some(hash) = read::<u32>(table + n * CONTROL_SIZE + 0x128) else { continue };
             if let Some(k) = hashes.iter().position(|&h| h == hash) {
                 at[k] = Some(n);
             }
         }
         *found = (table, count, hashes.iter().copied().zip(at).collect());
     }
-    let mut state = |n: usize| {
+    let state = |n: usize| {
         let control = table + n * CONTROL_SIZE;
-        let flags = r.get::<u8>(control + 0x158)?;
-        let (maps, list) = (r.get::<u32>(control + 4)? as usize, r.get::<usize>(control + 8)?);
-        let active = (0..maps.min(16)).map(|k| r.get::<usize>(list + k * 8).and_then(|m| r.get::<u8>(m + 0x41)).unwrap_or(9)).collect();
+        let flags = read::<u8>(control + 0x158)?;
+        let (maps, list) = (read::<u32>(control + 4)? as usize, read::<usize>(control + 8)?);
+        let active = (0..maps.min(16)).map(|k| read::<usize>(list + k * 8).and_then(|m| read::<u8>(m + 0x41)).unwrap_or(9)).collect();
         Some(Control { flags, active })
     };
     let at: Vec<Option<usize>> = hashes.iter().map(|h| found.2.iter().find(|(k, _)| k == h).and_then(|&(_, n)| n)).collect();
-    Some(at.into_iter().map(|n| n.and_then(&mut state)).collect())
+    Some(at.into_iter().map(|n| n.and_then(&state)).collect())
 }
 
 /// Whether the title shows its shop menu and a modal, read as VODKA reads them (only
@@ -509,7 +478,7 @@ pub(crate) unsafe fn install(base: usize) -> Result<(), String> {
         calls.push(call(*at).ok_or_else(|| format!("{name}: other code there"))?);
     }
     let slot = base + APPLY_SLOT;
-    let now = read::<usize>(slot).filter(|&f| f == base + APPLY || readable(f, 16)).ok_or("the apply slot is not a function")?;
+    let now = read::<usize>(slot).filter(|&f| f == base + APPLY || read::<[u8; 16]>(f).is_some()).ok_or("the apply slot is not a function")?;
     let page = page_near(base + VEHICLE_CALL).ok_or("no memory near the title")?;
     unsafe {
         for (i, (_, _, to, _)) in sites.iter().enumerate() {
