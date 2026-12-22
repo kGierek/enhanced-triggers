@@ -30,7 +30,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
 
 use windows_sys::Win32::Foundation::HMODULE;
 use windows_sys::Win32::System::LibraryLoader::{
-    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleFileNameW, GetModuleHandleExW,
+    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleFileNameW, GetModuleHandleExW, GetModuleHandleW,
 };
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::SystemServices::{DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH};
@@ -104,8 +104,36 @@ fn folder(module: HMODULE) -> Option<PathBuf> {
     Some(PathBuf::from(std::ffi::OsString::from_wide(&buf[..n])).parent()?.to_path_buf())
 }
 
+/// Whether VISE loaded this (its core is there).
+fn under_vise() -> bool {
+    // SAFETY: a plain lookup of a loaded module.
+    !unsafe { GetModuleHandleW(windows_sys::core::w!("vise_core.dll")) }.is_null()
+}
+
+/// Where the log and the settings live. With ViceHook, its own folder (it loads
+/// plugins from copies elsewhere). Under VISE, this file's own folder (plugins\),
+/// where VISE has its mods and their settings; ViceHook's bridge is in the runner's
+/// folder there. A settings file left by ViceHook's folder (VISE's installer copies
+/// them there) is brought along once.
+fn home(api: &vh::Api) -> Option<PathBuf> {
+    let hook = folder(api.module)?;
+    // SAFETY: a plain lookup of a loaded module.
+    let vise = under_vise();
+    let own = folder(MODULE.load(Acquire) as HMODULE);
+    let Some(mut own) = own.filter(|_| vise) else { return Some(hook) };
+    // A copy VISE keeps for itself (plugins\.vise-hot\...): the plugins folder above it.
+    if own.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) {
+        own = own.parent()?.to_path_buf();
+    }
+    let ini = format!("{NAME}.ini");
+    if own != hook && !own.join(&ini).exists() && hook.join(&ini).exists() {
+        let _ = std::fs::copy(hook.join(&ini), own.join(&ini));
+    }
+    Some(own)
+}
+
 fn start(api: &vh::Api) {
-    if let Some(dir) = folder(api.module) {
+    if let Some(dir) = home(api) {
         let path = dir.join(format!("{NAME}.log"));
         let pid = unsafe { GetCurrentProcessId() }.to_string();
         let again = std::env::var(LOGGED).is_ok_and(|v| v == pid);
@@ -127,6 +155,9 @@ fn start(api: &vh::Api) {
     // The layer, for bug reports: its program's name only.
     let layer = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
     tracing::info!("layer: {}", layer.as_deref().unwrap_or("unknown"));
+    if under_vise() {
+        tracing::info!("loader: VISE (its ViceHook)");
+    }
     let base = api.game_base();
     // Reports first: the title's effects mean nothing without them.
     let pads = pad::install();

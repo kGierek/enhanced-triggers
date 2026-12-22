@@ -30,8 +30,8 @@ The mod changes only the triggers, not the vibration motors or the controller's 
 
 ## Install
 
-1. Install **ViceHook**: https://github.com/0x000NULL/vicehook
-2. Copy `EnhancedTriggers.asi` into your layer's mods folder, next to `ViceHook.dll`.
+1. You need **ViceHook** (https://github.com/0x000NULL/vicehook) or **VISE** (https://github.com/letilav0/VISE). The same file works with both.
+2. With ViceHook, copy `EnhancedTriggers.asi` into your layer's mods folder, next to `ViceHook.dll`. With VISE, copy it into VISE's `plugins` folder, next to the other VISE plugins; its settings and log are kept there too.
 3. Your launcher's own DualSense trigger option (in VODKA: **DualSense Adaptive Triggers**) can stay on or off. The mod replaces its effects.
 4. Start the game, load your save and press **F3**, or hold **R1** and press **D-pad Down**.
 
@@ -41,6 +41,8 @@ The mod changes only the triggers, not the vibration motors or the controller's 
 | larp | `%LOCALAPPDATA%\larp\mods`, or `mods` in the larp folder |
 | VIctory and its forks | `%LOCALAPPDATA%\victory\mods` |
 | darner | `%LOCALAPPDATA%\darner\mods` |
+| LarpMoreBetter | `%LOCALAPPDATA%\larp-more-better\mods` |
+| VISE (any layer) | `plugins`, next to the game's exe (for VODKA: `%LOCALAPPDATA%\VODKA\plugins`) |
 
 On VIctory, F3 may already be taken: use the controller, or change the key (see Settings).
 
@@ -50,6 +52,7 @@ To remove it, delete `EnhancedTriggers.asi`, `.ini` and `.log`. It does not writ
 
 - In game: VODKA 0.7.6, 0.7.7 (also a build with the PS5 parity and haptics pull requests) and 0.8.1, over USB and Bluetooth, with VODKA's own triggers on and off. Gear changes, refuelling, the petrol station's menu and the gym's QTE: VODKA 0.8.1 with ViceHook 0.11.0.
 - In game: LarpMoreBetter (AmericasLauncher) with ViceHook 0.3.3, over USB: weapons, reloading and the menu.
+- In game: VISE 0.9.5 on VODKA 0.8.1 (its own ViceHook, 0.20.0), over USB.
 - Not yet: the original larp, VIctory and darner. Reports are welcome.
 
 ## Settings
