@@ -82,6 +82,9 @@ pub(crate) fn now() -> feel::Now {
 }
 
 static SCRIPT: AtomicUsize = AtomicUsize::new(0);
+/// This module, and whether it found ViceHook and started (once).
+static MODULE: AtomicUsize = AtomicUsize::new(0);
+static ATTACHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static KEY: AtomicUsize = AtomicUsize::new(0);
 /// Which start of the script is the live one.
 static TURN: AtomicU32 = AtomicU32::new(0);
@@ -192,6 +195,9 @@ pub(crate) fn left() {
 
 fn attach(module: HMODULE) -> bool {
     let Some(api) = vh::api() else { return false };
+    if ATTACHED.swap(true, AcqRel) {
+        return true;
+    }
     let pid = unsafe { GetCurrentProcessId() };
     let shared = std::env::var(SHARED).ok().and_then(|v| {
         let mut n = v.split(' ').map(|p| p.parse::<usize>().ok());
@@ -231,10 +237,28 @@ fn attach(module: HMODULE) -> bool {
     true
 }
 
+/// Under VISE: called once the mod is loaded, outside the loader lock. Exporting it is
+/// also how VISE knows this is a ViceHook mod: then it hands it its ViceHook (when
+/// another ViceHook is about, otherwise not), tells it before a reload and reloads it
+/// with the reload key (the VISE repository, `core/src/plugin_binary.cpp`).
+#[unsafe(no_mangle)]
+pub extern "C" fn ViceHookOnLoad() {
+    let module = MODULE.load(Acquire) as HMODULE;
+    if !module.is_null() && !ATTACHED.load(Acquire) && !attach(module) {
+        tracing::warn!("no ViceHook found, not even through ViceHookOnLoad");
+    }
+}
+
 #[unsafe(no_mangle)]
 unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *mut c_void) -> i32 {
     match reason {
-        DLL_PROCESS_ATTACH => i32::from(attach(module)),
+        // Kept loaded even without ViceHook yet: VISE gives it to the mod only after
+        // loading it, through `ViceHookOnLoad`.
+        DLL_PROCESS_ATTACH => {
+            MODULE.store(module as usize, Release);
+            attach(module);
+            1
+        }
         // Not when the process ends, nor after the mod left on its own: ViceHook
         // has dropped what was registered then.
         DLL_PROCESS_DETACH if reserved.is_null() && KEY.load(Acquire) != 0 && !unload::gone() => {

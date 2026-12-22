@@ -49,11 +49,16 @@ pub(crate) struct Api {
 unsafe impl Send for Api {}
 unsafe impl Sync for Api {}
 
-static API: OnceLock<Option<Api>> = OnceLock::new();
+/// Kept once found. Not found is not kept: VISE hands its ViceHook to a mod only
+/// once the mod is loaded (see `lib.rs`, `ViceHookOnLoad`), so a later look may find it.
+static API: OnceLock<Api> = OnceLock::new();
 
 /// The exports; `None` without ViceHook or with one too old.
 pub(crate) fn api() -> Option<&'static Api> {
-    API.get_or_init(|| {
+    if let Some(api) = API.get() {
+        return Some(api);
+    }
+    let found = (|| {
         // SAFETY: plain lookups; every type below is the one in ViceHook's main.h.
         unsafe {
             let module = GetModuleHandleW(w!("ViceHook.dll"));
@@ -90,8 +95,8 @@ pub(crate) fn api() -> Option<&'static Api> {
                     .map(|f| std::mem::transmute::<_, unsafe extern "C" fn(HMODULE, unsafe extern "C" fn())>(f)),
             })
         }
-    })
-    .as_ref()
+    })()?;
+    Some(API.get_or_init(|| found))
 }
 
 fn c(text: &str) -> CString {
