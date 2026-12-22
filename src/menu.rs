@@ -81,6 +81,7 @@ const PARTS: [(&str, &[Row]); 7] = [
         Row::Choice(s::LANDING),
         Row::Choice(s::COUGH),
         Row::Choice(s::LIMIT),
+        Row::Choice(s::REV_LIMIT),
     ]),
     ("Motorcycles and bicycles", &[
         Row::Choice(s::BIKE_STRENGTH),
@@ -93,6 +94,7 @@ const PARTS: [(&str, &[Row]); 7] = [
         Row::Choice(s::BIKE_BUZZ),
         Row::Choice(s::PEDALS),
         Row::Choice(s::BIKE_LAUNCH),
+        Row::Choice(s::BIKE_REV_LIMIT),
         Row::Choice(s::BIKE_GEAR_SHIFT),
         Row::Choice(s::BIKE_GEAR_BRAKE),
     ]),
@@ -342,6 +344,19 @@ pub(crate) fn key(key: u32, down: bool, up: bool) {
 
 pub(crate) fn set_problem(problem: Option<Problem>) {
     MENU.lock().unwrap_or_else(|e| e.into_inner()).problem = problem;
+}
+
+/// The game's pause menu holds the script, so this menu could neither be drawn nor
+/// worked with a pad, and it would keep the pad from the pause menu: it closes.
+/// From any thread.
+pub(crate) fn close_for_pause() {
+    if let Ok(mut menu) = MENU.try_lock()
+        && menu.open
+    {
+        menu.close();
+        pad::set(false, inputs::pad().1);
+        tracing::info!("menu: closed, the game is paused");
+    }
 }
 
 /// Once per frame, from the script.
@@ -596,7 +611,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 9), (Page::Part(0), 7), (Page::Part(1), 24), (Page::Part(2), 12), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Menu, 8)] {
+            for (page, rows) in [(Page::Main, 9), (Page::Part(0), 7), (Page::Part(1), 25), (Page::Part(2), 13), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Menu, 8)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();

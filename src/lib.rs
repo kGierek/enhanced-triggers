@@ -18,6 +18,7 @@ mod models;
 mod pad;
 mod ride;
 mod settings;
+mod telemetry;
 mod title;
 mod trigger;
 mod unload;
@@ -169,7 +170,12 @@ fn start(api: &vh::Api) {
     } else {
         // SAFETY: the mapped title of the build the offsets are for, on one of
         // its threads. This module stays while the title leads to it (unload.rs).
-        unsafe { title::install(base) }.map_err(|e| tracing::warn!("title: {e}")).err().map(|()| Problem::Failed)
+        let title = unsafe { title::install(base) }.map_err(|e| tracing::warn!("title: {e}")).err().map(|()| Problem::Failed);
+        if title.is_none() {
+            let engine = telemetry::install(base);
+            tracing::info!("engine: {}", if engine { "its own numbers are read" } else { "not read here: no rev limiter" });
+        }
+        title
     };
     menu::set_problem(problem);
     tracing::info!("pad: its buttons {}", if pads { "are read beside the game" } else { "are not seen: no weapon wheel, no brake buzz" });

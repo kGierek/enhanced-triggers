@@ -10,9 +10,9 @@ use windows_sys::Win32::Devices::HumanInterfaceDevice::{
     HIDD_ATTRIBUTES, HIDP_CAPS, HIDP_STATUS_SUCCESS, HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetPreparsedData, HidP_GetCaps,
 };
 use windows_sys::Win32::Foundation::{
-    CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_IO_PENDING, GetLastError, HANDLE, SetLastError,
+    CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, GetLastError, HANDLE, SetLastError,
 };
-use windows_sys::Win32::Storage::FileSystem::{FILE_TYPE_DISK, FILE_TYPE_PIPE, GetFileType, WriteFile};
+use windows_sys::Win32::Storage::FileSystem::{FILE_TYPE_DISK, FILE_TYPE_PIPE, GetFileType, ReadFile, WriteFile};
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetModuleHandleW};
 use windows_sys::Win32::System::Threading::{CreateEventW, GetCurrentProcess, WaitForSingleObject};
@@ -293,18 +293,23 @@ fn blank(bluetooth: bool, length: usize) -> Vec<u8> {
 
 /// How long the pad's output reports are (0: not told).
 unsafe fn output_length(h: HANDLE) -> usize {
+    unsafe { lengths(h).1 }
+}
+
+/// The length of the pad's input and output reports (0: not known).
+unsafe fn lengths(h: HANDLE) -> (usize, usize) {
     if cfg!(feature = "fakepad") {
-        return 64;
+        return (64, 64);
     }
     unsafe {
         let mut data = 0;
         if !HidD_GetPreparsedData(h, &mut data) {
-            return 0;
+            return (0, 0);
         }
         let mut caps: HIDP_CAPS = std::mem::zeroed();
         let ok = HidP_GetCaps(data, &mut caps) == HIDP_STATUS_SUCCESS;
         HidD_FreePreparsedData(data);
-        if ok { usize::from(caps.OutputReportByteLength) } else { 0 }
+        if ok { (usize::from(caps.InputReportByteLength), usize::from(caps.OutputReportByteLength)) } else { (0, 0) }
     }
 }
 
@@ -403,6 +408,88 @@ fn find() {
     }
 }
 
+/// The mod's own reads of the pad, while the layer's reads do not show it (it opened
+/// the pad itself, or the pad is read where no import shows it, as by SDL): its
+/// triggers and buttons.
+struct Reader {
+    /// The handle the reports are sent on; the reads have one of their own.
+    of: usize,
+    h: HANDLE,
+    pid: u16,
+    event: HANDLE,
+    o: Box<OVERLAPPED>,
+    /// One report long: a longer read can bring several at once.
+    room: Vec<u8>,
+    pending: bool,
+}
+
+impl Reader {
+    fn open(of: usize, pid: u16) -> Option<Self> {
+        use windows_sys::Win32::Foundation::{GENERIC_READ, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, ReOpenFile};
+        // SAFETY: our own open handle; what is made here is closed in `drop`.
+        unsafe {
+            let h = ReOpenFile(of as HANDLE, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_FLAG_OVERLAPPED);
+            if h == INVALID_HANDLE_VALUE || h.is_null() {
+                return None;
+            }
+            let length = lengths(h).0;
+            let event = if (10..=1024).contains(&length) { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) } else { std::ptr::null_mut() };
+            if event.is_null() {
+                CloseHandle(h);
+                return None;
+            }
+            Some(Reader { of, h, pid, event, o: Box::new(std::mem::zeroed()), room: vec![0; length], pending: false })
+        }
+    }
+
+    /// Takes the reports that have come; false when the pad does not answer.
+    fn poll(&mut self) -> bool {
+        // SAFETY: our own handle, event, OVERLAPPED and buffer, kept until the read ends.
+        unsafe {
+            for _ in 0..64 {
+                if !self.pending {
+                    *self.o = std::mem::zeroed();
+                    // The low bit: the end of it is not told to a port.
+                    self.o.hEvent = (self.event as usize | 1) as HANDLE;
+                    if ReadFile(self.h, self.room.as_mut_ptr(), self.room.len() as u32, std::ptr::null_mut(), &mut *self.o) == 0
+                        && GetLastError() != ERROR_IO_PENDING
+                    {
+                        return false;
+                    }
+                    self.pending = true;
+                }
+                let mut got = 0;
+                if GetOverlappedResult(self.h, &*self.o, &mut got, 0) == 0 {
+                    return GetLastError() == ERROR_IO_INCOMPLETE;
+                }
+                self.pending = false;
+                // Only whole reports, one at a time.
+                let size = self.room.len();
+                if got as usize == size {
+                    crate::pad::own_report(self.pid, &mut self.room);
+                }
+            }
+        }
+        true
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        // SAFETY: our own handles; a read still running is ended before its buffer goes.
+        unsafe {
+            if self.pending {
+                CancelIoEx(self.h, &*self.o);
+                let mut got = 0;
+                GetOverlappedResult(self.h, &*self.o, &mut got, 1);
+            }
+            CloseHandle(self.h);
+            CloseHandle(self.event);
+        }
+    }
+}
+
 pub(crate) fn name(pid: u16) -> &'static str {
     if pid == 0x0DF2 { "DualSense Edge" } else { "DualSense" }
 }
@@ -439,6 +526,9 @@ fn run() {
     let mut told = Instant::now();
     let start = Instant::now();
     let mut looked: Option<Instant> = None;
+    let mut reader: Option<Reader> = None;
+    // A handle whose reads failed: not tried again.
+    let mut unread = 0;
     while !ENDED.load(Acquire) && !event.is_null() {
         // The layer has had time to show its pad; else every 5 s.
         if start.elapsed() >= Duration::from_secs(5) && looked.is_none_or(|at| at.elapsed() >= Duration::from_secs(5)) && lock().own == 0 {
@@ -447,6 +537,34 @@ fn run() {
         }
         std::thread::sleep(Duration::from_millis(5));
         crate::fishing::listen();
+        if crate::paused() {
+            crate::menu::close_for_pause();
+        }
+        {
+            let (own, pid) = {
+                let out = lock();
+                (out.own, out.pid)
+            };
+            if reader.as_ref().is_some_and(|r| r.of != own) {
+                reader = None;
+            }
+            if reader.is_none() && own != 0 && own != unread && !crate::pad::layer_reads(2000) {
+                reader = Reader::open(own, pid);
+                if reader.is_some() {
+                    tracing::info!("pad: its triggers and buttons read by the mod too");
+                } else {
+                    unread = own;
+                    tracing::info!("pad: it cannot be read by the mod");
+                }
+            }
+            if let Some(r) = &mut reader
+                && !r.poll()
+            {
+                unread = r.of;
+                reader = None;
+                tracing::info!("pad: the mod's own reads ended");
+            }
+        }
         let (h, due) = {
             let mut out = lock();
             for h in out.old.drain(..) {

@@ -55,6 +55,26 @@ static L2_AT_END: AtomicBool = AtomicBool::new(false);
 static HELD: AtomicU32 = AtomicU32::new(0);
 /// When a PlayStation pad last reported (ms since start).
 static SEEN: AtomicU64 = AtomicU64::new(0);
+/// When the layer's own read last showed a PlayStation pad (ms).
+static LAYER_AT: AtomicU64 = AtomicU64::new(0);
+/// The buttons of the reports the mod reads itself.
+static OWN_EDGES: std::sync::Mutex<Edges> = std::sync::Mutex::new(Edges { last: 0, hold_back: 0 });
+
+/// The layer's own reads have shown a PlayStation pad within `ms`.
+pub(crate) fn layer_reads(ms: u64) -> bool {
+    unsafe { GetTickCount64() }.wrapping_sub(LAYER_AT.load(Relaxed)) < ms
+}
+
+/// A report the mod has read itself, from its own handle to the pad (out.rs): taken only
+/// while the layer's reads show none. What the menu keeps from the game is not
+/// taken out of what the game reads.
+pub(crate) fn own_report(pid: u16, report: &mut [u8]) {
+    if !matches!(report.first(), Some(0x01 | 0x11 | 0x31)) || layer_reads(500) {
+        return;
+    }
+    let mut edges = OWN_EDGES.lock().unwrap_or_else(|e| e.into_inner());
+    on_report(pid, report, &mut edges);
+}
 
 /// One pad's buttons turned into presses, the combination included.
 #[derive(Clone, Copy, Default)]
@@ -300,6 +320,7 @@ unsafe fn ended(done: i32, handle: HANDLE, overlapped: *const OVERLAPPED, got: *
         EDGES.set(Edges::default());
     }
     if pid != 0 {
+        LAYER_AT.store(unsafe { GetTickCount64() }, Relaxed);
         // SAFETY: the caller's open handle.
         unsafe { crate::out::seen(handle, pid, report) };
         let mut edges = EDGES.get();

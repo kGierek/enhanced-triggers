@@ -56,7 +56,7 @@ static R2_OFF_AT: AtomicU64 = AtomicU64::new(0);
 static DRIVING: AtomicBool = AtomicBool::new(false);
 /// The vehicle's class; observed: 0 (cars), 1 (planes), 5 (helicopter), 7 (motorcycle), 8 (bicycle), 9 (boats).
 static CLASS: AtomicU32 = AtomicU32::new(0);
-static MOUNT: Mutex<Mount> = Mutex::new(Mount { since: 0, asked: false, started: true, ran: false, second: [false; 2] });
+static MOUNT: Mutex<Mount> = Mutex::new(Mount { since: 0, asked: false, started: true, ran: false, second: [false; 2], asking: false });
 
 /// A vehicle just got into. Its triggers do nothing until it runs; the title
 /// shows that: first [`trigger::STARTING`] for the start, then the brake's or
@@ -69,14 +69,22 @@ struct Mount {
     ran: bool,
     /// L2 and R2: past the first of a car's two clicks.
     second: [bool; 2],
+    /// The title asked for a start last time.
+    asking: bool,
 }
 
 impl Mount {
     /// Takes the title's effects now and since when R2's has been off; whether
     /// the vehicle is still to start.
     fn step(&mut self, at: u64, titles: &[Option<Trigger>; 2], off_at: u64, pulls: [u8; 2], bike: bool) -> bool {
-        self.second = std::array::from_fn(|i| trigger::second_click(self.second[i], pulls[i]));
         let asks = titles[1] == Some(trigger::STARTING);
+        // Started, then the engine turned off in the seat: the title asks
+        // again, and it is a new start.
+        if self.started && asks && !self.asking {
+            *self = Mount { since: at, asked: false, started: false, ran: false, second: [false; 2], asking: false };
+        }
+        self.asking = asks;
+        self.second = std::array::from_fn(|i| trigger::second_click(self.second[i], pulls[i]));
         self.asked |= asks;
         let runs = titles[0].is_some_and(trigger::is_vehicle_brake) || titles[1].is_some_and(trigger::is_throttle_notch);
         // The title lets go for a moment between two tries.
@@ -171,6 +179,8 @@ unsafe extern "system" fn vehicle(owner: usize, player: usize) -> u8 {
         let vehicle = read::<usize>(holder + 2200).filter(|&v| v != 0 && read::<u8>(holder + 16).is_some_and(|f| f & 0x20 != 0))?;
         let class = read::<u8>(vehicle + 250)?;
         CLASS.store(u32::from(class), Relaxed);
+        // The engine's own numbers: its revolutions, for the rev limiter.
+        crate::telemetry::poll(vehicle);
         // The vehicle's gear, read as in mitschud's PR #3695: the handling component by the
         // vehicle's id, +0xd4; only if enabled, for cars or motorcycles. It exists for a
         // motorcycle too: in game with 0.1.115 (class 7 in this build) it followed the gears
@@ -194,6 +204,7 @@ unsafe extern "system" fn vehicle(owner: usize, player: usize) -> u8 {
     let driving = owner != 0 && player != 0 && driving().unwrap_or(false);
     if !driving {
         crate::ride::note_gear(-1);
+        crate::telemetry::clear();
     }
     DRIVING_AT.store(unsafe { GetTickCount64() }, Relaxed);
     if DRIVING.swap(driving, Relaxed) != driving {
@@ -201,7 +212,7 @@ unsafe extern "system" fn vehicle(owner: usize, player: usize) -> u8 {
         if driving {
             tracing::info!("player: in a vehicle of class {class}");
             *MOUNT.lock().unwrap_or_else(|e| e.into_inner()) =
-                Mount { since: unsafe { GetTickCount64() }, asked: false, started: false, ran: false, second: [false; 2] };
+                Mount { since: unsafe { GetTickCount64() }, asked: false, started: false, ran: false, second: [false; 2], asking: false };
         } else {
             tracing::info!("player: on foot");
         }
@@ -425,6 +436,7 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
     // A motorcycle only when it is a fast one: a scooter's wheel hardly spins.
     let pulls_away = in_vehicle && (runs && kind == Kind::Other || matches!(kind, Kind::Boat | Kind::Plane) || kind == Kind::Motorcycle && fast);
     let back = crate::ride::launch_back(pulls[0]).1;
+    let rev = if car { crate::telemetry::at_limiter(pulls) } else { (false, false) };
     Now {
         titles,
         starting,
@@ -453,6 +465,10 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
         launch: hard && pulls_away,
         // Backwards only a fast car: there the wheels spin.
         launch_back: back && pulls_away && kind == Kind::Other && fast,
+        rev_limit: car && rev.0,
+        rev_back: rev.1,
+        revs: car && crate::telemetry::engine().is_some(),
+        fires: crate::ammo::fires(HASH.load(Relaxed)),
         ..Now::default()
     }
 }
@@ -533,7 +549,7 @@ mod tests {
         let off = [Some(Trigger::Off); 2];
         let asks = [Some(trigger::STARTING); 2];
         let runs = [Some(Trigger::MultiFeedback([0, 0, 0, 0, 0, 0, 0, 2, 1, 1])), Some(Trigger::Off)];
-        let new = || Mount { since: 1000, asked: false, started: false, ran: false, second: [false; 2] };
+        let new = || Mount { since: 1000, asked: false, started: false, ran: false, second: [false; 2], asking: false };
         let mut car = new();
         assert!(!car.step(1010, &off, 900, [0, 0], false), "not before the title says so: it may be running");
         assert!(car.step(1440, &asks, 900, [0, 0], false) && car.step(4000, &asks, 900, [0, 200], false) && car.second == [false, true]);
@@ -551,5 +567,22 @@ mod tests {
         let mut running = new();
         assert!(running.step(1500, &off, 900, [0, 0], true) && !running.step(2600, &runs, 900, [0, 0], true));
         assert!(!new().step(9100, &off, 900, [0, 0], true), "never for ever");
+    }
+
+    /// Turned off in the seat and on again: the title asks again, and its clicks come back.
+    #[test]
+    fn a_start_after_the_engine_was_off() {
+        let off = [Some(Trigger::Off); 2];
+        let asks = [Some(trigger::STARTING); 2];
+        let runs = [Some(Trigger::MultiFeedback([0, 0, 0, 0, 0, 0, 0, 2, 1, 1])), Some(Trigger::Off)];
+        let mut car = Mount { since: 1000, asked: false, started: false, ran: false, second: [false; 2], asking: false };
+        assert!(car.step(1440, &asks, 900, [0, 0], false));
+        assert!(!car.step(5400, &off, 5300, [0, 0], false) && !car.step(5500, &runs, 5300, [0, 0], false) && car.started);
+        assert!(!car.step(20_000, &off, 19_000, [0, 0], false), "off, and not asked yet");
+        assert!(car.step(21_000, &asks, 19_000, [0, 0], false) && car.step(22_000, &asks, 19_000, [0, 200], false) && car.second == [false, true]);
+        assert!(!car.step(23_000, &off, 22_900, [0, 0], false) && !car.step(23_100, &runs, 22_900, [0, 0], false));
+        let mut bike = Mount { since: 1000, asked: false, started: true, ran: true, second: [false; 2], asking: false };
+        assert!(bike.step(30_000, &asks, 900, [0, 255], true) && bike.step(30_100, &off, 30_100, [0, 0], true), "the lever stays between kicks");
+        assert!(!bike.step(31_000, &runs, 30_100, [0, 0], true));
     }
 }

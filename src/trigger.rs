@@ -286,7 +286,8 @@ pub(crate) struct Options {
     /// A car's brake (L2): 0 off, 1 light, 2 medium, 3 firm; and a two-wheeler's.
     pub brake: u8,
     pub bike_brake: u8,
-    /// A vehicle's throttle (R2): 0 off, 1 the lightest resistance all the way.
+    /// A vehicle's throttle (R2): 0 off, 1 the lightest resistance all the way, 2 the
+    /// same from half its travel.
     pub throttle: u8,
     /// A car's brake buzzes once pressed to its end: 0 off, 1 light, 2 normal,
     /// 3 strong; and a motorcycle's.
@@ -359,6 +360,10 @@ pub(crate) struct Options {
     pub bike_gear_brake: u8,
     pub bike_zone: u8,
     pub limit: u8,
+    /// The engine held at its redline (its own revolutions): R2's buzz, cars and
+    /// motorcycles, 0 off, 1-3 as [`buzz`].
+    pub rev_limit: u8,
+    pub bike_rev_limit: u8,
     pub landing: u8,
     pub plane_engine: u8,
     pub air_start: bool,
@@ -391,7 +396,8 @@ impl Default for Options {
             strength: [Intensity::Strong, Intensity::Medium, Intensity::Strong],
             brake: 2,
             bike_brake: 2,
-            throttle: 0,
+            // Light from half of the travel: the first part is free, then the pedal resistance starts.
+            throttle: 2,
             brake_buzz: 2,
             bike_brake_buzz: 2,
             throw_click: true,
@@ -429,6 +435,8 @@ impl Default for Options {
             bike_gear_brake: 0,
             bike_zone: 7,
             limit: 0,
+            rev_limit: 0,
+            bike_rev_limit: 0,
             landing: 2,
             plane_engine: 2,
             air_start: true,
@@ -473,6 +481,13 @@ pub(crate) const BURNOUT: Trigger = Trigger::MultiVibration {
 pub(crate) const LIMIT: Trigger = Trigger::MultiVibration {
     frequency: 45,
     amplitudes: [0, 0, 0, 0, 0, 0, 1, 2, 2, 2],
+};
+
+/// The engine held at its redline, the fuel cut in and out: a rough, slower
+/// stutter at the end of the pull.
+pub(crate) const REV_LIMIT: Trigger = Trigger::MultiVibration {
+    frequency: 20,
+    amplitudes: [0, 0, 0, 0, 0, 0, 1, 2, 3, 3],
 };
 
 /// A damaged engine's cough: one short, hard knock.
@@ -615,7 +630,10 @@ pub(crate) const LIMIT_NOTCH: Trigger = Trigger::MultiFeedback([0, 0, 0, 0, 0, 0
 /// R2 or on the pedal's resistance (`None`: no notch).
 pub(crate) fn limit_notch(options: Options, pedal: bool) -> Option<Trigger> {
     let firm = usize::from(options.notch.checked_sub(1)?.min(1));
-    let mut zones = [u8::from(pedal); 10];
+    let mut zones = [0u8; 10];
+    if pedal {
+        zones.iter_mut().skip(usize::from(pedal_from(options))).for_each(|z| *z = 1);
+    }
     zones[usize::from(options.notch_zone.clamp(3, 9))] = if pedal { [3, 5] } else { [1, 3] }[firm];
     Some(Trigger::MultiFeedback(zones))
 }
@@ -659,8 +677,15 @@ pub(crate) const THROTTLE: Trigger = Trigger::Feedback {
 pub(crate) fn throttle(options: Options) -> Option<Trigger> {
     match options.throttle {
         0 => None,
-        _ => Some(THROTTLE),
+        1 => Some(THROTTLE),
+        _ => Some(Trigger::Feedback { position: pedal_from(options), strength: 1 }),
     }
+}
+
+/// Where a car's gas pedal starts to push back: [`Options::throttle`] 2, the same
+/// lightest resistance from half R2's travel; the first half free.
+pub(crate) fn pedal_from(options: Options) -> u8 {
+    if options.throttle >= 2 { 5 } else { 0 }
 }
 
 /// `effect` (a buzz) as strong as an option asks: 1 light, 2 as it is, 3 strong.
@@ -807,6 +832,19 @@ pub(crate) fn weapon_profile(group: u32) -> Option<WeaponProfile> {
     };
     Some(WeaponProfile { r2, fire })
 }
+
+/// The K17 MCD, a pistol that fires on as long as R2 is held (YFTX04's find): its
+/// R2 is an SMG's, its L2 a pistol's.
+pub(crate) const K17: u32 = 0x58A6_DAA2;
+
+/// The weapon group R2 goes by: an automatic pistol's is an SMG's.
+pub(crate) fn r2_group(group: u32, hash: u32) -> u32 {
+    if hash == K17 && group == group::PISTOL { group::SMG } else { group }
+}
+
+/// A burst made by the mod, for an automatic weapon the title sends none for:
+/// as the title's own for an SMG, before [`enhance_on`] makes it the group's.
+pub(crate) const MADE_BURST: Trigger = Trigger::Vibration { position: 0, amplitude: 4, frequency: 14 };
 
 /// The grenades among the thrown weapons, by weapon hash (Kerosene's list):
 /// a pin to pull. Sticky bombs and molotovs have none.
@@ -1091,6 +1129,14 @@ mod tests {
         // The throttle: light all the way; or free.
         assert_eq!(enhance_on(notch, false, 0, o), THROTTLE);
         assert_eq!(enhance_on(notch, false, 0, Options { throttle: 0, ..o }), Trigger::Off);
+        // From half: the first half free, under the limiter's notch too.
+        let half = Options { throttle: 2, ..o };
+        assert_eq!(throttle(half), Some(Trigger::Feedback { position: 5, strength: 1 }));
+        assert_eq!(
+            limit_notch(Options { notch: 1, notch_zone: 7, ..half }, true),
+            Some(Trigger::MultiFeedback([0, 0, 0, 0, 0, 1, 1, 3, 1, 1]))
+        );
+        assert_eq!(limit_notch(Options { notch: 1, notch_zone: 7, ..o }, true), Some(Trigger::MultiFeedback([1, 1, 1, 1, 1, 1, 1, 3, 1, 1])));
         assert_eq!(Style::parse(Some("off")), Style::Off);
         let pedal = encode(THROTTLE);
         assert_eq!(pedal[0], 0x21);

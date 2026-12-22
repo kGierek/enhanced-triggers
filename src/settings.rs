@@ -90,8 +90,10 @@ pub(crate) const REFUEL: usize = 62;
 pub(crate) const REFUEL_LEVER: usize = 63;
 pub(crate) const BIKE_GEAR_SHIFT: usize = 64;
 pub(crate) const BIKE_GEAR_BRAKE: usize = 65;
+pub(crate) const REV_LIMIT: usize = 66;
+pub(crate) const BIKE_REV_LIMIT: usize = 67;
 
-pub(crate) const CHOICES: [Choice; 66] = [
+pub(crate) const CHOICES: [Choice; 68] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -101,7 +103,7 @@ pub(crate) const CHOICES: [Choice; 66] = [
     choice("weapon_aim", "Aiming: L2 resistance", &["off", "light", "by weapon"], 2, "By weapon: heavier weapons are felt earlier in the pull."),
     choice("grenade_click", "Grenade: R2 click", SWITCH, 1, "A small click at the very end of R2, like a pin pulled."),
     choice("wheel_free", "Free in the weapon wheel", SWITCH, 1, "No resistance while L1 holds the weapon wheel open."),
-    choice("throttle", "Car gas: R2 resistance", &["off", "light"], 0, "Off: R2 is free in cars. Light: the lightest the pad can do."),
+    choice("throttle", "Car gas: R2 resistance", &["off", "light", "light, from half"], 2, "Off: R2 is free in cars. Light: the lightest the pad can do. Light, from half: the same, the first half of R2 free."),
     choice("brake", "Brake: L2 resistance", &["off", "light", "medium", "firm"], 2, "Grows the further you press, like a pedal."),
     choice("brake_buzz", "Brake at the end: L2 buzz", BUZZES, 2, "L2 buzzes gently once it is pressed all the way."),
     choice("reverse", "Reverse: L2 like the gas", SWITCH, 1, "When L2 drives backwards it feels like the gas, not the brake."),
@@ -160,6 +162,10 @@ pub(crate) const CHOICES: [Choice; 66] = [
     choice("refuel_lever", "Refuelling: lever resistance instead", &["off", "light", "medium", "firm"], 0, "Instead of the fuel flow buzz, R2 pushes back like the nozzle's lever: felt as you press it, not as the petrol flows. A trigger can do one or the other, not both."),
     choice("motorcycle_gear_shift", "Gear change: on the gas", BUZZES, 1, "A motorcycle's gear change on the gas: the throttle lets go for a moment and snaps back, like a quickshifter's cut."),
     choice("motorcycle_gear_shift_braking", "Gear change: while braking", BUZZES, 0, "A motorcycle's gear change while you brake: the same on L2."),
+    choice("rev_limiter_buzz", "Rev limiter: R2 buzz", BUZZES, 0,
+        "The engine held at its redline with the gas down: spinning wheels, a steep hill, top speed. Reversing, on L2 when it is the gas. Read from the engine itself, in this game version only. Instead of the buzzes for pulling away hard and top speed."),
+    choice("motorcycle_rev_limiter_buzz", "Rev limiter: R2 buzz", BUZZES, 0,
+        "A motorcycle's engine held at its redline with the gas down. Read from the engine itself, in this game version only. Instead of the buzz for pulling away hard."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -292,6 +298,8 @@ pub(crate) fn options() -> Options {
         bike_gear_brake: value(BIKE_GEAR_BRAKE),
         bike_zone: match value(BIKE_LIMITER_AT) { 0 => 3 + value(LIMITER_AT), n => 2 + n },
         limit: value(LIMIT),
+        rev_limit: value(REV_LIMIT),
+        bike_rev_limit: value(BIKE_REV_LIMIT),
     }
 }
 
