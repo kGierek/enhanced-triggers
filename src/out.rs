@@ -10,10 +10,10 @@ use windows_sys::Win32::Devices::HumanInterfaceDevice::{
     HIDD_ATTRIBUTES, HIDP_CAPS, HIDP_STATUS_SUCCESS, HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetPreparsedData, HidP_GetCaps,
 };
 use windows_sys::Win32::Foundation::{
-    CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, GetLastError, HANDLE, SetLastError,
+    CloseHandle, WAIT_TIMEOUT, DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, GetLastError, HANDLE, SetLastError,
 };
 use windows_sys::Win32::Storage::FileSystem::{FILE_TYPE_DISK, FILE_TYPE_PIPE, GetFileType, ReadFile, WriteFile};
-use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, GetOverlappedResultEx, OVERLAPPED};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetModuleHandleW};
 use windows_sys::Win32::System::Threading::{CreateEventW, GetCurrentProcess, WaitForSingleObject};
 
@@ -482,7 +482,13 @@ impl Drop for Reader {
             if self.pending {
                 CancelIoEx(self.h, &*self.o);
                 let mut got = 0;
-                GetOverlappedResult(self.h, &*self.o, &mut got, 1);
+                // A driver that never ends the read: its buffer, OVERLAPPED and
+                // handles are left as they are rather than freed under it.
+                if GetOverlappedResultEx(self.h, &*self.o, &mut got, 200, 0) == 0 && GetLastError() == WAIT_TIMEOUT {
+                    std::mem::forget(std::mem::take(&mut self.room));
+                    std::mem::forget(std::mem::replace(&mut self.o, Box::new(std::mem::zeroed())));
+                    return;
+                }
             }
             CloseHandle(self.h);
             CloseHandle(self.event);
@@ -529,6 +535,11 @@ fn run() {
     let mut reader: Option<Reader> = None;
     // A handle whose reads failed: not tried again.
     let mut unread = 0;
+    // The handle `unread` is about: a new one (the pad plugged in again, maybe with
+    // the same number) is tried again.
+    let mut last_own = 0;
+    let mut unread_at: Option<Instant> = None;
+    let mut said_unread = false;
     while !ENDED.load(Acquire) && !event.is_null() {
         // The layer has had time to show its pad; else every 5 s.
         if start.elapsed() >= Duration::from_secs(5) && looked.is_none_or(|at| at.elapsed() >= Duration::from_secs(5)) && lock().own == 0 {
@@ -545,6 +556,15 @@ fn run() {
                 let out = lock();
                 (out.own, out.pid)
             };
+            if own != last_own {
+                last_own = own;
+                unread = 0;
+            }
+            // A pad that stopped answering (Bluetooth gone, a handle swapped twice in
+            // a pass) is tried again now and then, not never.
+            if unread != 0 && unread_at.is_some_and(|at: Instant| at.elapsed() >= Duration::from_secs(3)) {
+                unread = 0;
+            }
             if reader.as_ref().is_some_and(|r| r.of != own) {
                 reader = None;
             }
@@ -554,15 +574,23 @@ fn run() {
                     tracing::info!("pad: its triggers and buttons read by the mod too");
                 } else {
                     unread = own;
-                    tracing::info!("pad: it cannot be read by the mod");
+                    unread_at = Some(Instant::now());
+                    if !said_unread {
+                        said_unread = true;
+                        tracing::info!("pad: it cannot be read by the mod");
+                    }
                 }
             }
             if let Some(r) = &mut reader
                 && !r.poll()
             {
                 unread = r.of;
+                unread_at = Some(Instant::now());
                 reader = None;
-                tracing::info!("pad: the mod's own reads ended");
+                if !said_unread {
+                    said_unread = true;
+                    tracing::info!("pad: the mod's own reads ended; tried again every 3 s");
+                }
             }
         }
         let (h, due) = {

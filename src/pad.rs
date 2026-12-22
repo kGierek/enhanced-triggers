@@ -62,7 +62,7 @@ static OWN_EDGES: std::sync::Mutex<Edges> = std::sync::Mutex::new(Edges { last: 
 
 /// The layer's own reads have shown a PlayStation pad within `ms`.
 pub(crate) fn layer_reads(ms: u64) -> bool {
-    unsafe { GetTickCount64() }.wrapping_sub(LAYER_AT.load(Relaxed)) < ms
+    unsafe { GetTickCount64() }.saturating_sub(LAYER_AT.load(Relaxed)) < ms
 }
 
 /// A report the mod has read itself, from its own handle to the pad (out.rs): taken only
@@ -72,7 +72,14 @@ pub(crate) fn own_report(pid: u16, report: &mut [u8]) {
     if !matches!(report.first(), Some(0x01 | 0x11 | 0x31)) || layer_reads(500) {
         return;
     }
+    // After a while without (the layer's reads took them), held buttons are no new presses.
+    static OWN_AT: AtomicU64 = AtomicU64::new(0);
+    let now = unsafe { GetTickCount64() };
     let mut edges = OWN_EDGES.lock().unwrap_or_else(|e| e.into_inner());
+    if now.saturating_sub(OWN_AT.swap(now, Relaxed)) > 500 {
+        edges.last = read_buttons_of(pid, report).unwrap_or(0);
+        edges.hold_back = 0;
+    }
     on_report(pid, report, &mut edges);
 }
 
@@ -187,6 +194,11 @@ const BITS: [(usize, u8, u32); 13] = [
     (0, 0x10, X), (0, 0x20, A), (0, 0x40, B), (0, 0x80, Y), (1, 0x01, L1), (1, 0x02, R1), (1, 0x04, L2), (1, 0x08, R2),
     (1, 0x10, SHARE), (1, 0x20, OPTIONS), (1, 0x40, L3), (1, 0x80, R3), (2, 0x02, TOUCH),
 ];
+
+/// The buttons held in a whole report of product `pid`.
+fn read_buttons_of(pid: u16, report: &[u8]) -> Option<u32> {
+    buttons_at(pid, report).filter(|&at| report.len() >= at + 3).map(|at| read_buttons(&report[at..at + 3]))
+}
 
 fn read_buttons(b: &[u8]) -> u32 {
     let mut now = HAT[usize::from(b[0] & 15).min(8)];
@@ -320,10 +332,15 @@ unsafe fn ended(done: i32, handle: HANDLE, overlapped: *const OVERLAPPED, got: *
         EDGES.set(Edges::default());
     }
     if pid != 0 {
-        LAYER_AT.store(unsafe { GetTickCount64() }, Relaxed);
+        let now = unsafe { GetTickCount64() };
+        // After a while without (the mod's own reads took them), held buttons are no new presses.
+        let gap = now.saturating_sub(LAYER_AT.swap(now, Relaxed)) > 500;
         // SAFETY: the caller's open handle.
         unsafe { crate::out::seen(handle, pid, report) };
         let mut edges = EDGES.get();
+        if gap {
+            edges = Edges { last: read_buttons_of(pid, report).unwrap_or(0), hold_back: 0 };
+        }
         on_report(pid, report, &mut edges);
         EDGES.set(edges);
     }

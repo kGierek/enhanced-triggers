@@ -15,6 +15,18 @@ pub(crate) const BICYCLES: [u64; 12] = [
     0x80E3E11FE143AFD4, 0x8EA8FC103C513F9A, 0xA4E829B7E368EF47, 0xB8A9409BD69C586C, 0xC6886898E7AAE4AF, 0xC90B5928E300DA7F,
 ];
 
+/// The jet skis among the boats (VISE's vehicle catalog: Hydroblast, Seashark Azure,
+/// Seashark Sedna): treated as motorcycles.
+pub(crate) const JETSKIS: [u64; 3] = [0x22E9AE3CD4DC5EFF, 0x56A1339AB42CC155, 0x5C11A6E01395A464];
+
+/// The kayak (Crest Kayak): the game has triggers of its own there, kept.
+pub(crate) const KAYAKS: [u64; 1] = [0x590417B30B283C70];
+/// The inflatables (Inflatable Flamingo, Inflatable Towring): paddled by hand while R2
+/// is held; the game's own triggers kept, as in the kayak.
+pub(crate) const INFLATABLES: [u64; 2] = [0x3B2B126772B99471, 0xB65A13C589DAA389];
+/// The airboat (Airgator Airboat 09): one long lever.
+pub(crate) const AIRBOATS: [u64; 1] = [0x10880FEC5B245C35];
+
 /// Its groups Boats (fishing to yachts).
 pub(crate) const BOATS: [u64; 31] = [
     0x00408EADCA42BEF4, 0x0AF5430C4343839E, 0x10880FEC5B245C35, 0x132AA45AE110FEDB, 0x13BE53D008CE965F, 0x14B868D41CBF2B96,

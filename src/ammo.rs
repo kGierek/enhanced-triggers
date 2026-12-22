@@ -15,10 +15,11 @@ const IS_PED_SHOOTING: u64 = 0x32F8_0E5E_CB9E_97D7;
 /// When the K17 last fired (ms).
 static FIRED_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// The K17 in hand fires now: a round within the last 150 ms, the gap between its rounds.
+/// The K17 in hand fires now: a round within the last 250 ms, more than the gap between
+/// its rounds even when frames are slow.
 pub(crate) fn fires(hash: u32) -> bool {
     hash == crate::trigger::K17
-        && unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() }.wrapping_sub(FIRED_AT.load(Relaxed)) < 150
+        && unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() }.saturating_sub(FIRED_AT.load(Relaxed)) < 250
 }
 const AMMO_TYPE: u64 = 0xCD94_608B_8015_2C74;
 const AMMO_BY_TYPE: u64 = 0xAA86_B93E_C62D_DFCE;
@@ -38,16 +39,19 @@ pub(crate) fn nothing_left(at: u64) -> Option<bool> {
 pub(crate) fn poll(api: &Api, weapon: u32, gun: bool) {
     /// Lines, the weapon, whether there were spare rounds and whether it loaded.
     static LAST: Mutex<(u32, u32, bool, bool)> = Mutex::new((0, 0, false, false));
+    // Only the K17: the title sends no burst for it.
+    if weapon == crate::trigger::K17 && api.has(PLAYER_PED_ID) && api.has(IS_PED_SHOOTING) {
+        let [a, b] = api.ask(PLAYER_PED_ID, &[]);
+        if (a != 0 || b != 0) && api.ask(IS_PED_SHOOTING, &[a, b])[0] & 0xFF != 0 {
+            FIRED_AT.store(unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() }, Relaxed);
+        }
+    }
     if !gun || ![PLAYER_PED_ID, AMMO_TYPE, AMMO_BY_TYPE, IS_PED_RELOADING].iter().all(|&id| api.has(id)) {
         return;
     }
     let [a, b] = api.ask(PLAYER_PED_ID, &[]);
     if a == 0 && b == 0 {
         return;
-    }
-    // Only the K17: the title sends no burst for it.
-    if weapon == crate::trigger::K17 && api.has(IS_PED_SHOOTING) && api.ask(IS_PED_SHOOTING, &[a, b])[0] & 0xFF != 0 {
-        FIRED_AT.store(unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() }, Relaxed);
     }
     let kind = api.ask(AMMO_TYPE, &[a, b, u64::from(weapon)])[0] as u32;
     if kind == 0 {

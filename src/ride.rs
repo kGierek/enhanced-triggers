@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, O
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 
 use crate::ammo::PLAYER_PED_ID;
-use crate::models::{BICYCLES, BOATS, DRONES, HEAVY, HELICOPTERS, MOTORCYCLES, PLANES, SWITCHED, VEHICLES};
+use crate::models::{AIRBOATS, BICYCLES, BOATS, DRONES, HEAVY, HELICOPTERS, INFLATABLES, JETSKIS, KAYAKS, MOTORCYCLES, PLANES, SWITCHED, VEHICLES};
 use crate::vh::Api;
 
 const VEHICLE_USING: u64 = 0xE5D1_5782_9F6B_52FE;
@@ -336,6 +336,22 @@ pub(crate) fn air() -> (bool, bool) {
     AIR.lock().unwrap_or_else(|e| e.into_inner()).step(ground, unsafe { GetTickCount64() })
 }
 
+/// A jet ski: ridden as a motorcycle, but started with a button.
+static JETSKI_NOW: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn jetski() -> bool {
+    JETSKI_NOW.load(Relaxed)
+}
+
+/// Which boat it is: 1 the kayak, 2 the airboat, 3 an inflatable, 0 any other.
+static HULL: AtomicU8 = AtomicU8::new(0);
+
+/// (The kayak, the airboat, an inflatable).
+pub(crate) fn hull() -> (bool, bool, bool) {
+    let h = HULL.load(Relaxed);
+    (h == 1, h == 2, h == 3)
+}
+
 pub(crate) fn heavy() -> bool {
     HEAVY_NOW.load(Relaxed)
 }
@@ -358,7 +374,7 @@ fn has_start(kind: Option<Kind>, model: u64) -> bool {
 /// By the model's id. An id the list does not have proves nothing.
 fn of_model(id: u64) -> Option<Kind> {
     let has = |list: &[u64]| list.binary_search(&id).is_ok();
-    if has(&MOTORCYCLES) {
+    if has(&MOTORCYCLES) || has(&JETSKIS) {
         Some(Kind::Motorcycle)
     } else if has(&BICYCLES) {
         Some(Kind::Bicycle)
@@ -795,6 +811,8 @@ pub(crate) fn poll(api: &Api, driving: bool) {
     if vehicle == [0; 2] {
         last.vehicle = vehicle;
         KIND.store(0, Relaxed);
+        JETSKI_NOW.store(false, Relaxed);
+        HULL.store(0, Relaxed);
         ROLLS.store(0, Relaxed);
         BURNOUT.store(false, Relaxed);
         GROUND.store(0, Relaxed);
@@ -808,6 +826,9 @@ pub(crate) fn poll(api: &Api, driving: bool) {
     let fresh = vehicle != last.vehicle;
     if fresh {
         last.vehicle = vehicle;
+        // Each vehicle's direction is learnt again: one driven backwards fast is no
+        // reason to doubt the next.
+        last.along = Along { works: false, wrong: false };
         let model = api.ask(ENTITY_MODEL, &[a, b])[0];
         let [p, q] = api.ask(PLAYER_PED_ID, &[]);
         let on_bike = api.ask(ON_BIKE, &[p, q])[0] & 0xFF != 0;
@@ -821,6 +842,8 @@ pub(crate) fn poll(api: &Api, driving: bool) {
         let kind = kind.or(on_bike.then_some(Kind::Motorcycle));
         KIND.store(kind.map_or(0, |k| k as u8 + 1), Relaxed);
         SWITCH.store(kind == Some(Kind::Helicopter) || SWITCHED.contains(&model), Relaxed);
+        JETSKI_NOW.store(JETSKIS.binary_search(&model).is_ok(), Relaxed);
+        HULL.store(if KAYAKS.contains(&model) { 1 } else if AIRBOATS.contains(&model) { 2 } else if INFLATABLES.contains(&model) { 3 } else { 0 }, Relaxed);
         let heavy = HEAVY.binary_search(&model).is_ok();
         HEAVY_NOW.store(heavy, Relaxed);
         // Not the last one's speed.
@@ -1003,6 +1026,8 @@ mod tests {
         assert_eq!([0x70D5_4E4D_4361_6BCB, 0x3B06_70BE_A710_2573, 1].map(of_model), [Some(Kind::Bicycle), Some(Kind::Other), None]);
         assert_eq!(of_model(MOTORCYCLES[0]), Some(Kind::Motorcycle));
         assert_eq!(of_model(BOATS[0]), Some(Kind::Boat));
+        assert!(KAYAKS.iter().chain(&AIRBOATS).chain(&INFLATABLES).all(|id| BOATS.contains(id)));
+        assert!(JETSKIS.is_sorted() && JETSKIS.iter().all(|&id| BOATS.contains(&id) && of_model(id) == Some(Kind::Motorcycle)), "jet skis ride as motorcycles");
         // The Dodo (from an in-game log) and a Maverick.
         assert_eq!([0xAFBE_2516_20DA_F34D, 0x7261_F9EA_A39B_720E].map(of_model), [Some(Kind::Plane), Some(Kind::Helicopter)]);
         // The Lazer and the Cargobob are with the tanks.

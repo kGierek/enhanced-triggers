@@ -65,12 +65,10 @@ const PARTS: [(&str, &[Row]); 7] = [
         Row::Choice(s::REVERSE_NOTCH_AT),
         Row::Choice(s::START_CAR),
         Row::Choice(s::GAS),
-        Row::Choice(s::LAUNCH),
         Row::Choice(s::SLOW_GAS),
         Row::Choice(s::BRAKE),
         Row::Choice(s::BUZZ),
         Row::Choice(s::REVERSE),
-        Row::Choice(s::BACK_LAUNCH),
         Row::Choice(s::HEAVY_BRAKE),
         Row::Choice(s::GEAR_SHIFT),
         Row::Choice(s::GEAR_BRAKE),
@@ -93,12 +91,11 @@ const PARTS: [(&str, &[Row]); 7] = [
         Row::Choice(s::BIKE_BRAKE),
         Row::Choice(s::BIKE_BUZZ),
         Row::Choice(s::PEDALS),
-        Row::Choice(s::BIKE_LAUNCH),
         Row::Choice(s::BIKE_REV_LIMIT),
         Row::Choice(s::BIKE_GEAR_SHIFT),
         Row::Choice(s::BIKE_GEAR_BRAKE),
     ]),
-    ("Boats", &[Row::Choice(s::BOAT_GAS), Row::Choice(s::BOAT_ENGINE), Row::Choice(s::BOAT_FREE)]),
+    ("Boats", &[Row::Choice(s::BOAT_GAS), Row::Choice(s::BOAT_ENGINE)]),
     ("Planes and helicopters", &[Row::Choice(s::AIR_START), Row::Choice(s::LEVERS), Row::Choice(s::PLANE_ENGINE), Row::Choice(s::HELI_UP), Row::Choice(s::HELI_DOWN)]),
     ("Gym", &[Row::Choice(s::GYM_STRENGTH), Row::Choice(s::GYM), Row::Choice(s::GYM_BUZZ), Row::Choice(s::GYM_HIT), Row::Choice(s::GYM_LEGS), Row::Choice(s::KETTLEBELL)]),
     ("Fishing", &[Row::Choice(s::ROD), Row::Choice(s::BITE), Row::Choice(s::LINE_CUT)]),
@@ -350,10 +347,15 @@ pub(crate) fn set_problem(problem: Option<Problem>) {
 /// worked with a pad, and it would keep the pad from the pause menu: it closes.
 /// From any thread.
 pub(crate) fn close_for_pause() {
-    if let Ok(mut menu) = MENU.try_lock()
-        && menu.open
-    {
-        menu.close();
+    let mut menu = match MENU.try_lock() {
+        Ok(menu) => menu,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return,
+    };
+    if menu.open {
+        // Saved by the script's next frame: not on this thread, which sends the reports.
+        menu.open = false;
+        menu.repeat = None;
         pad::set(false, inputs::pad().1);
         tracing::info!("menu: closed, the game is paused");
     }
@@ -371,6 +373,10 @@ pub(crate) fn leave() {
 
 pub(crate) fn frame(api: &Api) {
     let mut menu = MENU.lock().unwrap_or_else(|e| e.into_inner());
+    // Closed for the pause menu: what was changed is saved here.
+    if !menu.open && std::mem::take(&mut menu.dirty) {
+        settings::save();
+    }
     pad::set(menu.open, inputs::pad().1);
     let (pressed, held) = pad::poll(api);
     menu.pad(pressed, held, Instant::now());
@@ -611,7 +617,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 9), (Page::Part(0), 7), (Page::Part(1), 25), (Page::Part(2), 13), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Menu, 8)] {
+            for (page, rows) in [(Page::Main, 9), (Page::Part(0), 7), (Page::Part(1), 23), (Page::Part(2), 12), (Page::Part(3), 2), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Menu, 8)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();

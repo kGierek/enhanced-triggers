@@ -44,56 +44,52 @@ pub(crate) const EMPTY: usize = 16;
 pub(crate) const START_CAR: usize = 17;
 pub(crate) const START_BIKE: usize = 18;
 pub(crate) const GRIP: usize = 19;
-pub(crate) const LAUNCH: usize = 20;
-pub(crate) const SLOW_GAS: usize = 21;
-pub(crate) const PEDALS: usize = 22;
-pub(crate) const CAR_STRENGTH: usize = 23;
-pub(crate) const BIKE_STRENGTH: usize = 24;
-pub(crate) const BIKE_BRAKE: usize = 25;
-pub(crate) const BIKE_BUZZ: usize = 26;
-pub(crate) const BOAT_GAS: usize = 27;
-pub(crate) const BOAT_ENGINE: usize = 28;
-pub(crate) const BOAT_FREE: usize = 29;
-pub(crate) const GYM_STRENGTH: usize = 30;
-pub(crate) const GYM: usize = 31;
-pub(crate) const KETTLEBELL: usize = 32;
-pub(crate) const GYM_BUZZ: usize = 33;
-pub(crate) const GYM_HIT: usize = 34;
-pub(crate) const GYM_LEGS: usize = 35;
-pub(crate) const ROD: usize = 36;
-pub(crate) const BITE: usize = 37;
-pub(crate) const LINE_CUT: usize = 38;
-pub(crate) const LEVERS: usize = 39;
-pub(crate) const PLANE_ENGINE: usize = 40;
-pub(crate) const AIR_START: usize = 41;
-pub(crate) const HELI_UP: usize = 42;
-pub(crate) const HELI_DOWN: usize = 43;
-pub(crate) const LIMITER: usize = 44;
-pub(crate) const LIMITER_AT: usize = 45;
-pub(crate) const KICKDOWN: usize = 46;
-pub(crate) const BIKE_KICKDOWN: usize = 47;
-pub(crate) const REVERSE_NOTCH: usize = 48;
-pub(crate) const REVERSE_NOTCH_AT: usize = 49;
-pub(crate) const HEAVY_BRAKE: usize = 50;
-pub(crate) const BURNOUT: usize = 51;
-pub(crate) const AIR_FREE: usize = 52;
-pub(crate) const LANDING: usize = 53;
-pub(crate) const COUGH: usize = 54;
-pub(crate) const LIMIT: usize = 55;
-pub(crate) const BIKE_LIMITER: usize = 56;
-pub(crate) const BIKE_LIMITER_AT: usize = 57;
-pub(crate) const BIKE_LAUNCH: usize = 58;
-pub(crate) const BACK_LAUNCH: usize = 59;
-pub(crate) const GEAR_SHIFT: usize = 60;
-pub(crate) const GEAR_BRAKE: usize = 61;
-pub(crate) const REFUEL: usize = 62;
-pub(crate) const REFUEL_LEVER: usize = 63;
-pub(crate) const BIKE_GEAR_SHIFT: usize = 64;
-pub(crate) const BIKE_GEAR_BRAKE: usize = 65;
-pub(crate) const REV_LIMIT: usize = 66;
-pub(crate) const BIKE_REV_LIMIT: usize = 67;
+pub(crate) const SLOW_GAS: usize = 20;
+pub(crate) const PEDALS: usize = 21;
+pub(crate) const CAR_STRENGTH: usize = 22;
+pub(crate) const BIKE_STRENGTH: usize = 23;
+pub(crate) const BIKE_BRAKE: usize = 24;
+pub(crate) const BIKE_BUZZ: usize = 25;
+pub(crate) const BOAT_GAS: usize = 26;
+pub(crate) const BOAT_ENGINE: usize = 27;
+pub(crate) const GYM_STRENGTH: usize = 28;
+pub(crate) const GYM: usize = 29;
+pub(crate) const KETTLEBELL: usize = 30;
+pub(crate) const GYM_BUZZ: usize = 31;
+pub(crate) const GYM_HIT: usize = 32;
+pub(crate) const GYM_LEGS: usize = 33;
+pub(crate) const ROD: usize = 34;
+pub(crate) const BITE: usize = 35;
+pub(crate) const LINE_CUT: usize = 36;
+pub(crate) const LEVERS: usize = 37;
+pub(crate) const PLANE_ENGINE: usize = 38;
+pub(crate) const AIR_START: usize = 39;
+pub(crate) const HELI_UP: usize = 40;
+pub(crate) const HELI_DOWN: usize = 41;
+pub(crate) const LIMITER: usize = 42;
+pub(crate) const LIMITER_AT: usize = 43;
+pub(crate) const KICKDOWN: usize = 44;
+pub(crate) const BIKE_KICKDOWN: usize = 45;
+pub(crate) const REVERSE_NOTCH: usize = 46;
+pub(crate) const REVERSE_NOTCH_AT: usize = 47;
+pub(crate) const HEAVY_BRAKE: usize = 48;
+pub(crate) const BURNOUT: usize = 49;
+pub(crate) const AIR_FREE: usize = 50;
+pub(crate) const LANDING: usize = 51;
+pub(crate) const COUGH: usize = 52;
+pub(crate) const LIMIT: usize = 53;
+pub(crate) const BIKE_LIMITER: usize = 54;
+pub(crate) const BIKE_LIMITER_AT: usize = 55;
+pub(crate) const GEAR_SHIFT: usize = 56;
+pub(crate) const GEAR_BRAKE: usize = 57;
+pub(crate) const REFUEL: usize = 58;
+pub(crate) const REFUEL_LEVER: usize = 59;
+pub(crate) const BIKE_GEAR_SHIFT: usize = 60;
+pub(crate) const BIKE_GEAR_BRAKE: usize = 61;
+pub(crate) const REV_LIMIT: usize = 62;
+pub(crate) const BIKE_REV_LIMIT: usize = 63;
 
-pub(crate) const CHOICES: [Choice; 68] = [
+pub(crate) const CHOICES: [Choice; 64] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -116,16 +112,14 @@ pub(crate) const CHOICES: [Choice; 68] = [
     choice("start_car", "Car start: double click", SWITCH, 1, "L2 and R2: light, with two clicks, like a key in the ignition."),
     choice("start_motorcycle", "Motorcycle start: kick", SWITCH, 1, "L2 and R2: a lever pushed by foot, heavier and heavier, then a click."),
     choice("motorcycle_throttle", "Motorcycle gas: R2 resistance", &["off", "light", "medium"], 1, "The spring of the throttle grip while you ride."),
-    choice("hard_start_buzz", "Pulling away hard: R2 buzz", BUZZES, 2, "A car at full gas from a standstill, until it is rolling fast."),
     choice("pull_away_resistance", "Pulling away: light R2 resistance", SWITCH, 0, "The lightest there is, in a car, until it is rolling fast."),
     choice("bicycle_pedals", "Bicycle: light R2 resistance", SWITCH, 1, "The pedals push back a little."),
     choice("car_strength", "Resistance strength", STRENGTHS, 1, STRENGTH_HELP),
     choice("motorcycle_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
     choice("motorcycle_brake", "Brake: L2 resistance", &["off", "light", "medium", "firm"], 2, "Grows the further you press, like a pedal."),
     choice("motorcycle_brake_buzz", "Brake at the end: L2 buzz", BUZZES, 2, "L2 buzzes gently once it is pressed all the way."),
-    choice("boat_throttle", "Throttle lever: R2 resistance", &["off", "light", "medium"], 1, "The spring of the throttle lever."),
+    choice("boat_throttle", "Throttle lever: R2 and L2 resistance", &["off", "light", "light, from half", "medium"], 2, "The spring of the throttle lever: ahead on R2, astern on L2. From half: the first half of the pull free."),
     choice("boat_engine_buzz", "Engine: R2 buzz", BUZZES, 2, "The engine at full throttle, until the boat is fast."),
-    choice("boat_no_brake", "No brake: L2 free", SWITCH, 1, "A boat has no brake. Off: L2 as in a car."),
     choice("gym_strength", "Resistance strength", &["light weight baby", "medium", "yeah buddy"], 2, STRENGTH_HELP),
     choice("gym_weights", "Weights: L2 and R2", &["off", "unchanged", "growing"], 2, "Growing: the slower the weight goes up, the harder the next one."),
     choice("gym_kettlebell", "Kettlebell: L2 and R2", SWITCH, 1, "The game itself gives nothing here."),
@@ -154,18 +148,16 @@ pub(crate) const CHOICES: [Choice; 68] = [
     choice("top_speed_buzz", "Top speed: R2 buzz", &["off", "short", "constant"], 0, "At full gas, when the speed rises no more. Short: once, until you let off the gas."),
     choice("motorcycle_limiter", "Speed limiter: R2 notch", &["as cars", "off", "weak", "firm"], 0, "The speed limiter's notch on the throttle grip, where it is for cars. As cars: as the Cars page has it."),
     choice("motorcycle_limiter_at", "Speed limiter: notch at", &["as cars", "30%", "40%", "50%", "60%", "70%", "80%", "90%"], 0, "Where the notch is on the grip. As cars: where the Cars page has it."),
-    choice("motorcycle_hard_start_buzz", "Pulling away hard: R2 buzz", BUZZES, 2, "A fast motorcycle at full gas from a standstill, until it is rolling fast."),
-    choice("hard_start_back_buzz", "Pulling away hard backwards: L2 buzz", BUZZES, 2, "A fast car at full L2 from a standstill, reversing."),
     choice("gear_shift", "Gear change: on the gas", BUZZES, 1, "A gear change on the gas: R2 lets go, snaps back and buzzes, like a shift lever's gate."),
     choice("gear_shift_braking", "Gear change: while braking", BUZZES, 0, "A gear change while you brake: the same click on L2."),
     choice("refuel_buzz", "Refuelling: fuel flow buzz", &["off", "normal", "strong"], 1, "At the pump, R2 buzzes as the petrol flows while you hold it. A full tank shuts off with a knock."),
     choice("refuel_lever", "Refuelling: lever resistance instead", &["off", "light", "medium", "firm"], 0, "Instead of the fuel flow buzz, R2 pushes back like the nozzle's lever: felt as you press it, not as the petrol flows. A trigger can do one or the other, not both."),
     choice("motorcycle_gear_shift", "Gear change: on the gas", BUZZES, 1, "A motorcycle's gear change on the gas: the throttle lets go for a moment and snaps back, like a quickshifter's cut."),
     choice("motorcycle_gear_shift_braking", "Gear change: while braking", BUZZES, 0, "A motorcycle's gear change while you brake: the same on L2."),
-    choice("rev_limiter_buzz", "Rev limiter: R2 buzz", BUZZES, 0,
-        "The engine held at its redline with the gas down: spinning wheels, a steep hill, top speed. Reversing, on L2 when it is the gas. Read from the engine itself, in this game version only. Instead of the buzzes for pulling away hard and top speed."),
-    choice("motorcycle_rev_limiter_buzz", "Rev limiter: R2 buzz", BUZZES, 0,
-        "A motorcycle's engine held at its redline with the gas down. Read from the engine itself, in this game version only. Instead of the buzz for pulling away hard."),
+    choice("rev_limiter_buzz", "Rev limiter: R2 buzz", BUZZES, 2,
+        "The engine held at its redline with the gas down: spinning wheels, a steep hill; not in the top gear. Reversing, on L2 when it is the gas. Read from the engine itself, in this game version only."),
+    choice("motorcycle_rev_limiter_buzz", "Rev limiter: R2 buzz", BUZZES, 2,
+        "A motorcycle's engine held at its redline with the gas down. Read from the engine itself, in this game version only."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -256,12 +248,12 @@ pub(crate) fn options() -> Options {
         start_car: on(START_CAR),
         start_bike: on(START_BIKE),
         bike_throttle: value(GRIP),
-        launch: value(LAUNCH),
+        // The effect for pulling away hard was removed in 0.2.5; the rev limiter effect is used instead.
+        launch: 0,
         slow_throttle: on(SLOW_GAS),
         pedals: on(PEDALS),
         boat_throttle: value(BOAT_GAS),
         boat_engine: value(BOAT_ENGINE),
-        boat_free: on(BOAT_FREE),
         gym: value(GYM),
         kettlebell: on(KETTLEBELL),
         gym_strength: strength(GYM_STRENGTH),
@@ -287,8 +279,8 @@ pub(crate) fn options() -> Options {
         landing: value(LANDING),
         cough: value(COUGH),
         bike_notch,
-        bike_launch: value(BIKE_LAUNCH),
-        back_launch: value(BACK_LAUNCH),
+        bike_launch: 0,
+        back_launch: 0,
         gear_shift: value(GEAR_SHIFT),
         gear_brake: value(GEAR_BRAKE),
         // No light level: it is not perceptible at all (0.1.114).

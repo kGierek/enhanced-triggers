@@ -145,6 +145,20 @@ pub(crate) fn poll(vehicle: usize) {
         return;
     }
     let now = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() };
+    // A vehicle that could not be read is tried again once a second, not every frame.
+    static FAILED: Mutex<(usize, u64)> = Mutex::new((0, 0));
+    {
+        let failed = FAILED.lock().unwrap_or_else(|e| e.into_inner());
+        if failed.0 == vehicle && now.saturating_sub(failed.1) < CHAIN_MS {
+            // Not another vehicle's numbers meanwhile.
+            KNOWN.store(false, Relaxed);
+            return;
+        }
+    }
+    let note = |why: &str| {
+        *FAILED.lock().unwrap_or_else(|e| e.into_inner()) = (vehicle, now);
+        fail(why);
+    };
     let mut slot = CHAIN.lock().unwrap_or_else(|e| e.into_inner());
     let stale = slot
         .as_ref()
@@ -152,33 +166,33 @@ pub(crate) fn poll(vehicle: usize) {
     if stale {
         let Some(ecs) = read::<u32>(vehicle + 0x9C).filter(|&e| e != 0) else {
             drop(slot);
-            fail("no entity");
+            note("no entity");
             return;
         };
         // The title's own check: a handle of another kind is no vehicle.
         if component(base, CHECK, ecs) != 0 {
             drop(slot);
-            fail("no vehicle in it");
+            note("no vehicle in it");
             return;
         }
         let (drive, trans) = (component(base, ENGINE, ecs), component(base, GEARBOX, ecs));
         if !valid(drive) {
             drop(slot);
-            fail("no engine");
+            note("no engine");
             return;
         }
         // The engine's component holds the engine itself at +0xF0; its numbers are there.
         let Some(engine) = read::<usize>(drive + 0xF0).filter(|&p| valid(p)) else {
             drop(slot);
-            fail("no engine in it");
+            note("no engine in it");
             return;
         };
-        // The gearbox is only for the log: on a motorcycle its layout can differ,
-        // but the engine's own revolutions are what the kick needs.
+        // The gearbox may not be read (a layout of its own): the revolutions still are,
+        // but the rev limiter then stays quiet, as the gear might be the top one.
         let gears = valid(trans).then_some(trans + 0x10);
         let Some((rpm, redline, idle, gear, top)) = read_engine(engine, gears) else {
             drop(slot);
-            fail("its numbers are not read here");
+            note("its numbers are not read here");
             return;
         };
         RPM.store(rpm.to_bits(), Relaxed);
@@ -197,7 +211,7 @@ pub(crate) fn poll(vehicle: usize) {
     }
     let Some(chain) = slot.as_ref() else {
         drop(slot);
-        fail("no engine");
+        note("no engine");
         return;
     };
     let engine = chain.engine;
@@ -220,7 +234,7 @@ pub(crate) fn poll(vehicle: usize) {
         }
         None => {
             drop(slot);
-            fail("its numbers are not read here");
+            note("its numbers are not read here");
         }
     }
 }
@@ -291,7 +305,7 @@ impl Limiter {
             Some(share) if gas && share >= 0.94 => {
                 if share >= 0.97 {
                     let since = *self.since.get_or_insert(ms);
-                    self.on |= ms.wrapping_sub(since) >= 300;
+                    self.on |= ms.saturating_sub(since) >= 300;
                 } else if !self.on {
                     self.since = None;
                 }
@@ -309,10 +323,15 @@ static LIMITER: Mutex<Limiter> = Mutex::new(Limiter { since: None, on: false });
 pub(crate) fn at_limiter(pulls: [u8; 2]) -> (bool, bool) {
     let engine = engine();
     let back = engine.is_some_and(|e| e.gear == -1);
-    let gas = pulls[usize::from(!back)] >= 200;
+    // In the top gear this is top speed, held for as long as the player drives: no vibration
+    // there, to avoid a prolonged effect. Wheelspin and hills keep it. If the gear is not read
+    // (layout of another gearbox), it could be the top gear: no vibration.
+    let top = engine.is_some_and(|e| e.gear != -1 && !(e.top > 0 && (1..e.top).contains(&e.gear)));
+    let gas = pulls[usize::from(!back)] >= 200 && !top;
     let share = engine.filter(|e| e.redline > 0.0).map(|e| e.rpm / e.redline);
-    let ms = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() };
     let mut limiter = LIMITER.lock().unwrap_or_else(|e| e.into_inner());
+    // Taken under the lock: several threads ask, and an older time must not come later.
+    let ms = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() };
     let was = limiter.on;
     let on = limiter.step(ms, share, gas);
     if on != was {

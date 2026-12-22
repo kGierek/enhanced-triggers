@@ -313,10 +313,9 @@ pub(crate) struct Options {
     /// The lightest resistance on R2, only while a car pulls away.
     pub slow_throttle: bool,
     /// A boat's throttle lever (R2) as [`Options::bike_throttle`], its engine at
-    /// full throttle ([`BOAT_ENGINE`]) as [`Options::brake_buzz`], and its L2 free.
+    /// full throttle ([`BOAT_ENGINE`]) as [`Options::brake_buzz`], and the same lever astern on L2.
     pub boat_throttle: u8,
     pub boat_engine: u8,
-    pub boat_free: bool,
     /// Planes: both levers as [`Options::bike_throttle`], the engine as one takes off (0 to
     /// 3). Helicopters: L2 (down) and R2 (up), 0 to 3.
     pub levers: u8,
@@ -407,11 +406,11 @@ impl Default for Options {
             start_car: true,
             start_bike: true,
             bike_throttle: 1,
-            launch: 2,
+            launch: 0,
             slow_throttle: false,
-            boat_throttle: 1,
+            // Light from half of the travel, same as the car's gas pedal: lighter resistance for boats.
+            boat_throttle: 2,
             boat_engine: 2,
-            boat_free: true,
             levers: 1,
             heli: [2; 2],
             notch: 0,
@@ -425,8 +424,8 @@ impl Default for Options {
             air_free: true,
             cough: 0,
             bike_notch: 0,
-            bike_launch: 2,
-            back_launch: 2,
+            bike_launch: 0,
+            back_launch: 0,
             gear_shift: 1,
             gear_brake: 0,
             refuel: 2,
@@ -435,8 +434,8 @@ impl Default for Options {
             bike_gear_brake: 0,
             bike_zone: 7,
             limit: 0,
-            rev_limit: 0,
-            bike_rev_limit: 0,
+            rev_limit: 2,
+            bike_rev_limit: 2,
             landing: 2,
             plane_engine: 2,
             air_start: true,
@@ -611,6 +610,29 @@ pub(crate) fn bike_throttle(options: Options) -> Option<Trigger> {
         position: 1,
         strength: options.bike_throttle.min(2),
     })
+}
+
+/// A boat's throttle lever, as [`Options::boat_throttle`] asks: 0 none, 1 light,
+/// 2 light from half its pull (the first half free), 3 medium.
+pub(crate) fn boat_lever(level: u8) -> Option<Trigger> {
+    match level {
+        0 => None,
+        2 => Some(Trigger::Feedback { position: 5, strength: 1 }),
+        3 => Some(Trigger::Feedback { position: 1, strength: 2 }),
+        _ => Some(Trigger::Feedback { position: 1, strength: 1 }),
+    }
+}
+
+/// The airboat's one long lever, as the boats' option asks (0 none): light at
+/// first, firmer the further it is pushed; from half, the first half free.
+pub(crate) fn long_lever(level: u8) -> Option<Trigger> {
+    let (start, end_strength) = match level {
+        0 => return None,
+        2 => (5, 2),
+        3 => (1, 3),
+        _ => (1, 2),
+    };
+    Some(Trigger::Slope { start, end: 9, start_strength: 1, end_strength })
 }
 
 /// [`Options::empty_click`]: free all the way, only a small, light click at

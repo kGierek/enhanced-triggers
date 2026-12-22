@@ -88,9 +88,9 @@ impl Mount {
         self.asked |= asks;
         let runs = titles[0].is_some_and(trigger::is_vehicle_brake) || titles[1].is_some_and(trigger::is_throttle_notch);
         // The title lets go for a moment between two tries.
-        let over = self.asked && !asks && at.wrapping_sub(off_at) >= 100;
+        let over = self.asked && !asks && at.saturating_sub(off_at) >= 100;
         self.ran |= runs || over;
-        self.started |= self.ran || (!asks && at.wrapping_sub(self.since) > 8000);
+        self.started |= self.ran || (!asks && at.saturating_sub(self.since) > 8000);
         // A car's comes with the title's; a motorcycle has a second of nothing
         // first, and the lever is there from the start.
         !self.started && (asks || bike || self.asked)
@@ -179,8 +179,13 @@ unsafe extern "system" fn vehicle(owner: usize, player: usize) -> u8 {
         let vehicle = read::<usize>(holder + 2200).filter(|&v| v != 0 && read::<u8>(holder + 16).is_some_and(|f| f & 0x20 != 0))?;
         let class = read::<u8>(vehicle + 250)?;
         CLASS.store(u32::from(class), Relaxed);
-        // The engine's own numbers: its revolutions, for the rev limiter.
-        crate::telemetry::poll(vehicle);
+        // The engine's own numbers: its revolutions, for the rev limiter, when chosen.
+        let o = crate::settings::options();
+        if o.rev_limit > 0 || o.bike_rev_limit > 0 {
+            crate::telemetry::poll(vehicle);
+        } else {
+            crate::telemetry::clear();
+        }
         // The vehicle's gear, read as in mitschud's PR #3695: the handling component by the
         // vehicle's id, +0xd4; only if enabled, for cars or motorcycles. It exists for a
         // motorcycle too: in game with 0.1.115 (class 7 in this build) it followed the gears
@@ -389,7 +394,8 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
     // The title gives R2 its pull with L2's aim and takes it away when the
     // weapon cannot fire. A moment's wait: not at every change of weapon.
     let aiming = matches!(titles[0], Some(t) if t != Trigger::Off && !trigger::is_vehicle_brake(t));
-    let off_for = at.wrapping_sub(R2_OFF_AT.load(Relaxed));
+    // Other threads store newer times: a later one than `at` is no age at all.
+    let off_for = at.saturating_sub(R2_OFF_AT.load(Relaxed));
     // It lets it go alike while loading, between a shotgun's shots and with
     // nothing left at all: empty only when nothing is carried or loading, and
     // right after a shot a pump's while longer (with rounds still loaded, the
@@ -398,7 +404,7 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
     if EMPTY.swap(empty, Relaxed) != empty {
         tracing::info!("weapon: {}", if empty { "aimed, nothing left at all: R2 clicks at its end" } else { "not empty any more, or not aimed" });
     }
-    let fresh = at.wrapping_sub(DRIVING_AT.load(Relaxed)) < 1000;
+    let fresh = at.saturating_sub(DRIVING_AT.load(Relaxed)) < 1000;
     let in_vehicle = fresh && DRIVING.load(Relaxed);
     // Without the natives, by the classes observed in game.
     let by_class = || match CLASS.load(Relaxed) {
@@ -414,7 +420,7 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
     let runs;
     let starting = {
         let mut mount = MOUNT.lock().unwrap_or_else(|e| e.into_inner());
-        let still = in_vehicle && kind != Kind::Bicycle && mount.step(at, &titles, R2_OFF_AT.load(Relaxed), pulls, bike);
+        let still = in_vehicle && kind != Kind::Bicycle && !crate::ride::jetski() && mount.step(at, &titles, R2_OFF_AT.load(Relaxed), pulls, bike);
         runs = mount.ran;
         still.then_some(if bike { Start::Bike } else { Start::Car(mount.second) })
     };
@@ -468,6 +474,10 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
         rev_limit: car && rev.0,
         rev_back: rev.1,
         revs: car && crate::telemetry::engine().is_some(),
+        kayak: in_vehicle && crate::ride::hull().0,
+        jetski: in_vehicle && crate::ride::jetski(),
+        airboat: in_vehicle && crate::ride::hull().1,
+        inflatable: in_vehicle && crate::ride::hull().2,
         fires: crate::ammo::fires(HASH.load(Relaxed)),
         ..Now::default()
     }
