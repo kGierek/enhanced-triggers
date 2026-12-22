@@ -250,6 +250,7 @@ static PLAIN: AtomicUsize = AtomicUsize::new(0);
 
 unsafe extern "system" fn read_file(handle: HANDLE, buffer: *mut u8, len: u32, got: *mut u32, overlapped: *mut OVERLAPPED) -> i32 {
     let _inside = crate::unload::Inside::enter();
+    let _timed = crate::cost::Timed::start(crate::cost::Site::Read);
     // Only note it: this is every file the layer reads.
     if !overlapped.is_null() && (64..=1024).contains(&len) && !crate::unload::gone() {
         READ.set(Read { handle, buffer, len, overlapped });

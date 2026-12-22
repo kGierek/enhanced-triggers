@@ -102,8 +102,7 @@ static HASH: AtomicU32 = AtomicU32::new(0);
 static GROUP: AtomicU32 = AtomicU32::new(0);
 
 fn read<T: Copy>(at: usize) -> Option<T> {
-    // SAFETY: checked just before; plain data at every use.
-    (at > 0xFFFF && readable(at, size_of::<T>())).then(|| unsafe { (at as *const T).read_unaligned() })
+    crate::loader::peek(at)
 }
 
 /// The effects in the title's list `{ pointer, count }`; whether a trigger's was there.
@@ -146,6 +145,7 @@ fn note(list: usize) -> bool {
 
 unsafe extern "system" fn apply(pad: *mut c_void, list: *const c_void) -> u8 {
     let _inside = crate::unload::Inside::enter();
+    let _timed = crate::cost::Timed::start(crate::cost::Site::Apply);
     // Before the layer sees them: its report for them may go out at once.
     if !crate::unload::gone() && note(list as usize) {
         crate::out::title_changed();
@@ -155,7 +155,10 @@ unsafe extern "system" fn apply(pad: *mut c_void, list: *const c_void) -> u8 {
 
 unsafe extern "system" fn vehicle(owner: usize, player: usize) -> u8 {
     let _inside = crate::unload::Inside::enter();
+    let game = crate::cost::Timed::start(crate::cost::Site::GameVehicle);
     let done = unsafe { std::mem::transmute::<usize, VehicleFn>(VEHICLE_WAS.load(Acquire))(owner, player) };
+    drop(game);
+    let _timed = crate::cost::Timed::start(crate::cost::Site::Vehicle);
     if crate::unload::gone() {
         return done;
     }
@@ -177,7 +180,9 @@ unsafe extern "system" fn vehicle(owner: usize, player: usize) -> u8 {
         if asked && gear_lookup() {
             let gear = read::<u32>(vehicle + 156).and_then(|id| {
                 // SAFETY: the title's lookup, on its thread, with its own vehicle's id.
+                let lookup = crate::cost::Timed::start(crate::cost::Site::GearLookup);
                 let c = unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(u32) -> usize>(BASE.load(Relaxed) + COMPONENT_10)(id) };
+                drop(lookup);
                 read::<i32>(c + GEAR_AT).filter(|g| (0..=32).contains(g))
             });
             crate::ride::note_gear(gear.unwrap_or(-1));
@@ -206,6 +211,7 @@ unsafe extern "system" fn vehicle(owner: usize, player: usize) -> u8 {
 
 unsafe extern "system" fn weapon(out: *mut u32, held: usize) -> u32 {
     let _inside = crate::unload::Inside::enter();
+    let _timed = crate::cost::Timed::start(crate::cost::Site::Weapon);
     let done = unsafe { std::mem::transmute::<usize, WeaponFn>(WEAPON_WAS.load(Acquire))(out, held) };
     if crate::unload::gone() {
         return done;
@@ -259,35 +265,15 @@ const HUD_STD_STATE_VFN: usize = 0x04DF_8430;
 const HUD_SHOP_MENU: u32 = 0x4CE0_2008;
 const UI_MODAL_MGR: usize = 0x09E2_4DF8;
 
-/// Reads through a few readable regions, each looked up once.
-struct Regions {
-    known: [(usize, usize); 4],
-    next: usize,
-}
+/// Reads the title's memory for one look (it used to keep the regions found readable).
+struct Regions;
 
 impl Regions {
     fn get<T: Copy>(&mut self, at: usize) -> Option<T> {
-        let end = at.checked_add(size_of::<T>())?;
-        if at <= 0xFFFF {
-            return None;
-        }
-        if !self.known.iter().any(|&(lo, hi)| lo <= at && end <= hi) {
-            let (lo, hi) = crate::loader::region(at)?;
-            if end > hi {
-                return None;
-            }
-            self.known[self.next % 4] = (lo, hi);
-            self.next += 1;
-        }
-        // SAFETY: inside a region found readable.
-        Some(unsafe { (at as *const T).read_unaligned() })
+        crate::loader::peek(at)
     }
 }
 
-/// VODKA's (native_actions.rs) for build 1.0.2.1: the title's controls, `{count: u32,
-/// pointer}` at `CONTROLS_COUNT`, 0x160 bytes each: the control's hash at +0x128, its
-/// mappings `{count: u32 at +4, pointer at +8}` (one active: +0x41 is 1), and the flags
-/// of its frame at +0x158 (0x02: enabled; DISABLE_CONTROL_ACTION clears it).
 const CONTROLS_COUNT: usize = 0x0AB7_7BD4;
 const CONTROL_SIZE: usize = 0x160;
 
@@ -302,11 +288,12 @@ pub(crate) struct Control {
 /// read as VODKA reads them; only in build 1.0.2.1. The petrol station's menu disables
 /// the pedals' (ride.rs `standing`).
 pub(crate) fn controls(hashes: &[u32]) -> Option<Vec<Option<Control>>> {
+    let _timed = crate::cost::Timed::start(crate::cost::Site::Controls);
     let base = BASE.load(Relaxed);
     if base == 0 || !gear_lookup() {
         return None;
     }
-    let mut r = Regions { known: [(0, 0); 4], next: 0 };
+    let mut r = Regions;
     let count = r.get::<u32>(base + CONTROLS_COUNT)? as usize;
     let table = r.get::<usize>(base + CONTROLS_COUNT + 4)?;
     if count == 0 || count >= 100_000 || table & 3 != 0 {
@@ -339,6 +326,7 @@ pub(crate) fn controls(hashes: &[u32]) -> Option<Vec<Option<Control>>> {
 /// Whether the title shows its shop menu and a modal, read as VODKA reads them (only
 /// reads); `None` without the table.
 pub(crate) fn shop_menu() -> Option<(bool, bool)> {
+    let _timed = crate::cost::Timed::start(crate::cost::Site::Shop);
     let base = BASE.load(Relaxed);
     if base == 0 {
         return None;

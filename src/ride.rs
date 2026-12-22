@@ -834,11 +834,15 @@ pub(crate) fn poll(api: &Api, driving: bool) {
             if heavy { ", heavy" } else { "" }
         );
     }
+    let natives = crate::cost::Timed::start(crate::cost::Site::Natives);
     let speed = f32::from_bits(api.ask(SPEED, &[a, b])[0] as u32);
+    drop(natives);
     SPEED_NOW.store(speed.to_bits(), Relaxed);
     standing(api, fresh, speed, unsafe { GetTickCount64() });
+    let natives = crate::cost::Timed::start(crate::cost::Site::Natives);
     // x and y share the first cell.
     let y = f32::from_bits((api.ask(SPEED_VECTOR, &[a, b, 1])[0] >> 32) as u32);
+    drop(natives);
     let rolls = last.along.step(speed, y);
     ROLLS.store(rolls as u8, Relaxed);
     if rolls != last.rolls {
@@ -848,6 +852,7 @@ pub(crate) fn poll(api: &Api, driving: bool) {
             tracing::info!("vehicle: {rolls:?} (speed {speed:.1}, forward {y:.1})");
         }
     }
+    let _natives = crate::cost::Timed::start(crate::cost::Site::Natives);
     let ask = |id: u64| api.has(id).then(|| api.ask(id, &[a, b])[0]);
     BURNOUT.store(ask(IN_BURNOUT).is_some_and(|v| v & 0xFF != 0), Relaxed);
     GROUND.store(if ask(ON_ALL_WHEELS).is_none_or(|v| v & 0xFF != 0) { 1 } else { 2 }, Relaxed);

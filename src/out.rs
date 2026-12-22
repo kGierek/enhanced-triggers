@@ -239,6 +239,7 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 unsafe extern "system" fn write<const N: usize>(h: HANDLE, b: *const u8, n: u32, got: *mut u32, o: *mut OVERLAPPED) -> i32 {
     let _inside = crate::unload::Inside::enter();
+    let _timed = crate::cost::Timed::start(crate::cost::Site::Write);
     let real = unsafe { std::mem::transmute::<usize, WriteFn>(WRITE[N].load(Acquire)) };
     // Every file the program writes comes by here: first what costs nothing.
     if b.is_null() || !(33..=LONGEST as u32).contains(&n) || !matches!(unsafe { *b }, 0x02 | 0x31) || ENDED.load(Relaxed) {
@@ -473,6 +474,9 @@ fn run() {
             if a + b + mutes > 0 {
                 let muted = if mutes > 0 { format!("; the layer let go {mutes} times, ours waited") } else { String::new() };
                 tracing::info!("30 s: {a} of the layer's reports changed, {b} sent{muted}");
+            }
+            if let Some(line) = crate::cost::line() {
+                tracing::info!("30 s: {line}");
             }
         }
     }

@@ -5,6 +5,7 @@
 #![cfg_attr(test, allow(dead_code))]
 
 mod ammo;
+mod cost;
 mod feel;
 mod fishing;
 mod gym;
@@ -157,12 +158,22 @@ unsafe extern "C" fn script() {
     loop {
         // After a reload the script runs again; an older one left over idles.
         if TURN.load(Acquire) == turn {
+            let _timed = cost::Timed::start(cost::Site::Script);
             RAN.store(unsafe { GetTickCount64() }, Relaxed);
+            let part = cost::Timed::start(cost::Site::Menu);
             menu::frame(api);
+            drop(part);
             let (weapon, gun) = title::gun();
+            let part = cost::Timed::start(cost::Site::Ammo);
             ammo::poll(api, weapon, gun);
+            drop(part);
+            let part = cost::Timed::start(cost::Site::Ride);
             ride::poll(api, title::driving());
+            drop(part);
+            let part = cost::Timed::start(cost::Site::Gym);
             gym::poll(api);
+            drop(part);
+            let _part = cost::Timed::start(cost::Site::Fishing);
             fishing::poll(api, weapon);
         }
         api.wait();

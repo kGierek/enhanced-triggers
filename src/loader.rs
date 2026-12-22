@@ -10,24 +10,71 @@ use windows_sys::Win32::System::Memory::{
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
+/// The plain data at `at`, read so that unmapped memory results in an error, not a fault.
+/// Querying first where memory is readable costs ~5 ms each time under VODKA (from a 0.2.3
+/// log); this read costs only a copy.
+pub(crate) fn peek<T: Copy>(at: usize) -> Option<T> {
+    if at <= 0xFFFF {
+        return None;
+    }
+    crate::cost::CHECKS.fetch_add(1, Relaxed);
+    let _timed = crate::cost::Timed::start(crate::cost::Site::Check);
+    let mut to = std::mem::MaybeUninit::<T>::uninit();
+    let mut got = 0;
+    // SAFETY: the process's own memory into a value of that size; Windows checks the
+    // source and fails the copy where it is not readable.
+    let ok = unsafe {
+        windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory(
+            GetCurrentProcess(),
+            at as *const c_void,
+            to.as_mut_ptr().cast(),
+            size_of::<T>(),
+            &mut got,
+        )
+    };
+    // SAFETY: filled whole, and T is plain data.
+    (ok != 0 && got == size_of::<T>()).then(|| unsafe { to.assume_init() })
+}
+
 /// Whether `len` bytes at `addr` can be read (they lie in one region).
 pub(crate) fn readable(addr: usize, len: usize) -> bool {
-    let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
-    // SAFETY: plain query.
-    let got = unsafe { VirtualQuery(addr as *const c_void, &mut info, size_of::<MEMORY_BASIC_INFORMATION>()) };
-    got != 0
-        && info.State == MEM_COMMIT
-        && info.Protect & (PAGE_NOACCESS | PAGE_GUARD) == 0
-        && addr.checked_add(len).is_some_and(|end| end <= info.BaseAddress as usize + info.RegionSize)
+    addr.checked_add(len).is_some_and(|end| region(addr).is_some_and(|(_, hi)| end <= hi))
+}
+
+/// How long the result of a memory region query stays valid. Querying Windows costs about
+/// 1.5 ms each time in some layers (from a 0.2.3 log under VODKA: ~3 per frame on foot, 5 ms),
+/// so a region is queried again only after this time; the title's heaps and image
+/// stay mapped far longer.
+const KNOWN_MS: u64 = 1000;
+
+thread_local! {
+    /// Regions found readable lately on this thread: `[start, end)` and when.
+    static KNOWN: std::cell::Cell<[(usize, usize, u64); 8]> = const { std::cell::Cell::new([(0, 0, 0); 8]) };
+    static NEXT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The readable region around `addr`: committed and accessible, `[start, end)`.
 pub(crate) fn region(addr: usize) -> Option<(usize, usize)> {
+    // SAFETY: a plain query.
+    let ms = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() };
+    let known = KNOWN.get();
+    if let Some(&(lo, hi, _)) = known.iter().find(|&&(lo, hi, at)| lo <= addr && addr < hi && ms.wrapping_sub(at) < KNOWN_MS) {
+        return Some((lo, hi));
+    }
+    crate::cost::CHECKS.fetch_add(1, Relaxed);
+    let timed = crate::cost::Timed::start(crate::cost::Site::Check);
     let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
     // SAFETY: plain query.
     let got = unsafe { VirtualQuery(addr as *const c_void, &mut info, size_of::<MEMORY_BASIC_INFORMATION>()) };
-    (got != 0 && info.State == MEM_COMMIT && info.Protect & (PAGE_NOACCESS | PAGE_GUARD) == 0)
-        .then(|| (info.BaseAddress as usize, info.BaseAddress as usize + info.RegionSize))
+    drop(timed);
+    let found = (got != 0 && info.State == MEM_COMMIT && info.Protect & (PAGE_NOACCESS | PAGE_GUARD) == 0)
+        .then(|| (info.BaseAddress as usize, info.BaseAddress as usize + info.RegionSize))?;
+    let mut known = known;
+    let next = NEXT.get();
+    known[next % known.len()] = (found.0, found.1, ms);
+    KNOWN.set(known);
+    NEXT.set(next.wrapping_add(1));
+    Some(found)
 }
 
 /// The size of the mapped image at `base`, from its header (0: none).
@@ -222,5 +269,36 @@ mod tests {
             assert_eq!(*(at as *const usize), 0x3333);
             assert!(undo(), "nothing left to put back");
         }
+    }
+}
+
+#[cfg(test)]
+mod known_tests {
+    use super::*;
+
+    #[test]
+    fn a_region_asked_about_is_known_for_a_while() {
+        let data = Box::new([7u8; 64]);
+        let at = data.as_ptr() as usize;
+        let before = crate::cost::CHECKS.load(Relaxed);
+        assert!(readable(at, 64) && readable(at + 8, 8));
+        let (lo, hi) = region(at).unwrap();
+        assert!(lo <= at && at + 64 <= hi);
+        // One question to Windows for all three.
+        assert_eq!(crate::cost::CHECKS.load(Relaxed) - before, 1);
+        assert!(!readable(0x10, 8) && !readable(usize::MAX - 2, 8));
+    }
+}
+
+#[cfg(test)]
+mod peek_tests {
+    use super::*;
+
+    #[test]
+    fn peek_reads_what_is_there_and_nothing_where_nothing_is() {
+        let data = Box::new(0x1122_3344_5566_7788u64);
+        assert_eq!(peek::<u64>(&*data as *const u64 as usize), Some(0x1122_3344_5566_7788));
+        assert_eq!(peek::<u32>(0x10), None);
+        assert_eq!(peek::<u64>(0x7FFF_FFFF_0000), None);
     }
 }
