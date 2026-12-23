@@ -11,6 +11,7 @@ mod fishing;
 mod gym;
 mod inputs;
 mod lang;
+mod light;
 mod loader;
 mod menu;
 mod out;
@@ -22,6 +23,7 @@ mod telemetry;
 mod title;
 mod trigger;
 mod unload;
+mod update;
 mod vh;
 
 use std::ffi::c_void;
@@ -187,6 +189,7 @@ fn start(api: &vh::Api) {
         if problem.is_some() { format!(": {}", lang::tr("NOT running")) } else { String::new() },
         lang::fill("Menu: {} or {}", &[&inputs::key().0, &inputs::pad().0]),
     ));
+    update::start();
 }
 
 unsafe extern "C" fn script() {
@@ -213,8 +216,10 @@ unsafe extern "C" fn script() {
             let part = cost::Timed::start(cost::Site::Gym);
             gym::poll(api);
             drop(part);
-            let _part = cost::Timed::start(cost::Site::Fishing);
+            let part = cost::Timed::start(cost::Site::Fishing);
             fishing::poll(api, weapon);
+            drop(part);
+            update::poll(api);
         }
         api.wait();
     }

@@ -201,3 +201,12 @@ The engine held at its redline with the gas down: spinning wheels, a steep hill;
 A motorcycle's engine held at its redline with the gas down. Read from the engine itself, in this game version only. = Le moteur d'une moto maintenu dans la zone rouge, gaz à fond. Lu dans le moteur lui-même, dans cette version du jeu seulement.
 Inflatables: R2 paddling buzz = Gonflables : vibration R2 en pagayant
 In the inflatable flamingo and the towring, R2 held throbs gently as the water is pushed, like the petrol pump's. = Dans le flamant gonflable et la bouée, R2 maintenu vibre doucement quand l'eau est poussée, comme la pompe à essence.
+Full gas or brake: light bar blinks = Plein gaz ou freinage à fond : la barre lumineuse clignote
+At full gas or full brake the light bar blinks in your launcher's own colour, and gets it back as you let go. Light: it dims. Strong: it goes dark. Only where the launcher sets the light bar. = À fond ou en freinant à fond, la barre lumineuse clignote dans la couleur de ton launcher, et la retrouve quand tu lâches. Léger : elle faiblit. Fort : elle s'éteint. Seulement si le launcher règle la barre lumineuse.
+Check for updates = Rechercher les mises à jour
+At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game. = Au démarrage, demande une fois à GitHub si une version plus récente est sortie et l'indique brièvement en jeu.
+Enhanced Triggers {} is available (installed {}) = Enhanced Triggers {} est disponible (version installée : {})
+Other = Autres
+NEW = NOUVEAU
+CHANGED = MODIFIÉ
+New default: {} = Nouvelle valeur par défaut : {}

@@ -201,3 +201,12 @@ The engine held at its redline with the gas down: spinning wheels, a steep hill;
 A motorcycle's engine held at its redline with the gas down. Read from the engine itself, in this game version only. = गैस दबाए रहने पर मोटरसाइकिल का इंजन रेडलाइन पर टिका रहे। सीधे इंजन से पढ़ा जाता है, केवल इस गेम संस्करण में।
 Inflatables: R2 paddling buzz = फुलाने वाले फ्लोट: चप्पू चलाते समय R2 कंपन
 In the inflatable flamingo and the towring, R2 held throbs gently as the water is pushed, like the petrol pump's. = फुलाने वाले फ्लेमिंगो और रिंग में, R2 दबाए रखने पर पानी धकेलते समय पेट्रोल पंप जैसा हल्का कंपन।
+Full gas or brake: light bar blinks = पूरा गैस या पूरा ब्रेक: लाइट बार झपकता है
+At full gas or full brake the light bar blinks in your launcher's own colour, and gets it back as you let go. Light: it dims. Strong: it goes dark. Only where the launcher sets the light bar. = पूरे गैस या पूरे ब्रेक पर लाइट बार आपके लॉन्चर के अपने रंग में झपकता है, और छोड़ने पर वही रंग लौट आता है। हल्का: मद्धम होता है। तेज़: बुझ जाता है। सिर्फ़ जहाँ लॉन्चर लाइट बार सेट करता है।
+Check for updates = अपडेट जाँचें
+At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game. = शुरू होने पर एक बार GitHub से पूछता है कि नया संस्करण आया है या नहीं, और गेम में छोटी सूचना दिखाता है।
+Enhanced Triggers {} is available (installed {}) = Enhanced Triggers {} उपलब्ध है (इंस्टॉल: {})
+Other = अन्य
+NEW = नया
+CHANGED = बदला
+New default: {} = नया डिफ़ॉल्ट: {}

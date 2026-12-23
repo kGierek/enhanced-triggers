@@ -869,6 +869,15 @@ pub(crate) fn weapon_profile(group: u32) -> Option<WeaponProfile> {
 /// R2 is an SMG's, its L2 a pistol's.
 pub(crate) const K17: u32 = 0x58A6_DAA2;
 
+/// Arras Bullhead, the speargun (a launcher by its weapon group): the title provides no trigger
+/// effect for it, so the mod adds one.
+pub(crate) const BULLHEAD: u32 = 0x9C77_67FE;
+
+/// Speargun trigger: a tensioned band, firm from 40% of the travel, with a break point at 70%,
+/// just before the bolt is released. From an in-game log: when pressed slowly, the release occurs
+/// at 76% (194-196 of 255).
+pub(crate) const SPEARGUN: Trigger = Trigger::Weapon { start: 4, end: 7, strength: 6 };
+
 /// The weapon group R2 goes by: an automatic pistol's is an SMG's.
 pub(crate) fn r2_group(group: u32, hash: u32) -> u32 {
     if hash == K17 && group == group::PISTOL { group::SMG } else { group }

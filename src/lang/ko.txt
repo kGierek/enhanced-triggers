@@ -201,3 +201,12 @@ The engine held at its redline with the gas down: spinning wheels, a steep hill;
 A motorcycle's engine held at its redline with the gas down. Read from the engine itself, in this game version only. = 가속 페달을 밟은 채 오토바이 엔진이 레드존에 머물 때. 엔진에서 직접 읽으며, 이 게임 버전에서만 작동.
 Inflatables: R2 paddling buzz = 튜브: 노 저을 때 R2 진동
 In the inflatable flamingo and the towring, R2 held throbs gently as the water is pushed, like the petrol pump's. = 플라밍고 튜브와 견인 튜브에서 R2를 누르고 있으면 물을 밀 때 주유기처럼 부드럽게 진동.
+Full gas or brake: light bar blinks = 풀 가속 또는 풀 브레이크: 라이트 바 깜빡임
+At full gas or full brake the light bar blinks in your launcher's own colour, and gets it back as you let go. Light: it dims. Strong: it goes dark. Only where the launcher sets the light bar. = 풀 가속이나 브레이크를 끝까지 누르면 라이트 바가 런처 자체의 색으로 깜빡이고, 떼면 원래대로 돌아옵니다. 가볍게: 어두워집니다. 강하게: 꺼집니다. 런처가 라이트 바를 설정할 때만.
+Check for updates = 업데이트 확인
+At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game. = 시작할 때 GitHub에 새 버전이 있는지 한 번 묻고, 게임 안에서 짧게 알려줍니다.
+Enhanced Triggers {} is available (installed {}) = Enhanced Triggers {} 출시 (설치됨 {})
+Other = 기타
+NEW = 신규
+CHANGED = 변경
+New default: {} = 새 기본값: {}

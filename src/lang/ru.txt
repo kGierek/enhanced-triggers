@@ -201,3 +201,12 @@ The engine held at its redline with the gas down: spinning wheels, a steep hill;
 A motorcycle's engine held at its redline with the gas down. Read from the engine itself, in this game version only. = Двигатель мотоцикла держится в красной зоне с нажатым газом. Читается из самого двигателя, только в этой версии игры.
 Inflatables: R2 paddling buzz = Надувные: вибрация R2 при гребле
 In the inflatable flamingo and the towring, R2 held throbs gently as the water is pushed, like the petrol pump's. = В надувном фламинго и круге удерживаемый R2 мягко пульсирует, когда отталкиваешь воду, как на заправке.
+Full gas or brake: light bar blinks = Полный газ или тормоз: световая панель мигает
+At full gas or full brake the light bar blinks in your launcher's own colour, and gets it back as you let go. Light: it dims. Strong: it goes dark. Only where the launcher sets the light bar. = На полном газу или с тормозом до конца световая панель мигает цветом твоего лаунчера и возвращает его, когда отпускаешь. Легко: тускнеет. Сильно: гаснет. Только если лаунчер задаёт световую панель.
+Check for updates = Проверять обновления
+At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game. = При запуске один раз спрашивает GitHub, вышла ли новая версия, и коротко сообщает об этом в игре.
+Enhanced Triggers {} is available (installed {}) = Доступна Enhanced Triggers {} (установлена: {})
+Other = Прочее
+NEW = НОВОЕ
+CHANGED = ИЗМЕНЕНО
+New default: {} = Новое значение по умолчанию: {}

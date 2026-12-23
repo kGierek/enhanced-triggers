@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 
 use crate::trigger::{Intensity, Options, Style};
 
@@ -89,8 +89,10 @@ pub(crate) const BIKE_GEAR_BRAKE: usize = 61;
 pub(crate) const REV_LIMIT: usize = 62;
 pub(crate) const BIKE_REV_LIMIT: usize = 63;
 pub(crate) const PADDLE: usize = 64;
+pub(crate) const PEDAL_LIGHT: usize = 65;
+pub(crate) const CHECK_UPDATES: usize = 66;
 
-pub(crate) const CHOICES: [Choice; 65] = [
+pub(crate) const CHOICES: [Choice; 67] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -160,6 +162,10 @@ pub(crate) const CHOICES: [Choice; 65] = [
     choice("motorcycle_rev_limiter_buzz", "Rev limiter: R2 buzz", BUZZES, 2,
         "A motorcycle's engine held at its redline with the gas down. Read from the engine itself, in this game version only."),
     choice("inflatable_buzz", "Inflatables: R2 paddling buzz", &["off", "normal", "strong"], 1, "In the inflatable flamingo and the towring, R2 held throbs gently as the water is pushed, like the petrol pump's."),
+    choice("full_pedal_light", "Full gas or brake: light bar blinks", &["off", "light", "strong"], 0,
+        "At full gas or full brake the light bar blinks in your launcher's own colour, and gets it back as you let go. Light: it dims. Strong: it goes dark. Only where the launcher sets the light bar."),
+    choice("check_updates", "Check for updates", SWITCH, 1,
+        "At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -299,6 +305,91 @@ pub(crate) fn options() -> Options {
     }
 }
 
+/// The light bar at full gas or brake: 0 off, 1 it dims, 2 it goes dark. Not a
+/// trigger's: kept out of [`Options`].
+pub(crate) fn pedal_light() -> u8 {
+    value(PEDAL_LIGHT)
+}
+
+/// Whether to ask GitHub for a newer version at start-up (update.rs).
+pub(crate) fn check_updates() -> bool {
+    value(CHECK_UPDATES) != 0
+}
+
+// ---- New and changed, for whoever comes from an older version -------------
+
+/// A choice marked in the menu until it is looked at.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Mark {
+    New,
+    /// Its default (or what its choices mean) changed: an older ini keeps the old value.
+    Changed,
+}
+
+/// What each release added or changed against the one before (0.2.5 against
+/// 0.2.4), oldest first. An ini written by an older version than the release
+/// shows the mark; a first start shows none.
+const MARKS: [(usize, Mark, &str); 7] = [
+    (GAS, Mark::Changed, "0.2.5"),
+    (BOAT_GAS, Mark::Changed, "0.2.5"),
+    (REV_LIMIT, Mark::New, "0.2.5"),
+    (BIKE_REV_LIMIT, Mark::New, "0.2.5"),
+    (PADDLE, Mark::New, "0.2.5"),
+    (PEDAL_LIGHT, Mark::New, "0.2.5"),
+    (CHECK_UPDATES, Mark::New, "0.2.5"),
+];
+
+/// Marked and not looked at in the menu yet: the ini's `unseen`.
+static UNSEEN: [AtomicBool; CHOICES.len()] = [const { AtomicBool::new(false) }; CHOICES.len()];
+
+/// What `i` is marked as by its latest release, seen or not.
+pub(crate) fn marked(i: usize) -> Option<Mark> {
+    MARKS.iter().rev().find(|m| m.0 == i).map(|m| m.1)
+}
+
+/// Its mark while it is not seen yet.
+pub(crate) fn mark(i: usize) -> Option<Mark> {
+    if UNSEEN[i].load(Relaxed) { marked(i) } else { None }
+}
+
+/// Looked at in the menu: whether it was not until now.
+pub(crate) fn see(i: usize) -> bool {
+    UNSEEN[i].swap(false, Relaxed)
+}
+
+/// What an ini says of the version that wrote it.
+#[derive(Default)]
+struct Wrote {
+    /// None: before 0.2.5, which wrote none.
+    version: Option<[u32; 3]>,
+    unseen: Vec<usize>,
+}
+
+/// Which marks are to be seen. No ini: none, it is a first start. An ini: those of
+/// releases newer than the version that wrote it, and those it keeps as unseen.
+fn pending(wrote: Option<&Wrote>) {
+    for (i, u) in UNSEEN.iter().enumerate() {
+        let on = wrote.is_some_and(|w| {
+            let newer = MARKS.iter().any(|&(m, _, since)| {
+                m == i && crate::update::parse(since).is_some_and(|since| since > w.version.unwrap_or_default())
+            });
+            marked(i).is_some() && (newer || w.unseen.contains(&i))
+        });
+        u.store(on, Relaxed);
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn as_if_loaded(text: Option<&str>) {
+    pending(text.map(read).as_ref());
+}
+
+/// As saved, then loaded again.
+#[cfg(test)]
+pub(crate) fn as_if_saved_and_loaded() {
+    as_if_loaded(Some(&text()));
+}
+
 // ---- The file -------------------------------------------------------------
 
 static FILE: OnceLock<PathBuf> = OnceLock::new();
@@ -315,22 +406,38 @@ const HEAD: &str = "\
 ;   Create Options Touchpad. Xbox: A B X Y, LB RB LT RT LS RS, View Menu.
 ;   Examples: R1 + Down, L2 + Square, Touchpad
 ; menu_language: auto (as Windows), en, es, pt-BR, fr, de, it, pl, cs, hu, uk, ru, tr, ar, zh-CN, ja, ko, hi.
+; check_updates: on asks GitHub once at start-up whether a newer version is out (nothing is downloaded); off never asks.
+; version: the version that wrote this file. unseen: what the menu still marks as new or changed.
 ";
 
 /// The text of the file for what is chosen now.
 fn text() -> String {
     let mut out = HEAD.replace('\n', "\r\n");
+    out.push_str(&format!("version = {}\r\n", env!("CARGO_PKG_VERSION")));
     out.push_str(&format!("menu_key = {}\r\nmenu_pad = {}\r\n\r\n", crate::inputs::key().0, crate::inputs::pad().0));
     for (i, c) in CHOICES.iter().enumerate() {
         out.push_str(&format!("{} = {}\r\n", c.key, c.choices[usize::from(value(i))]));
+    }
+    let unseen: Vec<&str> = (0..CHOICES.len()).filter(|&i| mark(i).is_some()).map(|i| CHOICES[i].key).collect();
+    if !unseen.is_empty() {
+        out.push_str(&format!("\r\nunseen = {}\r\n", unseen.join(", ")));
     }
     out
 }
 
 /// Takes over what `text` chooses; anything unknown is left at its default.
-fn read(text: &str) {
+fn read(text: &str) -> Wrote {
+    let mut wrote = Wrote::default();
     for line in text.lines().map(str::trim).filter(|l| !l.starts_with([';', '#'])) {
         let Some((key, val)) = line.split_once('=').map(|(k, v)| (k.trim(), v.trim())) else { continue };
+        if key == "version" {
+            wrote.version = crate::update::parse(val);
+            continue;
+        }
+        if key == "unseen" {
+            wrote.unseen = val.split(',').filter_map(|k| CHOICES.iter().position(|c| c.key == k.trim())).collect();
+            continue;
+        }
         if key == "menu_key" || key == "menu_pad" {
             let ok = if key == "menu_key" { crate::inputs::set_key(val) } else { crate::inputs::set_pad(val) };
             if !ok {
@@ -356,14 +463,23 @@ fn read(text: &str) {
     if one_at_the_pump(REFUEL_LEVER) {
         tracing::info!("settings: refuel_buzz and refuel_lever were both on; R2 plays one, so the buzz is off");
     }
+    wrote
 }
 
 /// Reads `path`.
 pub(crate) fn load(path: PathBuf) {
-    match std::fs::read(&path) {
-        Ok(bytes) => read(&String::from_utf8_lossy(&bytes)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => tracing::warn!("settings: {} not read: {e}", path.display()),
+    let wrote = match std::fs::read(&path) {
+        Ok(bytes) => Some(read(&String::from_utf8_lossy(&bytes))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            tracing::warn!("settings: {} not read: {e}", path.display());
+            None
+        }
+    };
+    pending(wrote.as_ref());
+    let unseen = (0..CHOICES.len()).filter(|&i| mark(i).is_some()).count();
+    if unseen > 0 {
+        tracing::info!("settings: {unseen} new or changed options marked in the menu until looked at");
     }
     let first = !path.exists();
     let _ = FILE.set(path);
@@ -481,8 +597,61 @@ mod tests {
         read(&kept);
         assert_eq!((options().brake, style()), (3, Style::Game));
         reset();
+        // The light bar's blink: off by default, and kept.
+        assert_eq!(pedal_light(), 0);
+        step(PEDAL_LIGHT, -1);
+        let kept = text();
+        assert!(kept.contains("full_pedal_light = strong\r\n"), "{kept}");
+        reset();
+        read(&kept);
+        assert_eq!(pedal_light(), 2);
+        read("full_pedal_light = light\r\n");
+        assert_eq!(pedal_light(), 1);
+        reset();
+        // The update check: on by default, and kept off.
+        assert!(check_updates() && text().contains("\r\ncheck_updates = on\r\n"));
+        read("check_updates = off\r\n");
+        assert!(!check_updates() && text().contains("\r\ncheck_updates = off\r\n"));
+        reset();
+        assert!(check_updates());
         for (i, c) in CHOICES.iter().enumerate() {
             assert!(usize::from(value(i)) < c.choices.len());
         }
+    }
+
+    #[test]
+    fn new_and_changed_wait_until_seen() {
+        let now = || (0..CHOICES.len()).filter(|&i| mark(i).is_some()).collect::<Vec<_>>();
+        let all = vec![GAS, BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES];
+        let sorted = |mut v: Vec<usize>| { v.sort(); v };
+        // A first start: nothing is marked, and the file says what wrote it.
+        as_if_loaded(None);
+        assert_eq!(now(), Vec::<usize>::new());
+        let kept = text();
+        assert!(kept.contains(&format!("\r\nversion = {}\r\n", env!("CARGO_PKG_VERSION"))) && !kept.contains("\nunseen ="), "{kept}");
+        as_if_saved_and_loaded();
+        assert_eq!(now(), Vec::<usize>::new());
+        // 0.2.4 wrote no version: everything of 0.2.5 is marked.
+        as_if_loaded(Some("menu_key = F3\r\nthrottle = off\r\n"));
+        assert_eq!(now(), sorted(all.clone()));
+        assert_eq!((mark(GAS), mark(REV_LIMIT), mark(BRAKE)), (Some(Mark::Changed), Some(Mark::New), None));
+        as_if_loaded(Some("version = 0.2.4\r\n"));
+        assert_eq!(now(), sorted(all.clone()));
+        // Seen ones stay seen after saving; the others stay marked, the version now 0.2.5.
+        assert!(see(GAS) && !see(GAS) && see(PEDAL_LIGHT));
+        let kept = text();
+        assert!(kept.contains("\r\nunseen = boat_throttle, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates\r\n"), "{kept}");
+        as_if_saved_and_loaded();
+        assert_eq!(now(), sorted(vec![BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES]));
+        assert_eq!(marked(GAS), Some(Mark::Changed), "seen, still what it is");
+        // Written by this version: only what it lists; unknown and unmarked keys are nothing.
+        as_if_loaded(Some("version = 0.2.5\r\nunseen = throttle, brake, nonsense\r\n"));
+        assert_eq!(now(), vec![GAS]);
+        as_if_loaded(Some("version = 0.2.5\r\n"));
+        assert_eq!(now(), Vec::<usize>::new());
+        as_if_loaded(Some("version = 1.0.0\r\nunseen = inflatable_buzz\r\n"));
+        assert_eq!(now(), vec![PADDLE]);
+        as_if_loaded(None);
+        reset();
     }
 }

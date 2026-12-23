@@ -2,8 +2,8 @@
 //! the trigger effects are changed. When the triggers are to change and the
 //! layer has nothing to say, its last report is sent again with the new ones.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::*};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering::*};
+use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Devices::HumanInterfaceDevice::{
@@ -18,6 +18,7 @@ use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetModuleHandl
 use windows_sys::Win32::System::Threading::{CreateEventW, GetCurrentProcess, WaitForSingleObject};
 
 use crate::feel::{self, Bytes, FREE};
+use crate::light::{self, Pedal};
 use crate::loader::{import, redirect};
 
 const R2: u8 = 4;
@@ -58,9 +59,56 @@ fn set(r: &mut [u8], c: usize, to: [Option<Bytes>; 2]) {
             r[c + at..c + at + 11].copy_from_slice(&b);
         }
     }
+    seal(r, c);
+}
+
+/// A Bluetooth report's checksum, after it was changed.
+fn seal(r: &mut [u8], c: usize) {
     if c == 3 {
         let crc = crc32(&[&[0xA2], &r[..74]]);
         r[74..78].copy_from_slice(&crc.to_le_bytes());
+    }
+}
+
+/// The light bar colour report `r` sets, if it sets one.
+fn light_of(r: &[u8], c: usize) -> Option<[u8; 3]> {
+    (r.len() >= c + 47 && r[c + 1] & 0x04 != 0).then(|| r[c + 44..c + 47].try_into().unwrap())
+}
+
+/// Another colour in a report that sets one; nothing else of it changes.
+fn put_light(r: &mut [u8], c: usize, rgb: [u8; 3]) {
+    r[c + 44..c + 47].copy_from_slice(&rgb);
+    seal(r, c);
+}
+
+/// The blink while a pedal is held full.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Blink {
+    pedal: Pedal,
+    /// In its dark half; how dark (as `full_pedal_light`).
+    dark: bool,
+    level: u8,
+}
+
+/// What a report is made by, read once for it (tests give their own).
+#[derive(Clone, Copy)]
+struct By {
+    at: Instant,
+    now: feel::Now,
+    /// What the title wants of the triggers, the layer's muting aside.
+    want: [Option<Bytes>; 2],
+    /// `full_pedal_light`, and the other mod that has the light bar.
+    level: u8,
+    owner: Option<&'static str>,
+    /// The pedals' travel was read from the pad just now: else it is old, and nothing blinks.
+    fresh: bool,
+}
+
+impl By {
+    fn live(at: Instant) -> By {
+        let now = crate::now();
+        let want = feel::wanted(&now, crate::settings::style(), crate::settings::options());
+        By { at, now, want, level: crate::settings::pedal_light(), owner: owner(), fresh: crate::pad::pulls_fresh(500) }
     }
 }
 
@@ -83,21 +131,114 @@ struct Out {
     silent: bool,
     /// Such a handle that could not be written to.
     refused: usize,
+    /// The layer's last light bar colour, and the one the pad last got: kept over a new
+    /// handle, so the layer's colour comes back on it.
+    theirs: Option<[u8; 3]>,
+    shown: Option<[u8; 3]>,
+    blink: Option<Blink>,
+    /// When the blink last changed the colour (see [`light::APART`]).
+    changed: Option<Instant>,
+    /// The end's own report went to the pad.
+    bye: bool,
 }
 
-static OUT: Mutex<Out> =
-    Mutex::new(Out { layer: 0, own: 0, last: Vec::new(), old: Vec::new(), asked: [FREE; 2], has: [None; 2], muted: false, late: None, pid: 0, silent: false, refused: 0 });
-/// The program ends: nothing is changed or sent any more.
+impl Out {
+    const fn new() -> Out {
+        Out {
+            layer: 0,
+            own: 0,
+            last: Vec::new(),
+            old: Vec::new(),
+            asked: [FREE; 2],
+            has: [None; 2],
+            muted: false,
+            late: None,
+            pid: 0,
+            silent: false,
+            refused: 0,
+            theirs: None,
+            shown: None,
+            blink: None,
+            changed: None,
+            bye: false,
+        }
+    }
+}
+
+static OUT: Mutex<Out> = Mutex::new(Out::new());
+/// The program ends: nothing is changed or sent any more. Set with the lock held, where
+/// it can be had, so nothing made under it before is sent after the end's own report.
 static ENDED: AtomicBool = AtomicBool::new(false);
+/// Reports made with the lock held that are not yet with the pad: ours, and the layer's
+/// that are written without the lock. While there are, the end's report may come
+/// before them, and the sending thread sends it again after them, as it ends.
+static FLYING: AtomicU32 = AtomicU32::new(0);
 static CHANGED: AtomicBool = AtomicBool::new(false);
 /// For the log: the layer's reports changed and our own sent.
 static COUNTS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
 /// How often the layer let go of both triggers on its own while the title wanted
 /// something, and ours waited for it (for the 30 s line).
 static MUTES: AtomicU32 = AtomicU32::new(0);
+/// Another mod that has the light bar: 1 DualSense PS5, 2 DualSense+ (looked for by
+/// the sending thread, once a second).
+static OWNER: AtomicU8 = AtomicU8::new(0);
+/// Said once in the log: 1 the layer's first colour, 2 none from it yet, 4 another mod
+/// has the bar, 8 the layer's colour is black.
+static SAID: AtomicU8 = AtomicU8::new(0);
+
+fn say_once(bit: u8) -> bool {
+    SAID.fetch_or(bit, Relaxed) & bit == 0
+}
+
+fn owner() -> Option<&'static str> {
+    match OWNER.load(Relaxed) {
+        1 => light::owner(Some(1), false),
+        2 => light::owner(None, true),
+        _ => None,
+    }
+}
+
+/// Which other mod has the light bar now (see [`OWNER`]).
+fn look_for_owner() -> u8 {
+    use windows_sys::Win32::Foundation::FreeLibrary;
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleExW, GetProcAddress};
+    // SAFETY: lookups of loaded modules; DualSense PS5's export is `extern "C" fn() -> u8`,
+    // called while the reference taken here keeps its module loaded.
+    let (ps5, plus) = unsafe {
+        let mut module = std::ptr::null_mut();
+        let ps5 = if GetModuleHandleExW(0, windows_sys::core::w!("dualsense-ps5.dll"), &mut module) == 0 || module.is_null() {
+            None
+        } else {
+            let lights = GetProcAddress(module, c"dualsense_ps5_lights".as_ptr().cast());
+            let ps5 = lights.map(|f| std::mem::transmute::<unsafe extern "system" fn() -> isize, extern "C" fn() -> u8>(f)());
+            FreeLibrary(module);
+            ps5
+        };
+        (ps5, !GetModuleHandleW(windows_sys::core::w!("DualSensePlus.asi")).is_null())
+    };
+    match light::owner(ps5, plus) {
+        Some("DualSense PS5") => 1,
+        Some(_) => 2,
+        None => 0,
+    }
+}
 
 fn lock() -> MutexGuard<'static, Out> {
     OUT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The lock, if it comes within about a millisecond: for the script thread, which must
+/// not wait, and for the program's end, where a thread may have gone holding it.
+fn lock_soon() -> Option<MutexGuard<'static, Out>> {
+    let start = Instant::now();
+    loop {
+        match OUT.try_lock() {
+            Ok(out) => return Some(out),
+            Err(TryLockError::Poisoned(e)) => return Some(e.into_inner()),
+            Err(TryLockError::WouldBlock) if start.elapsed() < Duration::from_millis(1) => std::thread::yield_now(),
+            Err(TryLockError::WouldBlock) => return None,
+        }
+    }
 }
 
 /// The title asked something new of a trigger.
@@ -106,21 +247,22 @@ pub(crate) fn title_changed() {
 }
 
 impl Out {
-    fn wanted(&mut self) -> [Option<Bytes>; 2] {
+    /// What the title wants of the triggers (`want`), unless the layer let go of them.
+    fn wanted(&mut self, want: [Option<Bytes>; 2]) -> [Option<Bytes>; 2] {
         if CHANGED.swap(false, AcqRel) {
             self.muted = false;
         }
         if self.muted {
             return [None; 2];
         }
-        feel::wanted(&crate::now(), crate::settings::style(), crate::settings::options())
+        want
     }
 
     /// What goes in the place of the layer's report `r`.
-    fn take(&mut self, r: &mut [u8], c: usize) {
+    fn take(&mut self, r: &mut [u8], c: usize, by: &By) {
         let layer = triggers(r, c);
         // Both let go although the title still wants something.
-        let now = crate::now();
+        let now = &by.now;
         let title = now.titles.iter().flatten().any(|t| *t != crate::trigger::Trigger::Off);
         CHANGED.store(false, Release);
         if layer == [Some(FREE); 2] && title && !now.wheel {
@@ -139,7 +281,7 @@ impl Out {
         self.silent = false;
         self.last.clear();
         self.last.extend_from_slice(r);
-        let want = self.wanted();
+        let want = self.wanted(by.want);
         let to = std::array::from_fn(|i| match want[i] {
             Some(b) => Some(b),
             // The layer's own again, once ours has been on the pad.
@@ -152,42 +294,229 @@ impl Out {
         for i in 0..2 {
             self.has[i] = to[i].or(layer[i]).or(self.has[i]);
         }
+        // Its colour first: the blink is in it.
+        if let Some(rgb) = light_of(r, c) {
+            self.note(rgb);
+        }
+        let blink = self.blinking(by);
+        self.light_in(r, c, blink);
+    }
+
+    /// The layer's light bar colour.
+    fn note(&mut self, rgb: [u8; 3]) {
+        if self.theirs.is_none() && say_once(1) {
+            tracing::info!("light bar: the layer's colour is {}, {}, {}", rgb[0], rgb[1], rgb[2]);
+        }
+        self.theirs = Some(rgb);
+    }
+
+    /// The light bar's colour while a pedal is held full, as `by` has it (None: the
+    /// layer's own). Not where another mod has the bar, nor where the layer has no colour
+    /// to blink in, nor while the pedals are not read, nor without a handle of our own
+    /// to put the colour back on. No two changes come closer than [`light::APART`]: the
+    /// dark half lasts that long at least, even when the blink is to end.
+    fn blinking(&mut self, by: &By) -> Option<[u8; 3]> {
+        if self.own == 0 {
+            self.blink = None;
+            return None;
+        }
+        let p = if by.level == 0 || !by.fresh { None } else { light::pedal(&by.now, self.blink.map(|b| b.pedal)) };
+        let theirs = self.theirs.filter(|rgb| *rgb != [0; 3]);
+        let p = match (p, theirs, by.owner) {
+            (Some(_), _, Some(owner)) => {
+                if say_once(4) {
+                    tracing::info!("light bar: {owner} has it, so it does not blink");
+                }
+                None
+            }
+            (Some(_), None, _) => {
+                if self.theirs.is_none() {
+                    if say_once(2) {
+                        tracing::info!("light bar: no colour from the layer yet, so it does not blink");
+                    }
+                } else if say_once(8) {
+                    tracing::info!("light bar: the layer's colour is black, so it does not blink");
+                }
+                None
+            }
+            _ => p,
+        };
+        let since = self.changed.map(|t| by.at.saturating_duration_since(t));
+        let may = since.is_none_or(|s| s >= light::APART);
+        match (self.blink, p) {
+            (None, None) => return None,
+            (None, Some(_)) if !may => return None,
+            (None, Some(pedal)) => {
+                self.blink = Some(Blink { pedal, dark: true, level: by.level });
+                self.changed = Some(by.at);
+            }
+            // In the bright half the layer's colour is on: it ends without a change.
+            (Some(b), None) if !b.dark => {
+                self.blink = None;
+                return None;
+            }
+            (Some(_), None) if may => {
+                self.blink = None;
+                self.changed = Some(by.at);
+                return None;
+            }
+            (Some(_), None) => {}
+            // How dark stays as it began, until the next blink.
+            (Some(mut b), Some(pedal)) => {
+                b.pedal = pedal;
+                if since.is_none_or(|s| s >= light::half(pedal)) {
+                    b.dark = !b.dark;
+                    self.changed = Some(by.at);
+                }
+                self.blink = Some(b);
+            }
+        }
+        let b = self.blink?;
+        Some(light::shade(self.theirs.unwrap_or([0; 3]), b.level, b.dark))
+    }
+
+    /// The layer's own report `r`: where it sets the light bar, the blink's colour in it.
+    fn light_in(&mut self, r: &mut [u8], c: usize, blink: Option<[u8; 3]>) {
+        let Some(rgb) = light_of(r, c) else { return };
+        if let Some(b) = blink.filter(|b| *b != rgb) {
+            put_light(r, c, b);
+        }
+        self.shown = Some(blink.unwrap_or(rgb));
+    }
+
+    /// The colour a report of our own must carry: the blink's, where the pad has
+    /// another; the layer's again, once the blink is over.
+    fn light_due(&self, blink: Option<[u8; 3]>) -> Option<[u8; 3]> {
+        match blink {
+            Some(b) => (self.shown != Some(b)).then_some(b),
+            None => self.theirs.filter(|t| self.shown.is_some_and(|s| s != *t)),
+        }
     }
 
     /// The report to send on our own, when one is due.
-    fn due(&mut self, at: Instant) -> Option<Vec<u8>> {
-        if self.own == 0 || self.last.is_empty() {
+    fn due(&mut self, by: &By) -> Option<Vec<u8>> {
+        if ENDED.load(Acquire) || self.own == 0 || self.last.is_empty() {
             return None;
         }
-        let want = self.wanted();
+        let want = self.wanted(by.want);
         let to: [Bytes; 2] = std::array::from_fn(|i| want[i].unwrap_or(self.asked[i]));
-        if (0..2).all(|i| self.has[i].unwrap_or(FREE) == to[i]) {
+        let blink = self.blinking(by);
+        let light = self.light_due(blink);
+        let triggers = (0..2).any(|i| self.has[i].unwrap_or(FREE) != to[i]);
+        if !triggers && light.is_none() {
             self.late = None;
             return None;
         }
         // The layer is given a moment: it mostly has the same news to tell. Not
         // while a car starts: its second click has to be there in time.
-        let hurry = crate::now().starting.is_some();
-        if !hurry && at.duration_since(*self.late.get_or_insert(at)) < Duration::from_millis(10) {
+        let hurry = by.now.starting.is_some();
+        if !hurry && by.at.saturating_duration_since(*self.late.get_or_insert(by.at)) < Duration::from_millis(10) {
             return None;
         }
         self.late = None;
-        self.has = to.map(Some);
+        self.shown = light.or(self.shown);
         COUNTS[1].fetch_add(1, Relaxed);
-        Some(self.again(to, true))
+        if !triggers {
+            return light.map(|rgb| self.light_only(rgb));
+        }
+        self.has = to.map(Some);
+        Some(self.again(to, true, light))
     }
 
-    /// The layer's last report with other triggers, its lights left out.
-    fn again(&self, to: [Bytes; 2], motors: bool) -> Vec<u8> {
+    /// The layer's last report with other triggers, its lights left out but for
+    /// the light bar's colour `light`, where one is given.
+    fn again(&self, to: [Bytes; 2], motors: bool, light: Option<[u8; 3]>) -> Vec<u8> {
         let mut r = self.last.clone();
         let c = common(&r).unwrap_or(1);
         r[c] &= 3;
         r[c + 1] = 0;
+        // The second set's light flags too (brightness, light bar setup): with them the
+        // layer's setup was sent again, and a launcher's dynamic light went out (issue
+        // #5). Its rumble flag (0x04, newer firmware) stays, with the motors.
+        if let Some(flags) = r.get_mut(c + 38) {
+            *flags &= !0x03;
+        }
         if !motors {
             r[c + 2] = 0;
             r[c + 3] = 0;
         }
+        if let Some(rgb) = light.filter(|_| r.len() >= c + 47) {
+            r[c + 1] = 0x04;
+            r[c + 44..c + 47].copy_from_slice(&rgb);
+        }
         set(&mut r, c, to.map(Some));
+        r
+    }
+
+    /// The layer's last report with nothing in it but the light bar's colour `rgb`: no
+    /// flag for the triggers, the motors (0x03, and the second set's 0x04) or the other
+    /// lights, so the pad leaves them as they are, whatever the motor bytes still say.
+    fn light_only(&self, rgb: [u8; 3]) -> Vec<u8> {
+        let mut r = self.last.clone();
+        let c = common(&r).unwrap_or(1);
+        r[c] = 0;
+        r[c + 1] = 0x04;
+        if let Some(flags) = r.get_mut(c + 38) {
+            *flags &= !0x07;
+        }
+        if r.len() >= c + 47 {
+            r[c + 44..c + 47].copy_from_slice(&rgb);
+        }
+        seal(&mut r, c);
+        r
+    }
+
+    /// The report the mod ends with: both triggers let go (and the motors still, as
+    /// before) where ours are on the pad; else only the layer's colour back, where it
+    /// blinked, the motors left alone. None: nothing to put right.
+    fn farewell(&self) -> Option<Vec<u8>> {
+        if self.own == 0 || self.last.is_empty() {
+            return None;
+        }
+        let light = self.light_due(None);
+        if self.has.iter().any(|h| h.is_some_and(|b| b != FREE)) {
+            Some(self.again([FREE; 2], false, light))
+        } else {
+            light.map(|rgb| self.light_only(rgb))
+        }
+    }
+
+    /// The pad has the farewell.
+    fn said_bye(&mut self) {
+        self.has = self.has.map(|h| h.map(|_| FREE));
+        self.shown = self.theirs.or(self.shown);
+        self.blink = None;
+    }
+
+    /// The program ends, with the lock held: the report to end with, once (None: it had
+    /// ended, or nothing is to be put right).
+    fn ending(&mut self) -> Option<Vec<u8>> {
+        if ENDED.swap(true, AcqRel) {
+            return None;
+        }
+        self.farewell()
+    }
+
+    /// The end's report has gone to the pad (`sent`). While reports made before are still
+    /// on their way, it may be overtaken: then nothing is taken as put right, and the
+    /// sending thread sends what is still due after them (see [`FLYING`]).
+    fn ended(&mut self, sent: bool) {
+        self.bye = sent;
+        if sent && FLYING.load(Acquire) == 0 {
+            self.said_bye();
+        }
+    }
+
+    /// What the sending thread sends as it ends, after the reports made before the end:
+    /// the end's report where none went; else only the layer's colour, where it is still
+    /// not on the pad. The triggers are not let go again so late: a new copy may have
+    /// set them by then.
+    fn last_word(&mut self) -> Option<Vec<u8>> {
+        let r = match self.bye {
+            false => self.farewell(),
+            true => self.light_due(None).filter(|_| self.own != 0 && !self.last.is_empty()).map(|rgb| self.light_only(rgb)),
+        };
+        self.said_bye();
         r
     }
 
@@ -208,6 +537,7 @@ impl Out {
         if self.own != 0 {
             self.old.push(self.own);
         }
+        // The light bar's colours stay: the layer's comes back on the next handle.
         (self.own, self.layer, self.asked, self.has, self.pid) = (0, 0, [FREE; 2], [None; 2], 0);
     }
 }
@@ -254,6 +584,12 @@ unsafe extern "system" fn write<const N: usize>(h: HANDLE, b: *const u8, n: u32,
             return real(h, b, n, got, o);
         };
         let mut out = lock();
+        // It ended while this waited for the lock: the end's report is the last of ours.
+        if ENDED.load(Acquire) {
+            drop(out);
+            SetLastError(error);
+            return real(h, b, n, got, o);
+        }
         if out.layer != h as usize {
             out.open(h, pid, c == 3);
         }
@@ -265,12 +601,15 @@ unsafe extern "system" fn write<const N: usize>(h: HANDLE, b: *const u8, n: u32,
         }
         let mine = std::slice::from_raw_parts_mut(room as *mut u8, n as usize);
         mine.copy_from_slice(report);
-        out.take(mine, c);
+        out.take(mine, c, &By::live(Instant::now()));
         SetLastError(error);
         if o.is_null() {
             // It waits for the pad: not with the lock.
+            FLYING.fetch_add(1, AcqRel);
             drop(out);
-            return real(h, mine.as_ptr(), n, got, o);
+            let done = real(h, mine.as_ptr(), n, got, o);
+            FLYING.fetch_sub(1, AcqRel);
+            return done;
         }
         let done = real(h, mine.as_ptr(), n, got, o);
         let error = GetLastError();
@@ -541,7 +880,13 @@ fn run() {
     let mut unread_at: Option<Instant> = None;
     let mut own_since = Instant::now();
     let mut said_unread = false;
+    let mut owner_at: Option<Instant> = None;
     while !ENDED.load(Acquire) && !event.is_null() {
+        // Whether another mod has the light bar: only while the blink is chosen.
+        if crate::settings::pedal_light() != 0 && owner_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
+            owner_at = Some(Instant::now());
+            OWNER.store(look_for_owner(), Relaxed);
+        }
         // The layer has had time to show its pad; else every 5 s.
         if start.elapsed() >= Duration::from_secs(5) && looked.is_none_or(|at| at.elapsed() >= Duration::from_secs(5)) && lock().own == 0 {
             looked = Some(Instant::now());
@@ -603,10 +948,18 @@ fn run() {
                 // SAFETY: our own handle, used nowhere any more.
                 unsafe { CloseHandle(h as HANDLE) };
             }
-            (out.own, out.due(Instant::now()))
+            // What the game is at is read only where a report could be sent.
+            let can = out.own != 0 && !out.last.is_empty() && !ENDED.load(Acquire);
+            let due = if can { out.due(&By::live(Instant::now())) } else { None };
+            if due.is_some() {
+                FLYING.fetch_add(1, AcqRel);
+            }
+            (out.own, due)
         };
         if let Some(r) = due {
-            if !unsafe { send(h, &r, event, 200) } {
+            let sent = unsafe { send(h, &r, event, 200) };
+            FLYING.fetch_sub(1, AcqRel);
+            if !sent {
                 let mut out = lock();
                 if out.own == h {
                     if out.silent {
@@ -630,23 +983,39 @@ fn run() {
             }
         }
     }
+    if event.is_null() {
+        return;
+    }
+    // Ended: what `leave` or `end` could not put right (the lock was taken, or a report
+    // made before was still on its way and may have come after theirs) is put right
+    // here, once those reports are with the pad. Nothing is made after the end.
+    let until = Instant::now() + Duration::from_millis(300);
+    while FLYING.load(Acquire) != 0 && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let (h, last) = {
+        let mut out = lock();
+        (out.own, out.last_word())
+    };
+    if let Some(r) = last {
+        unsafe { send(h, &r, event, 200) };
+    }
 }
 
 /// Lets both triggers go for good: the program ends.
 pub(crate) fn end() {
-    if ENDED.swap(true, AcqRel) {
-        return;
-    }
     // Other threads may be gone with the lock held.
-    let Ok(out) = OUT.try_lock() else { return };
-    if out.own == 0 || out.last.is_empty() || out.has.iter().all(|h| h.is_none_or(|b| b == FREE)) {
+    let Some(mut out) = lock_soon() else {
+        ENDED.store(true, Release);
         return;
-    }
-    let r = out.again([FREE; 2], false);
-    unsafe {
+    };
+    // The layer's colour back too, where it blinked.
+    let Some(r) = out.ending() else { return };
+    let sent = unsafe {
         let event = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
-        send(out.own, &r, event, 100);
-    }
+        send(out.own, &r, event, 100)
+    };
+    out.ended(sent);
 }
 
 type TerminateFn = unsafe extern "system" fn(HANDLE, u32) -> i32;
@@ -691,25 +1060,26 @@ static THREAD: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
 /// the sending thread ends, and both triggers are let go without waiting for the pad;
 /// a new copy sets them again.
 pub(crate) fn leave() {
-    if ENDED.swap(true, AcqRel) {
+    // Not waited for: then the sending thread puts it right as it ends.
+    let Some(mut out) = lock_soon() else {
+        ENDED.store(true, Release);
         return;
-    }
-    let Ok(out) = OUT.try_lock() else { return };
-    if out.own == 0 || out.last.is_empty() || out.has.iter().all(|h| h.is_none_or(|b| b == FREE)) {
-        return;
-    }
-    let r = out.again([FREE; 2], false).leak();
+    };
+    // The layer's colour back too, where it blinked.
+    let Some(r) = out.ending() else { return };
+    let r = r.leak();
     // SAFETY: our own handle; the report and the OVERLAPPED stay for good, as the
     // write may end after this module has gone.
-    unsafe {
+    let sent = unsafe {
         let event = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
         if event.is_null() {
             return;
         }
         let o: &'static mut OVERLAPPED = Box::leak(Box::new(std::mem::zeroed()));
         o.hEvent = (event as usize | 1) as HANDLE;
-        WriteFile(out.own as HANDLE, r.as_ptr(), r.len() as u32, std::ptr::null_mut(), o);
-    }
+        WriteFile(out.own as HANDLE, r.as_ptr(), r.len() as u32, std::ptr::null_mut(), o) != 0 || GetLastError() == ERROR_IO_PENDING
+    };
+    out.ended(sent);
 }
 
 /// Waits for the sending thread to end, after `leave`.
@@ -739,10 +1109,408 @@ mod tests {
         for (bluetooth, length, long, c) in [(false, 48, 48, 1), (false, 64, 64, 1), (true, 547, 547, 3), (true, 78, 78, 3)] {
             let r = blank(bluetooth, length);
             assert_eq!((r.len(), common(&r)), (long, Some(c)));
-            let out = Out { layer: 1, own: 1, last: r, old: vec![], asked: [FREE; 2], has: [None; 2], muted: false, late: None, pid: 0x0DF2, silent: true, refused: 0 };
-            let r = out.again([FREE; 2], true);
+            let out = Out { layer: 1, own: 1, last: r, pid: 0x0DF2, silent: true, ..Out::new() };
+            let r = out.again([FREE; 2], true, None);
             assert_eq!((r[c], r[c + 1], r[c + 2], r[c + 3], r[c + 10], r[c + 21]), (12, 0, 0, 0, 5, 5));
             if bluetooth {
+                assert_eq!(r[74..78], crc32(&[&[0xA2], &r[..74]]).to_le_bytes());
+            }
+        }
+    }
+
+    /// A launcher's light bar (LarpMoreBetter's dynamic light, issue #5) is not sent
+    /// again with the triggers: no light flags, neither set.
+    #[test]
+    fn the_layers_lights_are_left_alone() {
+        for (bluetooth, length, c) in [(false, 48, 1), (false, 64, 1), (true, 78, 3), (true, 547, 3)] {
+            let mut last = blank(bluetooth, length);
+            (last[c], last[c + 1], last[c + 38], last[c + 42]) = (0xFF, 0xFF, 0x07, 0x02);
+            let out = Out { layer: 1, own: 1, last, pid: 0x0DF2, silent: true, ..Out::new() };
+            let r = out.again([FREE; 2], true, None);
+            assert_eq!((r[c] & !0x0F, r[c + 1], r[c + 38]), (0, 0, 0x04), "{bluetooth} {length}: the rumble's flag kept");
+        }
+    }
+
+    fn with(last: Vec<u8>) -> Out {
+        Out { layer: 1, own: 1, last, pid: 0x0DF2, ..Out::new() }
+    }
+
+    const SIZES: [(u8, usize, usize); 4] = [(2, 48, 1), (2, 64, 1), (0x31, 78, 3), (0x31, 547, 3)];
+
+    /// A layer's report that sets the light bar (10, 20, 30), and a player light.
+    fn lit(id: u8, len: usize, c: usize) -> Vec<u8> {
+        let mut r: Vec<u8> = (0..len).map(|i| i as u8).collect();
+        (r[0], r[c], r[c + 1]) = (id, 0x03, 0x14);
+        r[c + 44..c + 47].copy_from_slice(&[10, 20, 30]);
+        seal(&mut r, c);
+        r
+    }
+
+    /// In the layer's own report only the colour changes (issue #5's blink).
+    #[test]
+    fn the_blink_changes_only_the_layers_colour() {
+        for (id, len, c) in SIZES {
+            let mut out = with(blank(id == 0x31, len));
+            let mut r = lit(id, len, c);
+            let was = r.clone();
+            out.note(light_of(&r, c).unwrap());
+            out.light_in(&mut r, c, Some([0; 3]));
+            assert_eq!((out.theirs, out.shown, &r[c + 44..c + 47]), (Some([10, 20, 30]), Some([0; 3]), &[0u8; 3][..]), "{len}");
+            for i in 0..len {
+                let ours = (c + 44..c + 47).contains(&i) || (c == 3 && (74..78).contains(&i));
+                assert!(ours || r[i] == was[i], "{len}: {i}");
+            }
+            if c == 3 {
+                assert_eq!(r[74..78], crc32(&[&[0xA2], &r[..74]]).to_le_bytes());
+            }
+            // Without its colour flag, a report is left as it is.
+            let mut r = lit(id, len, c);
+            r[c + 1] = 0x10;
+            seal(&mut r, c);
+            let was = r.clone();
+            out.light_in(&mut r, c, Some([1, 2, 3]));
+            assert_eq!((r, out.shown), (was, Some([0; 3])), "{len}");
+        }
+    }
+
+    #[test]
+    fn the_layers_colour_comes_back_once() {
+        let mut out = with(blank(false, 64));
+        out.note([10, 20, 30]);
+        out.shown = Some([10, 20, 30]);
+        assert_eq!(out.light_due(None), None);
+        assert_eq!(out.light_due(Some([0; 3])), Some([0; 3]));
+        out.shown = Some([0; 3]);
+        assert_eq!(out.light_due(Some([0; 3])), None, "the pad has it");
+        assert_eq!(out.light_due(None), Some([10, 20, 30]), "over: theirs back");
+        out.shown = Some([10, 20, 30]);
+        assert_eq!(out.light_due(None), None, "once");
+        // No colour of the layer's: nothing of ours.
+        let out = with(blank(false, 64));
+        assert_eq!(out.light_due(None), None);
+    }
+
+    /// Full gas in a car, read just now; the light as strong, no other mod, the game's
+    /// own triggers: `ms` after `T0`.
+    fn full(ms: u64) -> By {
+        let now = feel::Now { in_vehicle: true, rolls: crate::ride::Rolls::Forward, pulls: [0, 255], ..feel::Now::default() };
+        By { at: t0() + Duration::from_millis(ms), now, want: [None; 2], level: 2, owner: None, fresh: true }
+    }
+
+    fn let_go(by: By) -> By {
+        By { now: feel::Now { pulls: [0, 100], ..by.now }, ..by }
+    }
+
+    fn t0() -> Instant {
+        static T0: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        *T0.get_or_init(Instant::now)
+    }
+
+    /// The tests that touch `ENDED` or `FLYING` one at a time.
+    fn serial() -> MutexGuard<'static, ()> {
+        static ONE: Mutex<()> = Mutex::new(());
+        ONE.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// What the sending thread sends from `from` to `to` ms, every 5 ms, as `by` has it.
+    fn sent(out: &mut Out, from: u64, to: u64, by: impl Fn(u64) -> By) -> Vec<(u64, Vec<u8>)> {
+        (from..to).step_by(5).filter_map(|ms| out.due(&by(ms)).map(|r| (ms, r))).collect()
+    }
+
+    /// A pad that has the layer's colour (10, 20, 30), its last report a lit one.
+    fn lit_pad(id: u8, len: usize, c: usize) -> Out {
+        let mut out = with(lit(id, len, c));
+        out.note([10, 20, 30]);
+        out.shown = Some([10, 20, 30]);
+        out
+    }
+
+    #[test]
+    fn it_blinks_only_in_the_layers_colour() {
+        let ms = |ms| full(ms);
+        let mut out = with(blank(true, 78));
+        assert_eq!(out.blinking(&ms(0)), None, "no colour from the layer");
+        out.note([0; 3]);
+        assert_eq!(out.blinking(&ms(0)), None, "black");
+        out.note([10, 20, 30]);
+        assert_eq!(out.blinking(&By { level: 0, ..ms(0) }), None, "off");
+        assert_eq!(out.blinking(&By { owner: Some("DualSense PS5"), ..ms(0) }), None, "another mod's bar");
+        assert_eq!(out.blinking(&By { fresh: false, ..ms(0) }), None, "the pedals not read just now");
+        out.own = 0;
+        assert_eq!(out.blinking(&ms(0)), None, "no handle of our own to put it back on");
+        out.own = 1;
+        assert_eq!(out.blinking(&ms(0)), Some([0; 3]), "dark first");
+        assert_eq!(out.blinking(&ms(249)), Some([0; 3]));
+        assert_eq!(out.blinking(&ms(260)), Some([10, 20, 30]));
+        assert_eq!(out.blinking(&By { level: 1, ..ms(515) }), Some([0; 3]), "as dark as it began");
+        assert_eq!(out.blinking(&let_go(ms(600))), Some([0; 3]), "let go: dark until the least gap is over");
+        assert_eq!(out.blinking(&let_go(ms(715))), None, "let go");
+        assert_eq!(out.blink, None);
+        assert_eq!(out.blinking(&By { level: 1, ..ms(1000) }), Some([2, 5, 7]), "dimmed");
+    }
+
+    /// Let go in the dark half: the layer's colour comes back, once, not before the least gap.
+    #[test]
+    fn let_go_while_dark_brings_its_colour_back_once() {
+        let _one = serial();
+        for (id, len, c) in SIZES {
+            let mut out = lit_pad(id, len, c);
+            let r = sent(&mut out, 0, 100, full);
+            // Dark, after the layer's moment.
+            assert_eq!(r.len(), 1, "{len}");
+            assert_eq!((r[0].0, light_of(&r[0].1, c)), (10, Some([0; 3])));
+            let r = sent(&mut out, 100, 1000, |ms| let_go(full(ms)));
+            assert_eq!(r.len(), 1, "{len}: {:?}", r.iter().map(|r| r.0).collect::<Vec<_>>());
+            assert!(r[0].0 >= 200, "{}", r[0].0);
+            assert_eq!(light_of(&r[0].1, c), Some([10, 20, 30]));
+            assert_eq!(out.shown, Some([10, 20, 30]));
+        }
+    }
+
+    /// Whatever ends the blink in its dark half, the layer's colour comes back.
+    #[test]
+    fn the_colour_comes_back_however_the_blink_ends() {
+        let _one = serial();
+        let ends: [fn(By) -> By; 4] = [
+            |by| By { level: 0, ..by },
+            |by| By { owner: Some("DualSense PS5"), ..by },
+            |by| By { fresh: false, ..by },
+            let_go,
+        ];
+        for (i, end) in ends.into_iter().enumerate() {
+            let mut out = lit_pad(0x31, 78, 3);
+            assert_eq!(sent(&mut out, 0, 50, full).len(), 1);
+            assert_eq!(out.shown, Some([0; 3]));
+            let r = sent(&mut out, 50, 1000, |ms| end(full(ms)));
+            assert_eq!(r.len(), 1, "{i}");
+            assert_eq!(light_of(&r[0].1, 3), Some([10, 20, 30]), "{i}");
+            assert_eq!(r[0].1[74..78], crc32(&[&[0xA2], &r[0].1[..74]]).to_le_bytes());
+        }
+    }
+
+    /// The layer changes its colour mid-blink: that one comes back.
+    #[test]
+    fn a_new_colour_mid_blink_is_the_one_that_comes_back() {
+        let _one = serial();
+        for (id, len, c) in SIZES {
+            let mut out = lit_pad(id, len, c);
+            assert_eq!(sent(&mut out, 0, 50, full).len(), 1);
+            // The layer's report in the dark half, with its new colour: dark too.
+            let mut r = lit(id, len, c);
+            put_light(&mut r, c, [70, 80, 90]);
+            out.take(&mut r, c, &full(60));
+            assert_eq!((light_of(&r, c), out.theirs, out.shown), (Some([0; 3]), Some([70, 80, 90]), Some([0; 3])), "{len}");
+            let r = sent(&mut out, 100, 1000, |ms| let_go(full(ms)));
+            assert_eq!(r.len(), 1, "{len}");
+            assert_eq!(light_of(&r[0].1, c), Some([70, 80, 90]), "{len}");
+        }
+    }
+
+    #[test]
+    fn nothing_of_ours_where_nothing_changed() {
+        let _one = serial();
+        for (id, len, c) in SIZES {
+            let mut out = lit_pad(id, len, c);
+            assert!(sent(&mut out, 0, 2000, |ms| let_go(full(ms))).is_empty(), "{len}");
+            assert!(sent(&mut out, 0, 2000, |ms| By { level: 0, ..full(ms) }).is_empty(), "{len}");
+        }
+        // No colour from the layer: nothing either.
+        let mut out = with(blank(false, 64));
+        assert!(sent(&mut out, 0, 2000, full).is_empty());
+    }
+
+    /// A report that only changes the colour sets no motor flag (0x01, 0x02, the second
+    /// set's 0x04), so whatever rumble the layer last sent is not sent again, and its
+    /// motor bytes stay as they were; nor are the triggers sent again.
+    #[test]
+    fn a_colour_alone_leaves_the_motors_alone() {
+        let _one = serial();
+        for (id, len, c) in SIZES {
+            let mut last = lit(id, len, c);
+            (last[c], last[c + 2], last[c + 3], last[c + 38]) = (0x03 | 0x0C, 0x80, 0x40, 0x07);
+            seal(&mut last, c);
+            let mut out = with(last.clone());
+            out.note([10, 20, 30]);
+            out.shown = Some([10, 20, 30]);
+            let r = sent(&mut out, 0, 50, full);
+            assert_eq!(r.len(), 1);
+            let r = &r[0].1;
+            assert_eq!((r[c], r[c + 1], r[c + 38] & 0x07), (0, 0x04, 0), "{len}");
+            assert_eq!((r[c + 2], r[c + 3]), (0x80, 0x40), "{len}: the motor bytes as they were");
+            assert_eq!(light_of(r, c), Some([0; 3]));
+            for i in 0..len {
+                let ours = [c, c + 1, c + 38].contains(&i) || (c + 44..c + 47).contains(&i) || (c == 3 && (74..78).contains(&i));
+                assert!(ours || r[i] == last[i], "{len}: {i}");
+            }
+            if c == 3 {
+                assert_eq!(r[74..78], crc32(&[&[0xA2], &r[..74]]).to_le_bytes());
+            }
+        }
+    }
+
+    /// The triggers and the colour changed in one of the layer's reports: its Bluetooth
+    /// checksum is still right.
+    #[test]
+    fn the_checksum_is_right_with_both_changed() {
+        let _one = serial();
+        let a = [0x21, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+        for len in [78, 547] {
+            let mut out = lit_pad(0x31, len, 3);
+            let mut r = lit(0x31, len, 3);
+            out.take(&mut r, 3, &By { want: [None, Some(a)], ..full(0) });
+            assert_eq!((triggers(&r, 3), light_of(&r, 3)), ([None, Some(a)], Some([0; 3])), "{len}");
+            assert_eq!(r[74..78], crc32(&[&[0xA2], &r[..74]]).to_le_bytes(), "{len}");
+        }
+    }
+
+    /// The end: ENDED is set with the report made, and nothing of ours comes after it.
+    #[test]
+    fn the_end_puts_the_colour_back_and_ends_everything() {
+        let _one = serial();
+        let a = [0x21, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+        for (id, len, c) in SIZES {
+            for stiff in [false, true] {
+                ENDED.store(false, Release);
+                let mut out = lit_pad(id, len, c);
+                let mut last = lit(id, len, c);
+                (last[c + 2], last[c + 3]) = (0x80, 0x40);
+                out.last = last;
+                let by = |ms| By { want: if stiff { [None, Some(a)] } else { [None; 2] }, ..full(ms) };
+                assert_eq!(sent(&mut out, 0, 50, by).len(), 1);
+                assert_eq!(out.has, if stiff { [Some(FREE), Some(a)] } else { [None; 2] });
+                let r = out.ending().expect("the colour back");
+                assert!(ENDED.load(Acquire));
+                assert_eq!(light_of(&r, c), Some([10, 20, 30]), "{len}");
+                if stiff {
+                    // The triggers let go, the motors stopped, as before.
+                    assert_eq!((triggers(&r, c), r[c + 2], r[c + 3]), ([Some(FREE); 2], 0, 0), "{len}");
+                } else {
+                    assert_eq!((r[c] & 0x0F, r[c + 2], r[c + 3]), (0, 0x80, 0x40), "{len}: only the colour");
+                }
+                out.ended(true);
+                assert_eq!((out.shown, out.blink), (Some([10, 20, 30]), None));
+                assert_eq!(out.ending(), None, "once");
+                assert_eq!(out.farewell(), None, "nothing left for the sending thread");
+                // Nothing of ours after it, the pedal still full.
+                assert!(sent(&mut out, 50, 1000, by).is_empty());
+            }
+        }
+        ENDED.store(false, Release);
+    }
+
+    /// The end came while a report made before it was on its way: the sending thread
+    /// sends the colour again after it.
+    #[test]
+    fn the_end_overtaken_is_sent_again() {
+        let _one = serial();
+        ENDED.store(false, Release);
+        let mut out = lit_pad(2, 64, 1);
+        assert_eq!(sent(&mut out, 0, 50, full).len(), 1);
+        FLYING.fetch_add(1, AcqRel);
+        assert!(out.ending().is_some());
+        out.ended(true);
+        FLYING.fetch_sub(1, AcqRel);
+        assert_eq!(out.shown, Some([0; 3]), "not taken as put right");
+        let r = out.last_word().expect("again");
+        assert_eq!((r[1], r[2], light_of(&r, 1)), (0, 0x04, Some([10, 20, 30])), "only the colour");
+        assert_eq!(out.last_word(), None, "once");
+        // With our triggers on the pad: still only the colour, the triggers are not let go so late.
+        ENDED.store(false, Release);
+        let a = [0x21, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+        let mut out = lit_pad(2, 64, 1);
+        assert_eq!(sent(&mut out, 0, 50, |ms| By { want: [Some(a), None], ..full(ms) }).len(), 1);
+        FLYING.fetch_add(1, AcqRel);
+        assert!(out.ending().is_some());
+        out.ended(true);
+        FLYING.fetch_sub(1, AcqRel);
+        let r = out.last_word().expect("again");
+        assert_eq!((r[1], light_of(&r, 1)), (0, Some([10, 20, 30])));
+        // Not sent at all (no lock for `leave`, or the write failed): the whole of it.
+        for sent_it in [false, true] {
+            ENDED.store(false, Release);
+            let mut out = lit_pad(2, 64, 1);
+            assert_eq!(sent(&mut out, 0, 50, |ms| By { want: [Some(a), None], ..full(ms) }).len(), 1);
+            if sent_it {
+                assert!(out.ending().is_some());
+                out.ended(false);
+            } else {
+                // `leave` had no lock: ENDED alone.
+                ENDED.store(true, Release);
+            }
+            let r = out.last_word().expect("the end's report");
+            assert_eq!((triggers(&r, 1), light_of(&r, 1)), ([Some(FREE); 2], Some([10, 20, 30])), "{sent_it}");
+            assert_eq!(out.last_word(), None);
+        }
+        ENDED.store(false, Release);
+    }
+
+    /// A new handle mid-blink (the layer's, or the pad plugged in again): the layer's
+    /// colour comes back on it.
+    #[test]
+    fn a_new_handle_mid_blink_gets_the_colour_back() {
+        let _one = serial();
+        let mut out = lit_pad(2, 64, 1);
+        assert_eq!(sent(&mut out, 0, 50, full).len(), 1);
+        out.close();
+        assert_eq!(out.blinking(&full(60)), None, "no handle: no blink");
+        (out.own, out.layer, out.last) = (2, 2, blank(false, 64));
+        let r = sent(&mut out, 100, 1000, |ms| let_go(full(ms)));
+        assert_eq!(r.len(), 1);
+        assert_eq!(light_of(&r[0].1, 1), Some([10, 20, 30]));
+    }
+
+    /// However the pedals go (pressed, let go, gas and brake in turn, every few ms), no
+    /// two changes of the colour come closer than 200 ms: under 3 flashes a second.
+    #[test]
+    fn the_colour_never_changes_faster_than_the_least_gap() {
+        let _one = serial();
+        let mut seed = 0x2545_F491_u32;
+        let mut rand = move |n: u32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed % n
+        };
+        for _ in 0..20 {
+            let mut out = lit_pad(2, 64, 1);
+            let (mut shown, mut changes) = ([10, 20, 30], vec![]);
+            let (mut pulls, mut level, mut ms) = ([0u8, 0u8], 2, 0u64);
+            while ms < 20_000 {
+                if rand(4) == 0 {
+                    pulls = [[0, 0], [255, 0], [0, 255], [255, 255], [220, 0], [0, 220]][rand(6) as usize];
+                }
+                if rand(50) == 0 {
+                    level = rand(3) as u8;
+                }
+                let base = full(ms);
+                let by = By { now: feel::Now { pulls, ..base.now }, level, fresh: rand(20) != 0, ..base };
+                let colour = out.blinking(&by).unwrap_or([10, 20, 30]);
+                if colour != shown {
+                    shown = colour;
+                    changes.push(ms);
+                }
+                ms += 1 + u64::from(rand(9));
+            }
+            assert!(changes.len() > 20, "{}", changes.len());
+            for w in changes.windows(2) {
+                assert!(w[1] - w[0] >= 200, "{w:?}");
+            }
+        }
+        // Held full, it blinks steadily: 2 a second at full gas.
+        let mut out = lit_pad(2, 64, 1);
+        let seq: Vec<_> = (0..1000).map(|ms| out.blinking(&full(ms))).collect();
+        let flips: Vec<_> = (1..1000).filter(|&i| seq[i] != seq[i - 1]).collect();
+        assert_eq!(flips, [250, 500, 750]);
+    }
+
+    #[test]
+    fn our_own_report_carries_only_the_colour() {
+        for (id, len, c) in SIZES {
+            let mut last = blank(id == 0x31, len);
+            (last[c], last[c + 1], last[c + 38], last[c + 41], last[c + 42], last[c + 43]) = (0xFF, 0xFF, 0x07, 0x02, 0x02, 0x1F);
+            let r = with(last).again([FREE; 2], true, Some([1, 2, 3]));
+            assert_eq!((r[c + 1], r[c + 38] & 3, &r[c + 44..c + 47]), (0x04, 0, &[1u8, 2, 3][..]), "{len}");
+            if c == 3 {
                 assert_eq!(r[74..78], crc32(&[&[0xA2], &r[..74]]).to_le_bytes());
             }
         }

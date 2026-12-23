@@ -479,6 +479,7 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
         airboat: in_vehicle && crate::ride::hull().1,
         inflatable: in_vehicle && crate::ride::hull().2,
         fires: crate::ammo::fires(HASH.load(Relaxed)),
+        loading: crate::ammo::loading(),
         ..Now::default()
     }
 }

@@ -51,6 +51,8 @@ static PRESSED: AtomicU32 = AtomicU32::new(0);
 /// For the triggers: L1 held, L2 pressed to its end.
 static L1_HELD: AtomicBool = AtomicBool::new(false);
 static PULLS: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
+/// When `PULLS` were last read from the pad (ms; 0: never).
+static PULLS_AT: AtomicU64 = AtomicU64::new(0);
 static L2_AT_END: AtomicBool = AtomicBool::new(false);
 static HELD: AtomicU32 = AtomicU32::new(0);
 /// When a PlayStation pad last reported (ms since start).
@@ -63,6 +65,13 @@ static OWN_EDGES: std::sync::Mutex<Edges> = std::sync::Mutex::new(Edges { last: 
 /// The layer's own reads have shown a PlayStation pad within `ms`.
 pub(crate) fn layer_reads(ms: u64) -> bool {
     unsafe { GetTickCount64() }.saturating_sub(LAYER_AT.load(Relaxed)) < ms
+}
+
+/// How far L2 and R2 are pressed was read from the pad within `ms` (by the layer's
+/// reads or the mod's own): else what [`for_triggers`] tells is old.
+pub(crate) fn pulls_fresh(ms: u64) -> bool {
+    let at = PULLS_AT.load(Relaxed);
+    at != 0 && unsafe { GetTickCount64() }.saturating_sub(at) < ms
 }
 
 /// A report the mod has read itself, from its own handle to the pad (out.rs): taken only
@@ -229,6 +238,7 @@ fn on_report(pid: u16, report: &mut [u8], edges: &mut Edges) {
     if matches!(pid, 0x0CE6 | 0x0DF2) && at >= 8 {
         PULLS[0].store(u32::from(report[at - 3]), Relaxed);
         PULLS[1].store(u32::from(report[at - 2]), Relaxed);
+        PULLS_AT.store(unsafe { GetTickCount64() }, Relaxed);
         crate::fishing::stick(report[at - 5], report[at - 4]);
     }
     let b = &mut report[at..at + 3];

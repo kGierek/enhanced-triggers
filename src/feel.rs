@@ -122,6 +122,8 @@ pub(crate) struct Now {
     pub revs: bool,
     /// An automatic weapon the title sends no burst for fires now (the K17).
     pub fires: bool,
+    /// The player is loading: a speargun's band pulled back.
+    pub loading: bool,
     /// In the kayak (a gentle push from half), in the airboat (one long lever).
     pub kayak: bool,
     pub airboat: bool,
@@ -392,6 +394,15 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         if now.fires && !matches!(now.titles[1], Some(Trigger::Vibration { .. })) {
             raw[1] = Some(t::encode(t::enhance_on(t::MADE_BURST, false, t::r2_group(now.group, now.hash), options)));
         }
+        // The speargun: its own trigger where the title gives none; loading, free.
+        // (Light: the light pull every weapon gets; unchanged: the title's, nothing.)
+        if now.hash == t::BULLHEAD && idle(&raw[1]) && !now.loading && matches!(options.weapons, 1 | 2) {
+            raw[1] = Some(t::encode(if options.weapons == 1 { t::LIGHT_PULL } else { t::SPEARGUN }));
+        }
+        // L2 only aims with it: a heavy weapon's aim, as the aiming option asks.
+        if now.hash == t::BULLHEAD && idle(&raw[0]) && options.aim > 0 {
+            raw[0] = Some(t::encode(if options.aim == 1 { t::AIM } else { t::aim_of(t::group::LAUNCHER) }));
+        }
         if options.throw_click && idle(&raw[1]) && let Some(click) = t::idle_r2(now.group, now.hash) {
             raw[1] = Some(t::encode(click));
         }
@@ -543,6 +554,21 @@ mod tests {
     }
 
     /// The K17 fires on while R2 is held: an SMG's pull and burst, a pistol's aim.
+    /// The speargun: the title gives its trigger nothing; the mod gives a taut band's,
+    /// free while it is loaded again.
+    #[test]
+    fn the_speargun_has_a_trigger() {
+        let gun = Now { titles: [Some(Trigger::Off); 2], group: t::group::LAUNCHER, hash: t::BULLHEAD, ..Now::default() };
+        assert_eq!(enhanced(gun), [Some(t::encode(t::aim_of(t::group::LAUNCHER))), Some(t::encode(t::SPEARGUN))]);
+        assert_eq!(wanted(&gun, Style::Enhanced, Options { aim: 0, ..made() })[0], Some(FREE));
+        assert_eq!(enhanced(Now { loading: true, ..gun })[1], Some(FREE));
+        assert_eq!(wanted(&gun, Style::Enhanced, Options { weapons: 0, ..made() })[1], Some(FREE));
+        assert_eq!(wanted(&gun, Style::Enhanced, Options { weapons: 1, ..made() })[1], Some(t::encode(t::LIGHT_PULL)));
+        // The title's own, where it gives one: as a launcher's.
+        let pull = Trigger::Weapon { start: 2, end: 6, strength: 3 };
+        assert_eq!(enhanced(Now { titles: [Some(Trigger::Off), Some(pull)], ..gun })[1], Some(t::encode(t::weapon_profile(t::group::LAUNCHER).unwrap().r2)));
+    }
+
     #[test]
     fn the_k17_fires_as_an_smg() {
         let pull = Trigger::Weapon { start: 2, end: 6, strength: 3 };

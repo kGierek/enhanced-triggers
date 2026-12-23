@@ -201,3 +201,12 @@ The engine held at its redline with the gas down: spinning wheels, a steep hill;
 A motorcycle's engine held at its redline with the gas down. Read from the engine itself, in this game version only. = アクセルを踏んだままバイクのエンジンがレッドゾーンに張り付いたとき。エンジンから直接読み取り、このゲームバージョンのみ。
 Inflatables: R2 paddling buzz = フロート:漕ぐときのR2の振動
 In the inflatable flamingo and the towring, R2 held throbs gently as the water is pushed, like the petrol pump's. = インフレータブルのフラミンゴと浮き輪では、R2を押している間、水を押すたびに給油ポンプのようにやさしく振動。
+Full gas or brake: light bar blinks = アクセル全開・フルブレーキ:ライトバーが点滅
+At full gas or full brake the light bar blinks in your launcher's own colour, and gets it back as you let go. Light: it dims. Strong: it goes dark. Only where the launcher sets the light bar. = アクセル全開やブレーキを奥まで踏んだとき、ライトバーがランチャー自身の色で点滅し、離すと元に戻ります。軽め:暗くなる。強:消える。ランチャーがライトバーを設定する場合のみ。
+Check for updates = アップデートを確認
+At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game. = 起動時に一度だけ GitHub に新しいバージョンがあるか問い合わせ、ゲーム内で短く知らせます。
+Enhanced Triggers {} is available (installed {}) = Enhanced Triggers {} が公開されています（インストール済み {}）
+Other = その他
+NEW = 新規
+CHANGED = 変更
+New default: {} = 新しい標準:{}
