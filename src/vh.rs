@@ -121,9 +121,10 @@ impl Api {
     pub fn log(&self, text: &str) {
         unsafe { (self.log_line)(c(text).as_ptr()) }
     }
-    pub fn pad(&self) -> Pad {
+    /// All its pads as one; None when it has none.
+    pub fn pad(&self) -> Option<Pad> {
         let mut pad = Pad::default();
-        if unsafe { (self.pad_state)(&mut pad) } == 0 { Pad::default() } else { pad }
+        (unsafe { (self.pad_state)(&mut pad) } != 0).then_some(pad)
     }
     /// Keeps the menu's keys and pad buttons from the game this frame.
     pub fn block(&self, keys: &[i32]) {
@@ -198,6 +199,10 @@ pub(crate) mod fake {
     unsafe extern "C" fn c64(_: u64) {}
     unsafe extern "C" fn none() -> *const u64 {
         std::ptr::null()
+    }
+
+    pub(crate) fn with_pad(pad_state: unsafe extern "C" fn(*mut Pad) -> i32) -> Api {
+        Api { pad_state, ..api() }
     }
 
     pub(crate) fn api() -> Api {

@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
 
 use crate::loader::{import, redirect};
+use crate::vh::Pad;
 use windows_sys::Win32::Devices::HumanInterfaceDevice::{HIDD_ATTRIBUTES, HidD_GetAttributes};
 use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::System::IO::OVERLAPPED;
@@ -55,6 +56,8 @@ static PULLS: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 static PULLS_AT: AtomicU64 = AtomicU64::new(0);
 static L2_AT_END: AtomicBool = AtomicBool::new(false);
 static HELD: AtomicU32 = AtomicU32::new(0);
+/// What of it the menu keeps from the game (see [`Edges`]).
+static KEPT: AtomicU32 = AtomicU32::new(0);
 /// When a PlayStation pad last reported (ms since start).
 static SEEN: AtomicU64 = AtomicU64::new(0);
 /// When the layer's own read last showed a PlayStation pad (ms).
@@ -153,31 +156,114 @@ fn combo() -> (u32, u32) {
     ((both >> 32) as u32, both as u32)
 }
 
-/// The presses since the last call and the buttons held now, all pads together.
-/// Script thread only.
-pub(crate) fn poll(api: &crate::vh::Api) -> (u32, u32) {
-    // Not thread-local: the script is a fiber and can move between threads.
-    static OTHER: std::sync::Mutex<Edges> = std::sync::Mutex::new(Edges { last: 0, hold_back: 0 });
-    let pad = api.pad();
-    let x = u32::from(pad.buttons);
+/// The buttons held on ViceHook's pad; a trigger from a quarter of its way on.
+fn buttons_of(pad: &Pad) -> u32 {
     const XINPUT: [(u32, u32); 14] = [
         (1, UP), (2, DOWN), (4, LEFT), (8, RIGHT), (0x1000, A), (0x2000, B), (0x4000, X), (0x8000, Y), (0x100, L1), (0x200, R1),
         (0x40, L3), (0x80, R3), (0x20, SHARE), (0x10, OPTIONS),
     ];
-    let mut now = XINPUT.iter().filter(|&&(bit, _)| x & bit != 0).fold(0, |all, &(_, to)| all | to);
-    for (pulled, bit) in pad.triggers.into_iter().zip([L2, R2]) {
-        if pulled > 64 {
-            now |= bit;
-        }
+    let x = u32::from(pad.buttons);
+    let now = XINPUT.iter().filter(|&&(bit, _)| x & bit != 0).fold(0, |all, &(_, to)| all | to);
+    pad.triggers.into_iter().zip([L2, R2]).filter(|&(pulled, _)| pulled > PULLED).fold(now, |all, (_, bit)| all | bit)
+}
+
+/// A trigger of ViceHook's pad pulled further than this (of 255) is held.
+const PULLED: u8 = 64;
+/// While ViceHook is not asked every frame, it is looked this often (ms).
+const LOOK: u64 = 1000;
+/// So many frames in a row make another pad beside the PlayStation one certain: what
+/// both show of the same pad is never that far apart.
+const SURE: u8 = 4;
+/// That long after it was last played with it is asked about every frame (ms).
+const BESIDE: u64 = 60_000;
+
+/// What a PlayStation pad's own reports tell, while they come.
+#[derive(Clone, Copy, Default)]
+struct Own {
+    held: u32,
+    /// What the menu keeps from the game.
+    kept: u32,
+    /// How far L2 and R2 are pressed, where its reports say it.
+    pulls: Option<[u8; 2]>,
+}
+
+/// The pads ViceHook tells of: Xbox pads, and those a layer reads through SDL.
+///
+/// VISE's ViceHook takes 0.2 ms to answer (four places for Xbox pads, then SDL's pads),
+/// about a hundredth of a frame. So it is asked every frame only while one of those is
+/// the pad played with; once a second while there is none, and while a PlayStation pad's
+/// own reports tell its buttons (they are the same pad's in SDL, or another's beside it).
+struct Others {
+    edges: Edges,
+    /// When it was last asked (ms), and whether that was in the frame before.
+    at: u64,
+    before: bool,
+    /// It had no pad then.
+    none: bool,
+    /// Frames in a row with something pressed there that is not on the PlayStation pad.
+    strange: u8,
+    /// Another pad is played with beside that one: asked every frame until then (ms).
+    until: u64,
+}
+
+impl Others {
+    const fn new() -> Self {
+        Self { edges: Edges { last: 0, hold_back: 0 }, at: 0, before: false, none: true, strange: 0, until: 0 }
     }
-    let (pressed, hold_back) =
-        OTHER.lock().unwrap_or_else(|e| e.into_inner()).step(now, OPEN.load(Relaxed), combo());
-    if hold_back != 0 {
+
+    /// One frame of the script: the presses, the buttons held, and whether the d-pad, A
+    /// and B are to be kept from the game. `own`: the PlayStation pad's reports' part.
+    fn frame(&mut self, ms: u64, own: Option<Own>, open: bool, combo: (u32, u32), ask: impl FnOnce() -> Option<Pad>) -> (u32, u32, bool) {
+        let every = if own.is_some() { ms < self.until } else { !self.none };
+        let due = every || self.strange > 0 || ms.saturating_sub(self.at) >= LOOK;
+        let before = std::mem::replace(&mut self.before, due);
+        let (mut pressed, mut held, mut block) = (0, 0, false);
+        if due {
+            let pad = ask();
+            (self.at, self.none) = (ms, pad.is_none());
+            let now = pad.as_ref().map_or(0, buttons_of);
+            if !before {
+                // Not asked in the frame before: what is held by now is no new press.
+                self.edges = Edges { last: now, hold_back: 0 };
+            }
+            let (new, hold_back) = self.edges.step(now, open, combo);
+            if every {
+                // ViceHook cannot keep X from the game, so on those pads it is not the menu's.
+                (pressed, held, block) = (new & !X, now, hold_back != 0);
+            }
+            let strange = own.zip(pad).is_some_and(|(own, pad)| {
+                // The triggers by how far they are: the two do not call them held alike.
+                let pulled = |pulls: [u8; 2]| (0..2).any(|i| pad.triggers[i] > PULLED && pulls[i] < PULLED / 4);
+                now & !(own.held | L2 | R2) != 0 || own.pulls.is_some_and(pulled)
+            });
+            self.strange = if strange { (self.strange + 1).min(SURE) } else { 0 };
+            if self.strange == SURE {
+                self.until = ms + BESIDE;
+            }
+        }
+        // Where the layer has that pad through SDL, nothing can be taken out of its reads.
+        block |= !self.none && own.is_some_and(|own| own.kept != 0);
+        (pressed, held, block)
+    }
+}
+
+/// The presses since the last call and the buttons held now, all pads together.
+/// Script thread only.
+pub(crate) fn poll(api: &crate::vh::Api) -> (u32, u32) {
+    // Not thread-local: the script is a fiber and can move between threads.
+    static OTHERS: std::sync::Mutex<Others> = std::sync::Mutex::new(Others::new());
+    let ms = unsafe { GetTickCount64() };
+    let own = (ms.saturating_sub(SEEN.load(Relaxed)) < 500).then(|| Own {
+        held: HELD.load(Relaxed),
+        kept: KEPT.load(Relaxed),
+        pulls: pulls_fresh(500).then(|| for_triggers().2),
+    });
+    let (pressed, held, block) =
+        OTHERS.lock().unwrap_or_else(|e| e.into_inner()).frame(ms, own, OPEN.load(Relaxed), combo(), || api.pad());
+    if block {
         api.block_pad();
     }
-    let fresh = unsafe { GetTickCount64() }.wrapping_sub(SEEN.load(Relaxed)) < 500;
-    // ViceHook cannot keep X from the game, so on those pads it is not the menu's.
-    (pressed & !X | PRESSED.swap(0, Relaxed), now | if fresh { HELD.load(Relaxed) } else { 0 })
+    (pressed | PRESSED.swap(0, Relaxed), held | own.map_or(0, |own| own.held))
 }
 
 // ---- PlayStation pads ------------------------------------------------------
@@ -252,6 +338,7 @@ fn on_report(pid: u16, report: &mut [u8], edges: &mut Edges) {
         FACE_AT.store(unsafe { GetTickCount64() }, Relaxed);
     }
     HELD.store(now, Relaxed);
+    KEPT.store(keep, Relaxed);
     L1_HELD.store(now & L1 != 0, Relaxed);
     // L2's travel, with a gap so that it does not flicker at the edge.
     match pull {
@@ -400,6 +487,179 @@ mod tests {
         assert_eq!(e.step(TOUCH, false, (0, TOUCH)), (TOGGLE, TOUCH), "one button alone");
         assert_eq!(e.step(0, false, (0, TOUCH)), (0, 0));
         assert_eq!(e.step(R1 | LEFT, false, (0, 0)).0 & TOGGLE, 0, "off");
+    }
+
+    /// Frames of 30 ms through [`Others`], and how often ViceHook was asked.
+    struct Run {
+        o: Others,
+        ms: u64,
+        asked: usize,
+    }
+
+    impl Run {
+        fn new() -> Self {
+            Run { o: Others::new(), ms: 100_000, asked: 0 }
+        }
+        fn frame(&mut self, own: Option<Own>, pad: Option<Pad>) -> (u32, u32, bool) {
+            self.ms += 30;
+            let asked = &mut self.asked;
+            self.o.frame(self.ms, own, false, C, || {
+                *asked += 1;
+                pad
+            })
+        }
+        /// So many frames alike; how often it was asked, and the presses.
+        fn frames(&mut self, n: usize, own: Option<Own>, pad: Option<Pad>) -> (usize, u32) {
+            let from = self.asked;
+            let pressed = (0..n).fold(0, |all, _| all | self.frame(own, pad).0);
+            (self.asked - from, pressed)
+        }
+    }
+
+    fn xbox(buttons: u16) -> Option<Pad> {
+        Some(Pad { buttons, ..Pad::default() })
+    }
+
+    const fn own(held: u32) -> Option<Own> {
+        Some(Own { held, kept: 0, pulls: Some([0; 2]) })
+    }
+
+    const RB: u16 = 0x200;
+    const PAD_LEFT: u16 = 4;
+
+    #[test]
+    fn an_xbox_pad_is_asked_about_every_frame() {
+        let mut r = Run::new();
+        assert_eq!(r.frame(None, xbox(RB)), (0, 0, false), "held as it is found: no press");
+        assert_eq!(r.frame(None, xbox(RB)), (0, R1, false));
+        assert_eq!(r.frame(None, xbox(RB | PAD_LEFT)), (TOGGLE, R1 | LEFT, true), "the combination, kept back");
+        assert_eq!(r.frame(None, xbox(PAD_LEFT)), (0, LEFT, true));
+        assert_eq!(r.frame(None, xbox(0)), (0, 0, false));
+        assert_eq!(r.frame(None, xbox(0x4000)), (0, X, false), "X is not the menu's");
+        assert_eq!(r.asked, 6);
+        assert_eq!(r.frames(100, None, xbox(0)), (100, 0));
+    }
+
+    #[test]
+    fn without_a_pad_it_is_asked_once_a_second() {
+        let mut r = Run::new();
+        let (asked, pressed) = r.frames(1000, None, None);
+        assert!((29..=31).contains(&asked) && pressed == 0, "{asked} in 30 s");
+        // Plugged in: found within a second, then every frame.
+        assert_eq!(r.frames(35, None, xbox(RB)).1, 0);
+        assert_eq!(r.frame(None, xbox(RB | PAD_LEFT)).0, TOGGLE);
+        assert_eq!(r.frames(50, None, xbox(0)), (50, 0));
+        // And gone again.
+        assert!(r.frames(1000, None, None).0 <= 31);
+    }
+
+    /// The DualSense as VISE sees it through SDL, a frame behind its own reports.
+    #[test]
+    fn a_playstation_pad_told_by_its_reports_is_not_asked_about() {
+        let mut r = Run::new();
+        let mut late = xbox(0);
+        for i in 0..1000u32 {
+            let (held, buttons) = match i % 7 {
+                0 | 1 => (R1, RB),
+                2 | 3 => (R1 | LEFT, RB | PAD_LEFT),
+                _ => (0, 0),
+            };
+            let pulls = [(i % 200) as u8, (i * 3 % 256) as u8];
+            // Its own reports call a trigger held sooner or later than ViceHook's.
+            let own = Own { held: held | if i % 2 == 0 { L2 | R2 } else { 0 }, kept: 0, pulls: Some(pulls) };
+            let (pressed, held, block) = r.frame(Some(own), late);
+            assert_eq!((pressed, held, block), (0, 0, false), "{i}: its reports tell it, not ViceHook");
+            late = Some(Pad { buttons, triggers: pulls, ..Pad::default() });
+        }
+        assert!(r.asked < 100, "{} in 30 s", r.asked);
+        let mut r = Run::new();
+        assert!(r.frames(1000, own(R1), xbox(RB)).0 <= 31, "held alike: once a second");
+        // What the menu keeps from the game is kept, while ViceHook has a pad.
+        let kept = Some(Own { kept: B, ..own(B).unwrap() });
+        assert_eq!(r.frame(kept, xbox(0x2000)), (0, 0, true));
+        assert_eq!(r.frame(own(0), xbox(0)), (0, 0, false));
+        let mut r = Run::new();
+        assert_eq!(r.frame(kept, None), (0, 0, false), "it has none: nothing of its to keep");
+    }
+
+    #[test]
+    fn its_reports_stopped_vicehook_is_asked_again() {
+        let mut r = Run::new();
+        r.frames(100, own(R1 | LEFT), xbox(RB | PAD_LEFT));
+        assert_eq!(r.frame(None, xbox(RB | PAD_LEFT)).0, 0, "held already: not the combination again");
+        assert_eq!(r.frame(None, xbox(RB)).0, 0);
+        assert_eq!(r.frame(None, xbox(RB | PAD_LEFT)).0, TOGGLE);
+    }
+
+    #[test]
+    fn another_pad_beside_a_playstation_one_works_the_menu() {
+        let mut r = Run::new();
+        r.frames(100, own(0), xbox(0));
+        // RB held on it for a little over a second, then left.
+        assert_eq!(r.frames(38, own(0), xbox(RB)).1, 0);
+        assert_eq!(r.frame(own(0), xbox(RB | PAD_LEFT)), (TOGGLE, R1 | LEFT, true));
+        // Every frame for a minute after it was last used, then once a second.
+        let (asked, _) = r.frames(1990, own(0), xbox(0));
+        assert_eq!(asked, 1990);
+        assert!(r.frames(1000, own(0), xbox(0)).0 <= 45);
+        // Driving with it: its trigger, the PlayStation pad's not pulled.
+        let gas = Some(Pad { triggers: [0, 200], ..Pad::default() });
+        r.frames(40, own(0), gas);
+        assert_eq!(r.frames(100, own(0), gas).0, 100);
+        // One frame of difference is not another pad.
+        let mut r = Run::new();
+        for _ in 0..300 {
+            r.frame(own(0), xbox(RB));
+            r.frame(own(0), xbox(0));
+            r.frame(own(0), xbox(0));
+        }
+        assert!(r.asked < 100, "{}", r.asked);
+    }
+
+    /// Through [`poll`] itself, with a ViceHook that counts.
+    #[test]
+    fn poll_leaves_vicehook_alone_while_the_reports_come() {
+        static ASKED: AtomicU32 = AtomicU32::new(0);
+        unsafe extern "C" fn counts(pad: *mut Pad) -> i32 {
+            ASKED.fetch_add(1, Relaxed);
+            unsafe { *pad = Pad { buttons: RB, ..Pad::default() } };
+            1
+        }
+        let api = crate::vh::fake::with_pad(counts);
+        set(false, C);
+        SEEN.store(0, Relaxed);
+        // Another test may have found no pad just now: then the next look is in a second.
+        for _ in 0..300 {
+            poll(&api);
+            if ASKED.load(Relaxed) != 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        ASKED.store(0, Relaxed);
+        for _ in 0..50 {
+            poll(&api);
+        }
+        assert_eq!(ASKED.swap(0, Relaxed), 50, "no reports: every frame");
+        PRESSED.store(0, Relaxed);
+        let mut e = Edges::default();
+        let mut r = vec![0u8; 64];
+        (r[0], r[8], r[9]) = (1, 8, 0x02);
+        on_report(0x0CE6, &mut r, &mut e);
+        for _ in 0..50 {
+            assert_eq!(poll(&api).1, R1);
+        }
+        assert!(ASKED.swap(0, Relaxed) <= 1, "the reports come");
+        PRESSED.store(0, Relaxed);
+        // The combination on the pad: told once, by its report.
+        (r[8], r[9]) = (6, 0x02);
+        on_report(0x0CE6, &mut r, &mut e);
+        assert_eq!(poll(&api), (TOGGLE, R1 | LEFT));
+        assert_eq!(poll(&api), (0, R1 | LEFT));
+        (r[8], r[9]) = (8, 0);
+        on_report(0x0CE6, &mut r, &mut e);
+        assert_eq!(poll(&api), (0, 0));
+        SEEN.store(0, Relaxed);
     }
 
     #[test]
