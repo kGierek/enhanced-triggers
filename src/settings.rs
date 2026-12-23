@@ -208,7 +208,7 @@ pub(crate) const CHOICES: [Choice; 91] = [
     choice("shift_light_blink", "Shift light: blink", &["light", "strong"], 0, "Light: it dims between the flashes. Strong: it goes dark."),
     choice("low_health_light", "Low health: light bar pulses", &["off", "under 20%", "under 30%", "under 40%"], 1, "The bar pulses slowly while your health is under this share of its full amount. On its own it heals to about 50%."),
     choice("low_health_colour", "Low health: colour", COLOUR_NAMES, 0, "The colour it pulses in."),
-    choice("police_light", "Police chase: light bar", SWITCH, 0, "Two colours in turn, like their lights: a few quick ones as it begins, then slower, and slower still while they have lost you."),
+    choice("police_light", "Police chase: light bar", SWITCH, 1, "Two colours in turn, like their lights: a few quick ones as it begins, then slower, and slower still while they have lost you."),
     choice("police_first_colour", "First colour", COLOUR_NAMES, 0, "The two colours in turn while the police are after you."),
     choice("police_second_colour", "Second colour", COLOUR_NAMES, 8, "The two colours in turn while the police are after you."),
     choice("flashlight_light", "Flashlight: light bar", SWITCH, 1, "The bar shines steadily while your flashlight is on."),
@@ -219,7 +219,7 @@ pub(crate) const CHOICES: [Choice; 91] = [
     choice("light_priority_4", "4th place", LIGHTS, 3, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
     choice("light_bar_colour", "Default colour", WITH_LAUNCHER, 0, "What the bar shows while no effect does. Launcher's: the one your launcher shows."),
     choice("light_bar", "Light bar", &["on", "launcher's", "off"], 1, "On: the effects below. Launcher's: this mod leaves the bar alone. Off: always dark. The last two whatever is chosen below."),
-    choice("wanted_stars", "Wanted stars: small lights", SWITCH, 0, "The five small white lights under the touchpad show the stars; with six, the middle one blinks. All blink while the police have lost you."),
+    choice("wanted_stars", "Wanted stars: small lights", SWITCH, 1, "The five small white lights under the touchpad show the stars; with six, the middle one blinks. All blink while the police have lost you."),
     choice("sticky_bomb_button", "Sticky bomb: R2 button", SWITCH, 1, "Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring."),
     choice("boats_aircraft_light", "Boats and aircraft: blink", &["off", "short", "constant"], 0, "At full throttle in boats, planes and helicopters. Short: it blinks three times, then not again until you let go."),
 ];
@@ -792,7 +792,7 @@ mod tests {
     /// The light bar on, and none of its effects.
     fn lit() {
         reset();
-        for i in [LIGHT_BAR, RPM_LIGHT, WEAK_LIGHT, TORCH_LIGHT] {
+        for i in [LIGHT_BAR, RPM_LIGHT, WEAK_LIGHT, TORCH_LIGHT, POLICE_LIGHT, STARS] {
             VALUES[i].store(0, Relaxed);
         }
     }
@@ -836,7 +836,7 @@ mod tests {
         assert!(!any_light(), "the launcher's, by default");
         // One switch, and there is something to see.
         VALUES[LIGHT_BAR].store(0, Relaxed);
-        assert_eq!((weak_light(), torch_light(), rpm_light(), pedal_light(), police_light()), (Some(20), true, 2, 0, false));
+        assert_eq!((weak_light(), torch_light(), rpm_light(), pedal_light(), police_light(), stars()), (Some(20), true, 2, 0, true, true));
         reset();
     }
 
