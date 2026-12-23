@@ -263,6 +263,10 @@ pub(crate) fn is_vehicle_brake(effect: Trigger) -> bool {
         if z[..3].iter().all(|&s| s == 0) && z[3..].iter().any(|&s| s > 0))
 }
 
+/// [`Options::throttle`] and [`Options::bike_throttle`]: the title's own R2 (requested by YFTX04,
+/// issue #1), two stages: free, then 1 of 8 at 70%, then free.
+pub(crate) const GAMES: u8 = 9;
+
 /// The R2 notch in a vehicle: one bump in one zone past the middle.
 pub(crate) fn is_throttle_notch(effect: Trigger) -> bool {
     matches!(effect, Trigger::MultiFeedback(z)
@@ -295,7 +299,7 @@ pub(crate) struct Options {
     pub abs: u8,
     pub bike_abs: u8,
     /// A vehicle's throttle (R2): 0 off, 1 the lightest resistance all the way, 2 the
-    /// same from half its travel.
+    /// same from half its travel; [`GAMES`].
     pub throttle: u8,
     /// A grenade's R2 clicks at its very end ([`idle_r2`]).
     pub throw_click: bool,
@@ -312,7 +316,7 @@ pub(crate) struct Options {
     pub start_car: bool,
     pub start_bike: bool,
     /// A motorcycle's throttle (R2): 0 off, 1 light, 2 medium, 3 strong, 4 light from half
-    /// its travel ([`bike_throttle`]).
+    /// its travel ([`bike_throttle`]); [`GAMES`].
     pub bike_throttle: u8,
     /// R2 buzzes ([`LAUNCH`]) while a car pulls away at full gas: 0 off, 1 light, 2 normal,
     /// 3 strong.
@@ -694,7 +698,7 @@ pub(crate) fn bike_throttle(options: Options) -> Option<Trigger> {
         _ => 3,
     };
     Some(match options.bike_throttle {
-        0 => return None,
+        0 | GAMES => return None,
         4.. => FROM_HALF,
         level => Trigger::Feedback { position: 1, strength: [1, 2, strong][usize::from(level - 1)] },
     })
@@ -770,10 +774,10 @@ pub(crate) const THROTTLE: Trigger = Trigger::Feedback {
     strength: 1,
 };
 
-/// A vehicle's throttle as [`Options::throttle`] asks (`None`: free).
+/// A vehicle's throttle as [`Options::throttle`] asks (`None`: free, or the title's own).
 pub(crate) fn throttle(options: Options) -> Option<Trigger> {
     match options.throttle {
-        0 => None,
+        0 | GAMES => None,
         1 => Some(THROTTLE),
         _ => Some(Trigger::Feedback { position: pedal_from(options), strength: 1 }),
     }
@@ -1063,7 +1067,7 @@ pub(crate) fn enhance_on(effect: Trigger, left: bool, weapon: u32, options: Opti
     if left && is_vehicle_brake(effect) {
         brake(effect, options.brake, options.brake_from)
     } else if !left && is_throttle_notch(effect) {
-        throttle(options).unwrap_or(Trigger::Off)
+        if options.throttle == GAMES { effect } else { throttle(options).unwrap_or(Trigger::Off) }
     } else if left && matches!(effect, Trigger::MultiFeedback(_)) {
         match options.aim {
             0 => Trigger::Off,

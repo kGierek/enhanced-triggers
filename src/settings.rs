@@ -142,6 +142,9 @@ pub(crate) const BIKE_BRAKE_FROM: usize = 111;
 
 /// The gas pedal's resistance only while the car pulls away: a choice of [`GAS`].
 const PULLING_AWAY: u8 = 3;
+/// The title's own two stages: the last choice of [`GAS`] and of [`GRIP`].
+const GAMES_GAS: u8 = 4;
+const GAMES_GRIP: u8 = 5;
 
 /// As `light::PALETTE`.
 const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "off"];
@@ -169,8 +172,8 @@ pub(crate) const CHOICES: [Choice; 112] = [
     choice("weapon_aim", "Aiming: L2 resistance", &["off", "light", "by weapon"], 2, "By weapon: heavier weapons are felt earlier in the pull."),
     choice("grenade_click", "Grenade: R2 click", SWITCH, 1, "A small click at the very end of R2, like a pin being pulled."),
     choice("wheel_free", "Weapon wheel: L2 and R2 free", SWITCH, 1, "No resistance while L1 holds the weapon wheel open."),
-    choice("throttle", "Car gas: R2 resistance", &["off", "light", "light, from half", "light, pulling away"], 2,
-        "Light: the lightest there is. From half: the first half of R2 free. Pulling away: only until the car is moving fast."),
+    choice("throttle", "Car gas: R2 resistance", &["off", "light", "light, from half", "light, pulling away", "unchanged"], 2,
+        "From half: the first half of R2 free. Pulling away: only until the car is moving fast. Unchanged: as the game has it."),
     choice("brake", "Brake: L2 resistance", &["off", "light", "medium", "firm"], 2, "Grows the further you press, like a real brake."),
     choice("abs_pulse", "ABS: L2 pulse", BUZZES, 1, ABS_HELP),
     choice("reverse", "Reversing: L2 like the gas", SWITCH, 1, "When L2 drives backwards it feels like the gas, not the brake."),
@@ -182,7 +185,7 @@ pub(crate) const CHOICES: [Choice; 112] = [
     choice("empty_weapon_click", "No ammo: R2 click", SWITCH, 1, "A small click at the very end of R2 when you aim with no ammo left. While reloading R2 stays free. Off: no click."),
     choice("start_car", "Car start: two clicks", SWITCH, 1, "L2 and R2: light, with two clicks, like a key in the ignition."),
     choice("start_motorcycle", "Motorcycle start: kick", SWITCH, 1, "L2 and R2: a lever pushed by foot, heavier and heavier, then a click."),
-    choice("motorcycle_throttle", "Motorcycle gas: R2 resistance", &["off", "light", "medium", "strong", "light, from half"], 1, "The spring of the throttle grip, jet skis too. From half: the first half of R2 free."),
+    choice("motorcycle_throttle", "Motorcycle gas: R2 resistance", &["off", "light", "medium", "strong", "light, from half", "unchanged"], 1, "The spring of the throttle grip, jet skis too. From half: the first half of R2 free. Unchanged: as the game has it."),
     choice("brake_free_travel", "Brake: L2 free travel", &["20%", "30%", "40%", "50%"], 0, FREE_TRAVEL_HELP),
     choice("bicycle_pedals", "Bicycle: R2 resistance", &["off", "light", "light once it rolls"], 1, "Light once it rolls: heavier as you set off, lighter the faster you go."),
     choice("car_strength", "Resistance strength", STRENGTHS, 1, STRENGTH_HELP),
@@ -468,7 +471,11 @@ pub(crate) fn options() -> Options {
         bike_brake_from: value(BIKE_BRAKE_FROM),
         abs: value(ABS),
         bike_brake: value(BIKE_BRAKE),
-        throttle: if value(GAS) == PULLING_AWAY { 0 } else { value(GAS) },
+        throttle: match value(GAS) {
+            PULLING_AWAY => 0,
+            GAMES_GAS => crate::trigger::GAMES,
+            gas => gas,
+        },
         bike_abs: value(BIKE_ABS),
         throw_click: on(GRENADE),
         sticky: on(STICKY),
@@ -477,7 +484,7 @@ pub(crate) fn options() -> Options {
         empty_click: value(EMPTY) != 0,
         start_car: on(START_CAR),
         start_bike: on(START_BIKE),
-        bike_throttle: value(GRIP),
+        bike_throttle: if value(GRIP) == GAMES_GRIP { crate::trigger::GAMES } else { value(GRIP) },
         // The effect for pulling away hard was removed in 0.2.5; the rev limiter effect is used instead.
         launch: 0,
         slow_throttle: value(GAS) == PULLING_AWAY,
@@ -1041,6 +1048,12 @@ mod tests {
         assert_eq!(of("throttle = off\r\npull_away_resistance = off\r\n"), (1, 0, false));
         assert_eq!(of("throttle = off\r\npull_away_resistance = on\r\nspeed_limiter = on\r\n"), (1, 0, false), "it did nothing with the notch");
         assert_eq!(of("throttle = light, pulling away\r\n"), (1, 0, true));
+        assert_eq!(of("throttle = unchanged\r\n"), (1, crate::trigger::GAMES, false));
+        read("throttle = off\r\nmotorcycle_throttle = unchanged\r\n");
+        assert_eq!((options().throttle, options().bike_throttle), (0, crate::trigger::GAMES));
+        assert!(text().contains("\r\nmotorcycle_throttle = unchanged\r\n"));
+        read("motorcycle_throttle = light, from half\r\n");
+        assert_eq!(options().bike_throttle, 4);
         reset();
         // The same under other names, up to 0.2.4.
         read("damaged_engine = normally\r\nreverse_notch = weak\r\nmotorcycle_limiter = weak\r\n");

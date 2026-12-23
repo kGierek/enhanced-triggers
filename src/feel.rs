@@ -314,10 +314,12 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         fit[1] = raw[1];
     } else if braking || now.in_vehicle {
         // R2 is a pedal even when the title sends it nothing; so is L2 while
-        // it reverses.
+        // it reverses. Or it is the title's own, where it sends one.
+        let own = now.titles[1].filter(|&e| t::is_throttle_notch(e));
+        let gas = if options.throttle == t::GAMES { own } else { t::throttle(options) };
+        let grip = if options.bike_throttle == t::GAMES { own } else { t::bike_throttle(options) };
         // A motorcycle's grip takes the place of the title's notch.
         if bike && now.titles[1] != Some(t::STARTING) {
-            let grip = t::bike_throttle(options);
             let notch = t::notch(grip, Options { notch: options.bike_notch, notch_zone: options.bike_zone, ..options });
             raw[1] = Some(notch.or(grip).map_or(FREE, t::encode));
             fit[1] = raw[1];
@@ -331,13 +333,13 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
             if idle(&raw[0]) {
                 raw[0] = Some(lever);
             }
-        } else if idle(&raw[1]) && let Some(pedal) = t::throttle(options) {
+        } else if idle(&raw[1]) && let Some(pedal) = gas {
             raw[1] = Some(t::encode(pedal));
         }
         // The PS5 speed limiter's notch on a car's R2, where R2 is a pedal.
-        let pedal = t::throttle(options).map(t::encode);
+        let pedal = gas.map(t::encode);
         if now.in_vehicle && now.kind == Kind::Other && now.titles[1] != Some(t::STARTING) && (idle(&raw[1]) || raw[1] == pedal)
-            && let Some(notch) = t::notch(t::throttle(options), options)
+            && let Some(notch) = t::notch(gas, options)
         {
             raw[1] = Some(t::encode(if now.kickdown && options.kickdown > 0 { t::kickdown(options.kickdown) } else { notch }));
             fit[1] = raw[1];
@@ -346,12 +348,12 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         if bike && now.kickdown && options.bike_kickdown > 0 && now.starting.is_none() && now.titles[1] != Some(t::STARTING) {
             raw[1] = Some(t::encode(t::kickdown(options.bike_kickdown)));
         }
-        if !braking && !bike && options.reverse && idle(&raw[0]) && let Some(pedal) = t::throttle(options) {
+        if !braking && !bike && options.reverse && idle(&raw[0]) && let Some(pedal) = gas {
             raw[0] = Some(t::encode(pedal));
         }
         // L2 driving a car backwards: a notch too, if chosen.
         if !braking && options.reverse && now.in_vehicle && now.kind == Kind::Other && now.titles[0] != Some(t::STARTING) && (idle(&raw[0]) || raw[0] == pedal)
-            && let Some(notch) = t::notch(t::throttle(options), Options { notch: options.reverse_notch, notch_zone: options.reverse_zone, ..options })
+            && let Some(notch) = t::notch(gas, Options { notch: options.reverse_notch, notch_zone: options.reverse_zone, ..options })
         {
             raw[0] = Some(t::encode(notch));
             fit[0] = raw[0];
@@ -368,7 +370,7 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
             raw[0] = Some(t::encode(t::brake(Trigger::Off, options.brake, options.brake_from)));
         } else if bike && (now.rolls == Rolls::Back || now.jetski && now.rolls == Rolls::Unknown) && now.titles[0] != Some(t::STARTING) {
             // A jet ski reverses with L2 under power: the same spring as its gas.
-            raw[0] = Some(if now.jetski { t::bike_throttle(options).map_or(FREE, t::encode) } else { FREE });
+            raw[0] = Some(if now.jetski { grip.map_or(FREE, t::encode) } else { FREE });
             fit[0] = raw[0];
         }
         // A bus or a truck hardly spins its wheels: no buzz for pulling away there.
@@ -1104,6 +1106,35 @@ mod tests {
     }
 
     /// The driver shoots with the bumpers.
+    #[test]
+    fn the_gas_can_be_the_games_own() {
+        let game = Some(t::encode(NOTCH));
+        let car = Now { titles: [Some(BRAKE), Some(NOTCH)], in_vehicle: true, ..Now::default() };
+        let bike = Now { kind: Kind::Motorcycle, ..car };
+        for strength in [t::Intensity::Weak, t::Intensity::Medium, t::Intensity::Strong] {
+            let o = Options { throttle: t::GAMES, bike_throttle: t::GAMES, strength: [strength; 3], ..made() };
+            let get = |now: &Now| wanted(now, Style::Enhanced, o);
+            assert_eq!([car, bike].map(|now| get(&now)[1]), [game; 2], "as it is, whatever the strength");
+            // Where the title sends R2 nothing there is nothing; its start stays its start.
+            for title in [None, Some(Trigger::Off)] {
+                assert!([car, bike].iter().all(|&now| get(&Now { titles: [now.titles[0], title], ..now })[1].is_none_or(|b| b[0] == FREE[0])));
+            }
+            // L2 driving backwards is as R2, a car's and a jet ski's.
+            let back = |kind, jetski| get(&Now { titles: [Some(Trigger::Off), Some(NOTCH)], rolls: Rolls::Back, kind, jetski, ..car })[0];
+            assert_eq!((back(Kind::Other, false), back(Kind::Motorcycle, true)), (game, game));
+            // The limiter's notch takes its place, as over a free pedal.
+            for notch in [1, 2] {
+                let with = |throttle| Options { throttle, bike_throttle: throttle, notch, bike_notch: notch, reverse_notch: notch, ..o };
+                for now in [car, bike, Now { titles: [Some(Trigger::Off), Some(NOTCH)], rolls: Rolls::Back, ..car }] {
+                    assert_eq!(wanted(&now, Style::Enhanced, with(t::GAMES)), wanted(&now, Style::Enhanced, with(0)), "{now:?}");
+                }
+            }
+        }
+        // A boat has a lever of its own.
+        let boat = Now { kind: Kind::Boat, ..car };
+        assert_eq!(wanted(&boat, Style::Enhanced, Options { throttle: t::GAMES, ..made() }), enhanced(boat));
+    }
+
     #[test]
     fn the_throttle_stays_while_shooting() {
         let o = made();
