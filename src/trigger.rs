@@ -322,6 +322,10 @@ pub(crate) struct Options {
     /// full throttle ([`BOAT_ENGINE`]) as [`Options::bike_brake_buzz`], and the same lever astern on L2.
     pub boat_throttle: u8,
     pub boat_engine: u8,
+    /// A parachute's lines on L2 and R2 ([`line`]): 0 off, 1 light, 2 medium, 3 firm; the
+    /// canopy opens ([`canopy`]): 0 off to 3 strong.
+    pub chute: u8,
+    pub chute_jolt: u8,
     /// Planes: both levers as [`Options::bike_throttle`], the engine as one takes off (0 to
     /// 3). Helicopters: L2 (down) and R2 (up), 0 to 3.
     pub levers: u8,
@@ -423,6 +427,8 @@ impl Default for Options {
             boat_throttle: 2,
             // Off by default since 0.2.5.
             boat_engine: 0,
+            chute: 1,
+            chute_jolt: 2,
             levers: 1,
             heli: [2; 2],
             notch: 0,
@@ -514,6 +520,22 @@ pub(crate) const LANDING: Trigger = Trigger::MultiVibration {
     frequency: 9,
     amplitudes: [4; 10],
 };
+
+/// Parachute line being pulled down: slight slack, then continuously increasing resistance.
+pub(crate) fn line(level: u8) -> Option<Trigger> {
+    let (start_strength, end_strength) = match level {
+        0 => return None,
+        1 => (1, 3),
+        2 => (1, 5),
+        _ => (2, 7),
+    };
+    Some(Trigger::Slope { start: 2, end: 9, start_strength, end_strength })
+}
+
+/// The canopy catches the air: a tug at both lines, 1 light to 3 strong.
+pub(crate) fn canopy(level: u8) -> Trigger {
+    Trigger::MultiVibration { frequency: 8, amplitudes: [[0, 3, 5, 8][usize::from(level.min(3))]; 10] }
+}
 
 /// Nozzle lever at the pump, selected instead of the pump vibration: a light spring with
 /// constant strength over the full R2 travel, so that it has no click point (a real lever is not a

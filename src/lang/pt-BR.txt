@@ -132,7 +132,6 @@ Bite: jolt = Fisgada: tranco
 A light tremble: too early. A strong jolt: press R2. = Tremor leve: cedo demais. Tranco forte: aperte R2.
 Cutting the line: two snips = Cortar a linha: dois toques
 When you cut the line with circle. = Quando você corta a linha com círculo.
-Planes and helicopters = Aviões e helicópteros
 Take-off: R2 buzz = Decolagem: vibração R2
 The engine at full throttle, until the plane is fast. = O motor a toda, até o avião ganhar velocidade.
 Engine start: R2 = Partida do motor: R2

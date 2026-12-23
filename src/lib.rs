@@ -6,6 +6,7 @@
 
 mod abs;
 mod ammo;
+mod chute;
 mod cost;
 mod feel;
 mod fishing;
@@ -84,7 +85,8 @@ pub(crate) fn now() -> feel::Now {
     };
     let ms = unsafe { GetTickCount64() };
     let kickdown = feel::KICK.lock().unwrap_or_else(|e| e.into_inner()).step(pulls[1], zone, ms);
-    feel::Now { paused: paused(), wheel, brake_at_end, kickdown, gym: gym::now(now.titles, now.in_vehicle, pulls), hit: gym::hit(), fishing: fishing::now(now.titles, now.in_vehicle, pulls), ..now }
+    let (chute, opens) = chute::now();
+    feel::Now { paused: paused(), wheel, brake_at_end, kickdown, chute, opens, gym: gym::now(now.titles, now.in_vehicle, pulls), hit: gym::hit(), fishing: fishing::now(now.titles, now.in_vehicle, pulls), ..now }
 }
 
 static SCRIPT: AtomicUsize = AtomicUsize::new(0);
@@ -226,6 +228,7 @@ unsafe extern "C" fn script() {
             let part = cost::Timed::start(cost::Site::Fishing);
             fishing::poll(api, weapon);
             drop(part);
+            chute::poll(api, title::driving());
             watch::poll(api);
             update::poll(api);
         }

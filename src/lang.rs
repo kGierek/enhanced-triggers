@@ -225,6 +225,11 @@ pub(crate) const LATER: &[&str] = &[
     "These do not work together. Off now: {}",
     "On again: {}",
     "Does nothing until this is on: {}",
+    "Planes, helicopters, parachute",
+    "Parachute: L2 and R2 resistance",
+    "L2 pulls the left line down, R2 the right one: heavier the further you pull.",
+    "Parachute opens: jolt",
+    "A tug in both triggers as the canopy catches the air.",
 ];
 
 #[cfg(test)]

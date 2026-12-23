@@ -132,7 +132,6 @@ Bite: jolt = Клювання: поштовх
 A light tremble: too early. A strong jolt: press R2. = Легке тремтіння: зарано. Сильний поштовх: тисни R2.
 Cutting the line: two snips = Обрізання волосіні: два клацання
 When you cut the line with circle. = Коли обрізаєш волосінь колом.
-Planes and helicopters = Літаки та гелікоптери
 Take-off: R2 buzz = Зліт: вібрація R2
 The engine at full throttle, until the plane is fast. = Двигун на повному газі, поки літак не розженеться.
 Engine start: R2 = Запуск двигуна: R2

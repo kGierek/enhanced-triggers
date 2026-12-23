@@ -133,6 +133,8 @@ pub(crate) const WATER_LIGHT: usize = 104;
 pub(crate) const WATER_COLOUR: usize = 105;
 pub(crate) const WATER_SWIM: usize = 106;
 pub(crate) const WATER_BOAT: usize = 107;
+pub(crate) const CHUTE: usize = 108;
+pub(crate) const CHUTE_JOLT: usize = 109;
 
 /// The gas pedal's resistance only while the car pulls away: a choice of [`GAS`].
 const PULLING_AWAY: u8 = 3;
@@ -153,7 +155,7 @@ const WATER_COLOURS: [usize; WATER_NAMES.len()] = [6, 7, 8];
 const LIGHTS: &[&str] = &["low health", "police chase", "lightning", "adrenaline", "flashlight", "driving"];
 const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "off"];
 
-pub(crate) const CHOICES: [Choice; 108] = [
+pub(crate) const CHOICES: [Choice; 110] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -270,6 +272,8 @@ pub(crate) const CHOICES: [Choice; 108] = [
     choice("underwater_colour", "Underwater: colour", WATER_NAMES, 0, "The colour of the water."),
     choice("underwater_swimming", "Also while swimming", SWITCH, 0, "At the surface too."),
     choice("underwater_boat", "Also in a boat", SWITCH, 0, "In boats, on jet skis and in whatever you paddle too."),
+    choice("parachute_lines", "Parachute: L2 and R2 resistance", &["off", "light", "medium", "firm"], 1, "L2 pulls the left line down, R2 the right one: heavier the further you pull."),
+    choice("parachute_jolt", "Parachute opens: jolt", BUZZES, 2, "A tug in both triggers as the canopy catches the air."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -444,6 +448,8 @@ pub(crate) fn options() -> Options {
         rod: on(ROD),
         bite: value(BITE),
         line_cut: on(LINE_CUT),
+        chute: value(CHUTE),
+        chute_jolt: value(CHUTE_JOLT),
         levers: value(LEVERS),
         plane_engine: value(PLANE_ENGINE),
         air_start: on(AIR_START),
@@ -646,7 +652,7 @@ pub(crate) enum Mark {
 /// What each release added or changed against the one before (0.2.5 against
 /// 0.2.4), oldest first. An ini written by an older version than the release
 /// shows the mark; a first start shows none.
-const MARKS: [(usize, Mark, &str); 52] = [
+const MARKS: [(usize, Mark, &str); 54] = [
     (GAS, Mark::Changed, "0.2.5"),
     (BOAT_GAS, Mark::Changed, "0.2.5"),
     (BOAT_ENGINE, Mark::Changed, "0.2.5"),
@@ -699,6 +705,8 @@ const MARKS: [(usize, Mark, &str); 52] = [
     (WATER_BOAT, Mark::New, "0.2.5"),
     (ABS, Mark::New, "0.2.5"),
     (BRAKE_FROM, Mark::New, "0.2.5"),
+    (CHUTE, Mark::New, "0.2.5"),
+    (CHUTE_JOLT, Mark::New, "0.2.5"),
 ];
 
 /// Marked and not looked at in the menu yet: the ini's `unseen`.
@@ -1364,7 +1372,7 @@ mod tests {
     #[test]
     fn new_and_changed_wait_until_seen() {
         let now = || (0..CHOICES.len()).filter(|&i| mark(i).is_some()).collect::<Vec<_>>();
-        let all = vec![GAS, BOAT_GAS, GYM_STRENGTH, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM];
+        let all = vec![GAS, BOAT_GAS, GYM_STRENGTH, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT];
         let sorted = |mut v: Vec<usize>| { v.sort(); v };
         // A first start: nothing is marked, and the file says what wrote it.
         as_if_loaded(None);
@@ -1382,9 +1390,9 @@ mod tests {
         // Seen ones stay seen after saving; the others stay marked, the version now 0.2.5.
         assert!(see(GAS) && !see(GAS) && see(PEDAL_LIGHT));
         let kept = text();
-        assert!(kept.contains("\r\nunseen = abs_pulse, brake_free_travel, boat_throttle, boat_engine_buzz, gym_strength, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button, boat_light, healed_colour, light_priority_5, light_priority_6, lightning_colour, adrenaline_colour, death_colour, light_bar_brightness, storm_dark, plane_light, helicopter_light, throttle_r2_colour, throttle_l2_colour, beacon_colour, underwater_light, underwater_colour, underwater_swimming, underwater_boat\r\n"), "{kept}");
+        assert!(kept.contains("\r\nunseen = abs_pulse, brake_free_travel, boat_throttle, boat_engine_buzz, gym_strength, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button, boat_light, healed_colour, light_priority_5, light_priority_6, lightning_colour, adrenaline_colour, death_colour, light_bar_brightness, storm_dark, plane_light, helicopter_light, throttle_r2_colour, throttle_l2_colour, beacon_colour, underwater_light, underwater_colour, underwater_swimming, underwater_boat, parachute_lines, parachute_jolt\r\n"), "{kept}");
         as_if_saved_and_loaded();
-        assert_eq!(now(), sorted(vec![BOAT_GAS, GYM_STRENGTH, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM]));
+        assert_eq!(now(), sorted(vec![BOAT_GAS, GYM_STRENGTH, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT]));
         assert_eq!(marked(GAS), Some(Mark::Changed), "seen, still what it is");
         // Written by this version: only what it lists; unknown and unmarked keys are nothing.
         as_if_loaded(Some("version = 0.2.5\r\nunseen = throttle, brake, nonsense\r\n"));

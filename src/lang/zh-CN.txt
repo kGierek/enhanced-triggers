@@ -132,7 +132,6 @@ Bite: jolt = 咬钩:顿挫
 A light tremble: too early. A strong jolt: press R2. = 轻微颤动:太早。强烈顿挫:按 R2。
 Cutting the line: two snips = 剪线:两下咔嚓
 When you cut the line with circle. = 用圆圈键剪断鱼线时。
-Planes and helicopters = 飞机和直升机
 Take-off: R2 buzz = 起飞:R2 震动
 The engine at full throttle, until the plane is fast. = 全油门的引擎，直到飞机速度变快。
 Engine start: R2 = 引擎启动:R2

@@ -132,7 +132,6 @@ Bite: jolt = Поклёвка: толчок
 A light tremble: too early. A strong jolt: press R2. = Лёгкая дрожь: рано. Сильный толчок: жми R2.
 Cutting the line: two snips = Обрезка лески: два щелчка
 When you cut the line with circle. = Когда обрезаешь леску кругом.
-Planes and helicopters = Самолёты и вертолёты
 Take-off: R2 buzz = Взлёт: вибрация R2
 The engine at full throttle, until the plane is fast. = Двигатель на полном газу, пока самолёт не разгонится.
 Engine start: R2 = Запуск двигателя: R2

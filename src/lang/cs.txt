@@ -132,7 +132,6 @@ Bite: jolt = Záběr: trhnutí
 A light tremble: too early. A strong jolt: press R2. = Lehké chvění: příliš brzy. Silné trhnutí: stiskni R2.
 Cutting the line: two snips = Přestřižení vlasce: dvě cvaknutí
 When you cut the line with circle. = Když přestřihneš vlasec kolečkem.
-Planes and helicopters = Letadla a vrtulníky
 Take-off: R2 buzz = Vzlet: vibrace R2
 The engine at full throttle, until the plane is fast. = Motor na plný plyn, dokud letadlo nezrychlí.
 Engine start: R2 = Start motoru: R2

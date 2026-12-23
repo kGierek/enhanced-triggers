@@ -139,6 +139,9 @@ pub(crate) struct Now {
     pub jetski: bool,
     /// Among the bicycles, but with a motor: an electric scooter.
     pub scooter: bool,
+    /// Under a parachute: L2 and R2 pull its lines; it has just caught the air.
+    pub chute: bool,
+    pub opens: bool,
 }
 
 /// L2's and R2's bytes; `None` leaves that trigger to the layer.
@@ -188,6 +191,15 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
             _ if options.rod => fishing.hold.map(|effect| Some(t::encode(effect))),
             _ => now.titles.map(|title| title.map(t::encode)),
         };
+    }
+    // Under a parachute the title gives the triggers nothing.
+    if now.chute && !now.in_vehicle && !now.wheel {
+        if now.opens && options.chute_jolt > 0 {
+            return [Some(t::encode(t::canopy(options.chute_jolt))); 2];
+        }
+        if let Some(line) = t::line(options.chute) {
+            return [Some(t::encode(line)); 2];
+        }
     }
     // The tank is full: the nozzle shuts off with a knock.
     if now.shut_off && !now.in_vehicle && (options.refuel > 0 || options.refuel_lever > 0) {
@@ -1070,6 +1082,38 @@ mod tests {
         let gun = Now { titles: [Some(AIM), Some(Trigger::Weapon { start: 2, end: 6, strength: 3 })], group: t::group::PISTOL, ..boat };
         assert_eq!(get(&gun, o), [Some(t::encode(t::aim_of(gun.group))), Some(t::encode(t::weapon_profile(gun.group).unwrap().r2))]);
         assert_eq!(get(&Now { starting: Some(Start::Car([false; 2])), ..go }, o), [Some(t::encode(t::START_CAR[0])); 2]);
+    }
+
+    /// A parachute's lines: L2 the left one, R2 the right one, heavier the further.
+    #[test]
+    fn a_parachute_has_two_lines() {
+        let o = Options::default();
+        let hangs = Now { titles: [Some(Trigger::Off); 2], chute: true, ..Now::default() };
+        let get = |now: Now, o| wanted(&now, Style::Enhanced, o);
+        let lines = [1, 2, 3].map(|chute| get(hangs, Options { chute, ..o }));
+        assert_eq!(get(hangs, o), lines[0], "light by default");
+        let force = |b: Bytes, zone: usize| if u16::from_le_bytes([b[1], b[2]]) >> zone & 1 == 0 { 0 } else { (u32::from_le_bytes([b[3], b[4], b[5], b[6]]) >> (3 * zone) & 7) + 1 };
+        for (line, end) in lines.iter().zip([3, 5, 7]) {
+            let b = line[0].unwrap();
+            assert_eq!((line[0], b[0], force(b, 0), force(b, 1), force(b, 9)), (line[1], 0x21, 0, 0, end), "both alike, a little slack first");
+            assert!((2..9).all(|z| force(b, z) <= force(b, z + 1)));
+        }
+        let jolts = [0, 1, 2, 3].map(|chute_jolt| get(Now { opens: true, ..hangs }, Options { chute_jolt, ..o }));
+        assert_eq!((jolts[0], jolts[2]), (lines[0], [Some(t::encode(t::canopy(2))); 2]));
+        assert!(jolts[1] != jolts[2] && jolts[2] != jolts[3] && jolts[1][0].unwrap()[0] == 0x26);
+        // Regardless of the weapon in hand and of the strength configured for weapons.
+        let gun = Now { titles: [None, Some(Trigger::Weapon { start: 2, end: 6, strength: 3 })], group: t::group::SMG, ..hangs };
+        assert_eq!(get(gun, Options { strength: [t::Intensity::Weak; 3], ..o }), lines[0]);
+        // Not in the weapon wheel, nor in the pause menu, nor in a vehicle, nor when off.
+        let free = [Some(FREE); 2];
+        assert_eq!(get(Now { wheel: true, opens: true, ..hangs }, o), free);
+        assert_eq!(get(Now { paused: true, opens: true, ..hangs }, o), free);
+        assert_eq!(get(Now { opens: true, ..hangs }, Options { chute: 0, chute_jolt: 0, ..o }), free);
+        assert_eq!(get(hangs, Options { chute: 0, ..o }), free);
+        let car = Now { in_vehicle: true, titles: [Some(BRAKE), Some(NOTCH)], ..Now::default() };
+        assert_eq!(get(Now { chute: true, opens: true, ..car }, o), get(car, o));
+        assert_eq!(wanted(&hangs, Style::Off, o), free);
+        assert_eq!(wanted(&hangs, Style::Game, o), [None; 2]);
     }
 
     /// The sticky bomb: a button under R2, down with a click and up with a push.

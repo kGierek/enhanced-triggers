@@ -89,7 +89,7 @@ const PARTS: [(&str, &[Row]); 23] = [
         Row::Choice(s::PEDALS),
     ]),
     ("Boats", &[Row::Choice(s::BOAT_GAS), Row::Choice(s::BOAT_ENGINE), Row::Choice(s::PADDLE)]),
-    ("Planes and helicopters", &[Row::Choice(s::AIR_START), Row::Choice(s::LEVERS), Row::Choice(s::PLANE_ENGINE), Row::Choice(s::HELI_UP), Row::Choice(s::HELI_DOWN)]),
+    ("Planes, helicopters, parachute", &[Row::Choice(s::AIR_START), Row::Choice(s::LEVERS), Row::Choice(s::PLANE_ENGINE), Row::Choice(s::HELI_UP), Row::Choice(s::HELI_DOWN), Row::Choice(s::CHUTE), Row::Choice(s::CHUTE_JOLT)]),
     ("Gym", &[Row::Choice(s::GYM_STRENGTH), Row::Choice(s::GYM), Row::Choice(s::GYM_BUZZ), Row::Choice(s::GYM_HIT), Row::Choice(s::GYM_LEGS), Row::Choice(s::KETTLEBELL)]),
     ("Fishing", &[Row::Choice(s::ROD), Row::Choice(s::BITE), Row::Choice(s::LINE_CUT)]),
     ("Light bar", &[
@@ -819,7 +819,10 @@ fn draw(menu: &mut Menu, api: &Api) {
         Page::Part(i) => lang::heading(PARTS[i].0),
         Page::Menu => lang::heading("Menu settings"),
     };
-    pen.text(&title, P, 0.014, 0.024, WHITE, 0);
+    // A line too long in some language is written a little smaller.
+    let fit = |text: &str, size: f32, room: f32| size.min(room / lang::width(text).max(1.0));
+    // Capitals are less wide than they are counted.
+    pen.text(&title, P, 0.014, fit(&title, 0.024, LINE * 1.1), WHITE, 0);
     let (lines, ink): ([String; 2], u32) = match menu.problem {
         None => (now_lines(), solid(theme.now)),
         Some(p) => {
@@ -830,8 +833,6 @@ fn draw(menu: &mut Menu, api: &Api) {
             (lang::wrap(tr(text), 0.0), WARN)
         }
     };
-    // A line too long in some language is written a little smaller.
-    let fit = |text: &str, size: f32, room: f32| size.min(room / lang::width(text).max(1.0));
     pen.text(&lines[0], P, 0.045, fit(&lines[0], 0.017, LINE), ink, 0);
     pen.text(&lines[1], P, 0.067, fit(&lines[1], 0.017, LINE), ink, 0);
 
@@ -972,7 +973,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 4), (Page::Part(2), 5), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 12), (Page::Part(8), 3), (Page::Part(9), 6), (Page::Part(10), 4), (Page::Part(11), 5), (Page::Part(12), 2), (Page::Part(13), 6), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Part(17), 7), (Page::Part(18), 4), (Page::Part(19), 11), (Page::Part(20), 4), (Page::Part(21), 2), (Page::Part(22), 4), (Page::Menu, 9)] {
+            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 4), (Page::Part(2), 5), (Page::Part(3), 3), (Page::Part(4), 7), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 12), (Page::Part(8), 3), (Page::Part(9), 6), (Page::Part(10), 4), (Page::Part(11), 5), (Page::Part(12), 2), (Page::Part(13), 6), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Part(17), 7), (Page::Part(18), 4), (Page::Part(19), 11), (Page::Part(20), 4), (Page::Part(21), 2), (Page::Part(22), 4), (Page::Menu, 9)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();
@@ -1227,10 +1228,10 @@ mod tests {
         assert!(!all.contains(" NEW") && !all.contains(" CHANGED"), "{all}");
         // From 0.2.4: the pages with something new, and the new and changed options.
         afresh(Some("throttle = off\r\n"));
-        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, new, None, changed, None, new]);
+        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, new, new, changed, None, new]);
         assert_eq!(marks(PARTS[3].1), [changed, changed, new]);
         assert_eq!(marks(&MENU_ROWS).iter().filter(|m| m.is_some()).count(), 1);
-        assert_eq!(shot().matches(" 0 NEW\n").count(), 5, "Weapons, Light bar, Cars, Motorcycles, Boats");
+        assert_eq!(shot().matches(" 0 NEW\n").count(), 6, "Weapons, Light bar, Cars, Motorcycles, Boats, Planes and the parachute");
         assert!(shot().contains("More options below: 2") && shot().contains("New options below: 1"), "the menu settings");
         at(Page::Main, 9, 2);
         assert!(shot().contains("More options above") && shot().contains("New options above: 1"), "the weapons");
@@ -1262,7 +1263,7 @@ mod tests {
         assert_eq!(marks(PARTS[3].1), [None, None, None]);
         assert!(shot().contains("New default: light, from half"), "still, as long as the game runs");
         press(&[VK_BACK]);
-        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, None, None, changed, None, new]);
+        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, None, new, changed, None, new]);
         // Saved and loaded again: what was seen stays seen.
         assert!(MENU.lock().unwrap().dirty);
         settings::as_if_saved_and_loaded();

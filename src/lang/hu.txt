@@ -132,7 +132,6 @@ Bite: jolt = Kapás: rántás
 A light tremble: too early. A strong jolt: press R2. = Enyhe remegés: túl korán. Erős rántás: nyomd meg az R2-t.
 Cutting the line: two snips = Zsinór elvágása: két csattanás
 When you cut the line with circle. = Ha a körrel elvágod a zsinórt.
-Planes and helicopters = Repülők és helikopterek
 Take-off: R2 buzz = Felszállás: R2 rezgés
 The engine at full throttle, until the plane is fast. = A motor teljes gázon, amíg a repülő fel nem gyorsul.
 Engine start: R2 = Motor indítása: R2

@@ -132,7 +132,6 @@ Bite: jolt = 입질: 충격
 A light tremble: too early. A strong jolt: press R2. = 가벼운 떨림: 너무 이름. 강한 충격: R2를 누르세요.
 Cutting the line: two snips = 낚싯줄 자르기: 두 번 싹둑
 When you cut the line with circle. = 동그라미로 낚싯줄을 자를 때.
-Planes and helicopters = 비행기와 헬리콥터
 Take-off: R2 buzz = 이륙: R2 진동
 The engine at full throttle, until the plane is fast. = 비행기가 빨라질 때까지 풀 스로틀의 엔진.
 Engine start: R2 = 엔진 시동: R2

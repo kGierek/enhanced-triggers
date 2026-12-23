@@ -132,7 +132,6 @@ Bite: jolt = मछली का काटना: झटका
 A light tremble: too early. A strong jolt: press R2. = हल्की कंपकंपी: बहुत जल्दी। तेज़ झटका: R2 दबाएँ।
 Cutting the line: two snips = डोरी काटना: दो कट
 When you cut the line with circle. = जब आप सर्कल से डोरी काटते हैं।
-Planes and helicopters = विमान और हेलिकॉप्टर
 Take-off: R2 buzz = टेक-ऑफ़: R2 कंपन
 The engine at full throttle, until the plane is fast. = पूरे थ्रॉटल पर इंजन, जब तक विमान तेज़ न हो जाए।
 Engine start: R2 = इंजन स्टार्ट: R2

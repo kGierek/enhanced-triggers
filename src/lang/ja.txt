@@ -132,7 +132,6 @@ Bite: jolt = アタリ:衝撃
 A light tremble: too early. A strong jolt: press R2. = 軽い震え:まだ早い。強い衝撃:R2を押す。
 Cutting the line: two snips = 糸を切る:2回のパチン
 When you cut the line with circle. = ○ボタンで糸を切るとき。
-Planes and helicopters = 飛行機とヘリコプター
 Take-off: R2 buzz = 離陸:R2の振動
 The engine at full throttle, until the plane is fast. = 飛行機が速くなるまで、全開のエンジン。
 Engine start: R2 = エンジン始動:R2

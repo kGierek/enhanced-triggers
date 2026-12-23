@@ -132,7 +132,6 @@ Bite: jolt = Abboccata: strattone
 A light tremble: too early. A strong jolt: press R2. = Tremolio leggero: troppo presto. Strattone forte: premi R2.
 Cutting the line: two snips = Taglio della lenza: due colpi
 When you cut the line with circle. = Quando tagli la lenza con cerchio.
-Planes and helicopters = Aerei ed elicotteri
 Take-off: R2 buzz = Decollo: vibrazione R2
 The engine at full throttle, until the plane is fast. = Il motore a tutto gas, finché l'aereo non prende velocità.
 Engine start: R2 = Avvio del motore: R2
