@@ -112,6 +112,7 @@ pub(crate) const PLACE_2: usize = 83;
 pub(crate) const PLACE_3: usize = 84;
 pub(crate) const PLACE_4: usize = 85;
 pub(crate) const LIGHT_BASE: usize = 86;
+pub(crate) const LIGHT_BAR: usize = 87;
 
 /// As `light::PALETTE`.
 const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white", "off"];
@@ -119,7 +120,7 @@ const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "green", "cyan", "blu
 const LIGHTS: &[&str] = &["low health", "police chase", "flashlight", "driving"];
 const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white", "off"];
 
-pub(crate) const CHOICES: [Choice; 87] = [
+pub(crate) const CHOICES: [Choice; 88] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -214,6 +215,7 @@ pub(crate) const CHOICES: [Choice; 87] = [
     choice("light_priority_3", "3rd place", LIGHTS, 2, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
     choice("light_priority_4", "4th place", LIGHTS, 3, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
     choice("light_bar_colour", "Default colour", WITH_LAUNCHER, 0, "What the bar shows while no effect does. Launcher's: the one your launcher shows."),
+    choice("light_bar", "Light bar", &["on", "launcher's", "off"], 0, "On: the effects below. Launcher's: this mod leaves the bar alone. Off: always dark. The last two whatever is chosen below."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -370,15 +372,20 @@ pub(crate) fn options() -> Options {
     }
 }
 
+/// Whether the light bar's effects are shown at all: `light_bar` on.
+fn lights() -> bool {
+    value(LIGHT_BAR) == 0
+}
+
 /// The light bar at full gas or brake: 0 off, 1 it dims, 2 it goes dark. Not a
 /// trigger's: kept out of [`Options`].
 pub(crate) fn pedal_light() -> u8 {
-    value(PEDAL_LIGHT)
+    if lights() { value(PEDAL_LIGHT) } else { 0 }
 }
 
 /// The light bar by the engine's speed: 0 off, 1 the shift light, 2 the colours, 3 both.
 pub(crate) fn rpm_light() -> u8 {
-    value(RPM_LIGHT)
+    if lights() { value(RPM_LIGHT) } else { 0 }
 }
 
 /// The colours of the light bar's options.
@@ -394,29 +401,38 @@ pub(crate) fn light_look() -> crate::light::Look {
         weak: of(WEAK_COLOUR),
         police: [of(POLICE_FIRST), of(POLICE_SECOND)],
         torch: of(TORCH_COLOUR),
-        base: or_theirs(LIGHT_BASE),
+        base: light_base(),
         order: PLACES.map(|p| crate::light::EFFECTS[usize::from(value(p)).min(3)]),
+    }
+}
+
+/// The bar while nothing else is shown; None: the launcher's own.
+fn light_base() -> Option<[u8; 3]> {
+    match value(LIGHT_BAR) {
+        0 => value(LIGHT_BASE).checked_sub(1).map(|v| crate::light::PALETTE[usize::from(v).min(9)]),
+        1 => None,
+        _ => Some([0; 3]),
     }
 }
 
 /// The light bar while the police are after the player.
 pub(crate) fn police_light() -> bool {
-    value(POLICE_LIGHT) != 0
+    lights() && value(POLICE_LIGHT) != 0
 }
 
 /// The light bar while the flashlight is on.
 pub(crate) fn torch_light() -> bool {
-    value(TORCH_LIGHT) != 0
+    lights() && value(TORCH_LIGHT) != 0
 }
 
 /// The percentage of health the light bar pulses under; None: off.
 pub(crate) fn weak_light() -> Option<i32> {
-    [None, Some(20), Some(30), Some(40)][usize::from(value(WEAK_LIGHT)).min(3)]
+    [None, Some(20), Some(30), Some(40)][usize::from(value(WEAK_LIGHT)).min(3)].filter(|_| lights())
 }
 
 /// Whether the mod does anything with the light bar.
 pub(crate) fn any_light() -> bool {
-    pedal_light() != 0 || rpm_light() != 0 || police_light() || torch_light() || weak_light().is_some() || value(LIGHT_BASE) != 0
+    pedal_light() != 0 || rpm_light() != 0 || police_light() || torch_light() || weak_light().is_some() || light_base().is_some()
 }
 
 /// Whether to ask GitHub for a newer version at start-up (update.rs).
@@ -437,7 +453,7 @@ pub(crate) enum Mark {
 /// What each release added or changed against the one before (0.2.5 against
 /// 0.2.4), oldest first. An ini written by an older version than the release
 /// shows the mark; a first start shows none.
-const MARKS: [(usize, Mark, &str); 27] = [
+const MARKS: [(usize, Mark, &str); 28] = [
     (GAS, Mark::Changed, "0.2.5"),
     (BOAT_GAS, Mark::Changed, "0.2.5"),
     (REV_LIMIT, Mark::New, "0.2.5"),
@@ -465,6 +481,7 @@ const MARKS: [(usize, Mark, &str); 27] = [
     (PLACE_3, Mark::New, "0.2.5"),
     (PLACE_4, Mark::New, "0.2.5"),
     (LIGHT_BASE, Mark::New, "0.2.5"),
+    (LIGHT_BAR, Mark::New, "0.2.5"),
 ];
 
 /// Marked and not looked at in the menu yet: the ini's `unseen`.
@@ -796,6 +813,23 @@ mod tests {
     }
 
     #[test]
+    fn the_whole_light_bar_off_or_the_launchers() {
+        reset();
+        for i in [PEDAL_LIGHT, POLICE_LIGHT, TORCH_LIGHT, WEAK_LIGHT, LIGHT_BASE] {
+            step(i, 1);
+        }
+        let all = || (pedal_light(), rpm_light(), police_light(), torch_light(), weak_light(), light_look().base, any_light());
+        assert_eq!(all(), (1, 0, true, true, Some(20), Some(crate::light::RED), true));
+        step(LIGHT_BAR, 1);
+        assert_eq!(all(), (0, 0, false, false, None, None, false), "the launcher's");
+        step(LIGHT_BAR, 1);
+        assert_eq!(all(), (0, 0, false, false, None, Some([0; 3]), true), "dark");
+        step(LIGHT_BAR, 1);
+        assert_eq!(all().0, 1, "what was chosen is kept");
+        reset();
+    }
+
+    #[test]
     fn the_light_bar_shows_one_at_a_time() {
         reset();
         assert!(!step(PEDAL_LIGHT, 1));
@@ -818,7 +852,7 @@ mod tests {
     #[test]
     fn new_and_changed_wait_until_seen() {
         let now = || (0..CHOICES.len()).filter(|&i| mark(i).is_some()).collect::<Vec<_>>();
-        let all = vec![GAS, BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE];
+        let all = vec![GAS, BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR];
         let sorted = |mut v: Vec<usize>| { v.sort(); v };
         // A first start: nothing is marked, and the file says what wrote it.
         as_if_loaded(None);
@@ -836,9 +870,9 @@ mod tests {
         // Seen ones stay seen after saving; the others stay marked, the version now 0.2.5.
         assert!(see(GAS) && !see(GAS) && see(PEDAL_LIGHT));
         let kept = text();
-        assert!(kept.contains("\r\nunseen = boat_throttle, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour\r\n"), "{kept}");
+        assert!(kept.contains("\r\nunseen = boat_throttle, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar\r\n"), "{kept}");
         as_if_saved_and_loaded();
-        assert_eq!(now(), sorted(vec![BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE]));
+        assert_eq!(now(), sorted(vec![BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR]));
         assert_eq!(marked(GAS), Some(Mark::Changed), "seen, still what it is");
         // Written by this version: only what it lists; unknown and unmarked keys are nothing.
         as_if_loaded(Some("version = 0.2.5\r\nunseen = throttle, brake, nonsense\r\n"));
