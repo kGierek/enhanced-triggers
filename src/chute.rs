@@ -10,8 +10,9 @@ use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use crate::ammo::PLAYER_PED_ID;
 use crate::vh::Api;
 
-/// GET_PED_PARACHUTE_STATE (ped) -> int, identified by name in ViceHook's and VISE's lists. In GTA V:
-/// -1 none, 0 parachute on the back, 1 opening, 2 open, 3 falling without a parachute.
+/// GET_PED_PARACHUTE_STATE (ped) -> int, identified by name in ViceHook's and VISE's lists. Values as
+/// in GTA V (confirmed by a jump in game): -1 none, 0 falling with a parachute on the back,
+/// 1 opening, 2 open, 3 parachute discarded.
 const STATE: u64 = 0x8336_8649_8630_267D;
 /// IS_PED_IN_PARACHUTE_FREE_FALL (ped) -> bool: for the log only.
 const FREE_FALL: u64 = 0xF0E3_EDFF_8231_7425;
@@ -20,8 +21,11 @@ const SPEED: u64 = 0x5ACC_207E_0494_5AEF;
 
 const OPENS: i32 = 1;
 const OPEN: i32 = 2;
-/// The canopy catches the air: the player decelerates at this rate (m/s²).
-const CAUGHT: f32 = 10.0;
+/// The canopy catches the air: the player decelerates at this rate (m/s²), over this period (ms). In a
+/// jump measured in game it was open 1.6 s after the cord was pulled, and sustained deceleration began
+/// only then; a short dip at 0.8 s (26 to 24 m/s) is not the canopy catching the air.
+const CAUGHT: f32 = 15.0;
+const OVER: u64 = 200;
 /// How long that is felt (ms).
 const JOLT: u64 = 350;
 /// The state is asked this often (ms); every frame while it opens.
@@ -33,7 +37,7 @@ struct Canopy {
     /// Since when there is one, and when it caught the air.
     since: u64,
     caught: Option<u64>,
-    /// The player's fall speed over the last quarter of a second.
+    /// The player's fall speed over the most recent period.
     past: Vec<(u64, f32)>,
 }
 
@@ -56,8 +60,8 @@ impl Canopy {
         }
         self.state = state;
         if self.caught.is_none() {
-            self.past.retain(|p| ms.saturating_sub(p.0) <= 250);
-            let slows = self.past.iter().rev().find(|p| ms.saturating_sub(p.0) >= 80).map(|&(at, was)| (was - speed) * 1000.0 / ms.saturating_sub(at) as f32);
+            self.past.retain(|p| ms.saturating_sub(p.0) <= OVER + 150);
+            let slows = self.past.iter().rev().find(|p| ms.saturating_sub(p.0) >= OVER).map(|&(at, was)| (was - speed) * 1000.0 / ms.saturating_sub(at) as f32);
             self.past.push((ms, speed));
             if state == OPEN || slows.is_some_and(|s| s >= CAUGHT) {
                 self.caught = Some(ms);
@@ -173,7 +177,11 @@ mod tests {
         let all = || (0..12_000).step_by(20).map(|ms| (ms, state(ms), speed(ms)));
         let (lines, jolts) = run(all());
         assert_eq!((lines[0], *lines.last().unwrap()), (1000, 8980));
-        assert!((1520..1620).contains(&jolts[0]) && jolts.last().unwrap() - jolts[0] < JOLT && jolts.len() == 18, "{jolts:?}");
+        assert!((1580..1720).contains(&jolts[0]) && jolts.last().unwrap() - jolts[0] < JOLT && jolts.len() == 18, "{jolts:?}");
+        // A jump recorded in game, from a helicopter close to the ground: speed sampled every tenth of a second.
+        const HIS: [f32; 26] = [22., 23., 24., 25., 25., 25., 26., 26., 24., 24., 24., 25., 25., 25., 25., 24., 23., 22., 21., 20., 19., 18., 18., 17., 17., 17.];
+        let (lines, jolts) = run((0..2600).step_by(20).map(|ms| (ms, if ms < 1560 { 1 } else { 2 }, HIS[ms as usize / 100])));
+        assert_eq!((lines[0], jolts[0]), (0, 1560), "as it is open, not at the dip");
         // Opened slowly, just off a roof: once it is open. The same where no speed is told.
         for slow in [|_: u64| 9.0, |_: u64| f32::NAN] {
             let (_, jolts) = run((0..12_000).step_by(20).map(|ms| (ms, state(ms), slow(ms))));
