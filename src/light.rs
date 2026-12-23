@@ -205,11 +205,23 @@ const SHIFTED: f32 = 0.87;
 pub(crate) const APART_T: f32 = 0.04;
 pub(crate) const STEP: Duration = Duration::from_millis(60);
 
+/// Whether it has gears to shift: not in the air, whatever the title counts there, and
+/// a boat only where it has more than one.
+pub(crate) fn geared(now: &Now, engine: Option<Engine>) -> bool {
+    let top = engine.map_or(0, |e| e.top);
+    match now.kind {
+        Kind::Plane | Kind::Helicopter => false,
+        Kind::Boat => top > 1,
+        _ if now.jetski => top > 1,
+        _ => top != 1,
+    }
+}
+
 /// `mode`: 0 off, 1 the shift light, 2 the colours, 3 both.
 pub(crate) fn rev(now: &Now, engine: Option<Engine>, mode: u8) -> Option<Rev> {
     let drives = now.in_vehicle && !now.paused && !now.kayak && !now.inflatable && now.kind != Kind::Bicycle;
     let e = engine.filter(|e| mode != 0 && drives && e.rpm > 0.0 && e.redline > e.idle && e.redline > 0.0)?;
-    let geared = matches!(now.kind, Kind::Other | Kind::Motorcycle) && !now.jetski && e.top != 1;
+    let geared = geared(now, engine);
     let up = geared && (1..e.top).contains(&e.gear);
     let share = e.rpm / e.redline;
     Some(Rev {
@@ -382,6 +394,9 @@ mod tests {
         // A boat has one gear: the colours, never the shift light.
         let boat = rev(&Now { kind: Kind::Boat, ..now }, Some(Engine { rpm: 7900.0, redline: 8000.0, idle: 500.0, gear: 1, top: 1 }), 3).unwrap();
         assert!(boat.t.unwrap() > 0.9 && boat.near.is_none() && boat.flat.unwrap() > 0.9, "{boat:?}");
+        // One with gears is as a car.
+        let boat = rev(&Now { kind: Kind::Boat, ..now }, e(6800.0, 1), 1).unwrap();
+        assert!(boat.near.is_some() && boat.flat.is_none());
         // A plane's gears are nothing to shift; a car in its top gear has some.
         assert!(rev(&Now { kind: Kind::Plane, ..now }, e(6800.0, 1), 1).unwrap().near.is_none());
         assert!(rev(&now, e(6800.0, 5), 1).unwrap().flat.is_none());

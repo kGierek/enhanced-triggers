@@ -118,6 +118,8 @@ struct By {
     /// The engine's speed, for the light bar (`rpm_light`).
     rev: Option<light::Rev>,
     look: light::Look,
+    /// It has gears to shift (see [`light::geared`]).
+    geared: bool,
     /// The police, the flashlight, low health.
     seen: crate::watch::Seen,
 }
@@ -126,8 +128,9 @@ impl By {
     fn live(at: Instant) -> By {
         let now = crate::now();
         let want = feel::wanted(&now, crate::settings::style(), crate::settings::options());
-        let rev = light::rev(&now, crate::telemetry::engine(), crate::settings::rpm_light());
-        By { at, now, want, level: crate::settings::pedal_light(), owner: owner(), fresh: crate::pad::pulls_fresh(500), rev, look: crate::settings::light_look(), seen: crate::watch::now() }
+        let engine = crate::telemetry::engine();
+        let rev = light::rev(&now, engine, crate::settings::rpm_light());
+        By { at, now, want, level: crate::settings::pedal_light(), owner: owner(), fresh: crate::pad::pulls_fresh(500), rev, look: crate::settings::light_look(), geared: light::geared(&now, engine), seen: crate::watch::now() }
     }
 }
 
@@ -508,7 +511,7 @@ impl Out {
         });
         // In a boat and in the air the throttle is full for most of the way.
         let p = p.filter(|_| match by.look.air {
-            _ if !matches!(by.now.kind, crate::ride::Kind::Boat | crate::ride::Kind::Plane | crate::ride::Kind::Helicopter) => true,
+            _ if !matches!(by.now.kind, crate::ride::Kind::Boat | crate::ride::Kind::Plane | crate::ride::Kind::Helicopter) || by.geared => true,
             0 => false,
             1 => self.full.is_none_or(|(_, since)| by.at.saturating_duration_since(since) < light::FEW),
             _ => true,
@@ -1494,7 +1497,7 @@ mod tests {
     /// own triggers: `ms` after `T0`.
     fn full(ms: u64) -> By {
         let now = feel::Now { in_vehicle: true, rolls: crate::ride::Rolls::Forward, pulls: [0, 255], ..feel::Now::default() };
-        By { at: t0() + Duration::from_millis(ms), now, want: [None; 2], level: 2, owner: None, fresh: true, rev: None, look: light::Look::default(), seen: Default::default() }
+        By { at: t0() + Duration::from_millis(ms), now, want: [None; 2], level: 2, owner: None, fresh: true, rev: None, look: light::Look::default(), geared: false, seen: Default::default() }
     }
 
     fn let_go(by: By) -> By {
@@ -1886,6 +1889,8 @@ mod tests {
             assert_eq!(colours(&sent(&mut out, 6000, 9000, fly)), few, "{len}: again");
             let mut out = lit_pad(id, len, c);
             assert!(sent(&mut out, 0, 2000, |ms| By { look: light::Look { air: 0, ..look }, ..fly(ms) }).is_empty());
+            let mut boat = lit_pad(id, len, c);
+            assert!(sent(&mut boat, 0, 5000, |ms| By { look: light::Look { air: 0, ..look }, geared: true, ..fly(ms) }).len() > 15, "{len}: a boat with gears");
             assert!(sent(&mut out, 2000, 7000, |ms| By { look: light::Look { air: 2, ..look }, ..fly(ms) }).len() > 15);
             // A bar the layer keeps black blinks too, and is black again.
             let mut out = lit_pad(id, len, c);
