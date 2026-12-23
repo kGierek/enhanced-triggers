@@ -185,12 +185,20 @@ fn heartbeat(rgb: [u8; 3], since: Duration) -> [u8; 3] {
 /// How long a lightning's light takes to fade.
 pub(crate) const BOLT: Duration = Duration::from_millis(720);
 
-/// `bolt` at once (half of it, where it is a faint one), fading into `under` in steps.
+/// `bolt` at once (half of it, where it is a faint one), fading into the dark in steps, then
+/// `under` comes back. The two never mix: white over the red of high revs would be pink.
 fn fade(bolt: [u8; 3], under: [u8; 3], strong: bool, since: Duration) -> [u8; 3] {
-    const STEP: u128 = 60;
-    let t = ((since.as_millis() / STEP * STEP) as f32 / BOLT.as_millis() as f32).min(1.0);
-    let share = (1.0 - t) * (1.0 - t) * if strong { 1.0 } else { 0.5 };
-    std::array::from_fn(|i| (f32::from(under[i]) + (f32::from(bolt[i]) - f32::from(under[i])) * share).round() as u8)
+    const STEP: u64 = 60;
+    const DARK: u64 = 480;
+    let end = BOLT.as_millis() as u64;
+    let ms = (since.as_millis() as u64 / STEP * STEP).min(end);
+    let (rgb, share) = if ms < DARK {
+        let left = 1.0 - ms as f32 / DARK as f32;
+        (bolt, left * left * if strong { 1.0 } else { 0.5 })
+    } else {
+        (under, (ms - DARK) as f32 / (end - DARK) as f32)
+    };
+    rgb.map(|v| (f32::from(v) * share).round() as u8)
 }
 
 /// `rgb` swelling and fading once in 1.6 s, in steps, bright first.
@@ -464,12 +472,14 @@ mod tests {
     }
 
     #[test]
-    fn a_lightning_fades_into_what_was_there() {
-        let at = |strong, ms| fade([200, 200, 200], [0, 100, 0], strong, Duration::from_millis(ms));
-        assert_eq!((at(true, 0), at(false, 0)), ([200; 3], [100, 150, 100]));
-        assert!(at(true, 180)[0] < 200 && at(true, 180)[0] > at(true, 360)[0]);
-        assert_eq!(at(true, 720), [0, 100, 0]);
-        assert_eq!(at(true, 5000), [0, 100, 0]);
+    fn a_lightning_goes_dark_then_what_was_there_comes_back() {
+        let at = |strong, ms| fade([200, 200, 200], [240, 0, 0], strong, Duration::from_millis(ms));
+        assert_eq!((at(true, 0), at(false, 0)), ([200; 3], [100; 3]));
+        let all: Vec<_> = (0..9).map(|i| at(true, i * 60)).collect();
+        assert!(all.windows(2).all(|w| w[1][0] < w[0][0]) && all[8] == [0; 3], "{all:?}");
+        assert_eq!([540, 600, 719, 720, 5000].map(|ms| at(true, ms)), [[60, 0, 0], [120, 0, 0], [180, 0, 0], [240, 0, 0], [240, 0, 0]]);
+        // Never between the two colours.
+        assert!((0..900).all(|ms| { let [r, g, b] = at(ms % 2 == 0, ms); g == b && (g == r || g == 0) }));
     }
 
     #[test]
