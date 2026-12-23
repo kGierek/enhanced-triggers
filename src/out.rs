@@ -126,6 +126,8 @@ struct By {
     water: Option<([u8; 3], bool)>,
     /// What the pad itself says its L2 and R2 play (see [`crate::pad::plays`]).
     plays: Option<[u8; 2]>,
+    /// The player lights show the stars: none, all off (a player's number looks like one).
+    starry: bool,
 }
 
 /// What the pad has to say of an effect it was sent: its kind; None: not one of ours.
@@ -166,7 +168,7 @@ impl By {
         let (flown, craft) = light::craft(&now, engine, crate::ride::speed_share(), crate::settings::craft_light(&now));
         let rev = light::rev(&now, engine, crate::settings::rpm_light()).or(flown);
         let seen = crate::watch::now();
-        By { at, now, want, level: crate::settings::pedal_light(), owner: owner(), fresh: crate::pad::pulls_fresh(500), rev, look: crate::settings::light_look(), craft, seen, water: crate::settings::water_light(&now, seen.water), plays: crate::pad::plays(100).map(|p| p.map(|(kind, _)| kind)) }
+        By { at, now, want, level: crate::settings::pedal_light(), owner: owner(), fresh: crate::pad::pulls_fresh(500), rev, look: crate::settings::light_look(), craft, seen, water: crate::settings::water_light(&now, seen.water), plays: crate::pad::plays(100).map(|p| p.map(|(kind, _)| kind)), starry: crate::settings::stars() }
     }
 }
 
@@ -442,7 +444,7 @@ impl Out {
         let seen = by.seen;
         if self.own == 0 || by.owner.is_some() || by.now.paused || seen.stars == 0 {
             self.stars = None;
-            return None;
+            return (self.own != 0 && by.owner.is_none() && by.starry).then_some(0x20);
         }
         let since = match self.stars {
             Some((n, lost, since)) if (n, lost) == (seen.stars, seen.lost) => since,
@@ -1694,7 +1696,7 @@ mod tests {
     /// own triggers: `ms` after `T0`.
     fn full(ms: u64) -> By {
         let now = feel::Now { in_vehicle: true, rolls: crate::ride::Rolls::Forward, pulls: [0, 255], ..feel::Now::default() };
-        By { at: t0() + Duration::from_millis(ms), now, want: [None; 2], level: 2, owner: None, fresh: true, rev: None, look: light::Look::default(), craft: None, seen: Default::default(), water: None, plays: None }
+        By { at: t0() + Duration::from_millis(ms), now, want: [None; 2], level: 2, owner: None, fresh: true, rev: None, look: light::Look::default(), craft: None, seen: Default::default(), water: None, plays: None, starry: false }
     }
 
     fn let_go(by: By) -> By {
@@ -1945,6 +1947,30 @@ mod tests {
         // Another mod has the bar: nothing.
         let mut out = lit_pad(2, 64, 1);
         assert!(sent(&mut out, 0, 1000, |ms| By { owner: Some("DualSense+"), ..rev(ms, Some(1.0), Some(1.0)) }).is_empty());
+    }
+
+    /// With the stars on, no star is no light: the layer's number of the player looks like one.
+    #[test]
+    fn no_star_is_no_small_light() {
+        let _one = serial();
+        for (id, len, c) in SIZES {
+            let leds = |r: &[u8]| (r[c + 1] & LEDS != 0).then(|| r[c + 43] & 0x1F);
+            let free = |ms| By { starry: true, ..let_go(full(ms)) };
+            let mut out = lit_pad(id, len, c);
+            out.leds_theirs = 4;
+            let r = sent(&mut out, 0, 1000, free);
+            assert_eq!((r.len(), leds(&r[0].1)), (1, Some(0)), "{len}: off, once");
+            // The layer sets its number again: not with it.
+            let mut r = blank(id == 0x31, len);
+            (r[c + 1], r[c + 43]) = (LEDS, 4);
+            out.take(&mut r, c, &free(1100));
+            assert_eq!(leds(&r), Some(0), "{len}");
+            let two = |ms| By { seen: crate::watch::Seen { stars: 2, ..Default::default() }, ..free(ms) };
+            assert_eq!(leds(&sent(&mut out, 1200, 1400, two)[0].1), Some(3), "{len}");
+            assert_eq!(leds(&sent(&mut out, 1400, 1600, free)[0].1), Some(0), "{len}: over");
+            // The option off: the number is back.
+            assert_eq!(leds(&sent(&mut out, 1600, 1800, |ms| let_go(full(ms)))[0].1), Some(4), "{len}");
+        }
     }
 
     /// A default colour of one's own: shown whenever nothing else is, and what the pedals
