@@ -279,3 +279,5 @@ On: the effects below. Launcher's: this mod leaves the bar alone. Off: always da
 What the bar shows while no effect does. Launcher's: the one your launcher shows. = ما يعرضه الشريط عندما لا يعمل أي تأثير. المشغّل: اللون الذي يعرضه مشغّل اللعبة.
 New options below = خيارات جديدة بالأسفل
 New options above = خيارات جديدة بالأعلى
+Sticky bomb: R2 button = القنبلة اللاصقة: زر على R2
+Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = حر، ثم نقرة في النهاية تماماً عند تفعيل القنبلة؛ بعدها يدفع R2 إصبعك أثناء الإفلات، مثل نابض زر.

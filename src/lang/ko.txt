@@ -279,3 +279,5 @@ On: the effects below. Launcher's: this mod leaves the bar alone. Off: always da
 What the bar shows while no effect does. Launcher's: the one your launcher shows. = 표시되는 효과가 없을 때 라이트 바의 색상. 런처: 런처가 표시하는 색상.
 New options below = 아래에 신규 옵션
 New options above = 위에 신규 옵션
+Sticky bomb: R2 button = 점착 폭탄: R2 버튼
+Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = 자유롭게 당기다가 맨 끝에서 폭탄이 활성화되며 딸깍. 그 뒤에는 놓을 때 R2가 버튼 스프링처럼 밀어냅니다.

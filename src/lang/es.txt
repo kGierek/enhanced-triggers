@@ -279,3 +279,5 @@ On: the effects below. Launcher's: this mod leaves the bar alone. Off: always da
 What the bar shows while no effect does. Launcher's: the one your launcher shows. = Lo que muestra la barra sin ningún efecto activo. Launcher: el que muestra tu launcher.
 New options below = Opciones nuevas abajo
 New options above = Opciones nuevas arriba
+Sticky bomb: R2 button = Bomba lapa: botón en R2
+Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = Libre, y al final un clic al activar la bomba; después R2 empuja hacia fuera al soltarlo, como el muelle de un botón.

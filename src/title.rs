@@ -442,6 +442,9 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
     // A motorcycle only when it is a fast one: a scooter's wheel hardly spins.
     let pulls_away = in_vehicle && (runs && kind == Kind::Other || matches!(kind, Kind::Boat | Kind::Plane) || kind == Kind::Motorcycle && fast);
     let back = crate::ride::launch_back(pulls[0]).1;
+    static ARMED: AtomicBool = AtomicBool::new(false);
+    let armed = HASH.load(Relaxed) == trigger::STICKY && trigger::sticky_held(ARMED.load(Relaxed), pulls[1]);
+    ARMED.store(armed, Relaxed);
     let rev = if car { crate::telemetry::at_limiter(pulls) } else { (false, false) };
     Now {
         titles,
@@ -481,6 +484,7 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
         fires: crate::ammo::fires(HASH.load(Relaxed)),
         loading: crate::ammo::loading(),
         pace: crate::pace::now(),
+        armed,
         ..Now::default()
     }
 }

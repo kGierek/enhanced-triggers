@@ -279,3 +279,5 @@ On: the effects below. Launcher's: this mod leaves the bar alone. Off: always da
 What the bar shows while no effect does. Launcher's: the one your launcher shows. = Co pasek pokazuje, gdy nie działa żaden efekt. Z launchera: kolor, który ustawia launcher.
 New options below = Nowe opcje niżej
 New options above = Nowe opcje wyżej
+Sticky bomb: R2 button = C4: przycisk na R2
+Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = Luźno, a na samym końcu klik, gdy ładunek się uzbraja. Potem przy puszczaniu R2 odpycha palec, jak sprężyna przycisku.

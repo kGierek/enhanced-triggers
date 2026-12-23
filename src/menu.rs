@@ -68,6 +68,7 @@ const PARTS: [(&str, &[Row]); 14] = [
         Row::Choice(s::EMPTY),
         Row::Choice(s::AIM),
         Row::Choice(s::GRENADE),
+        Row::Choice(s::STICKY),
         Row::Choice(s::WHEEL),
     ]),
     // The speed limiter first: it matters most to whoever drives with it.
@@ -853,7 +854,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 7), (Page::Part(1), 23), (Page::Part(2), 12), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 8), (Page::Part(8), 3), (Page::Part(9), 6), (Page::Part(10), 4), (Page::Part(11), 2), (Page::Part(12), 2), (Page::Part(13), 4), (Page::Menu, 9)] {
+            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 23), (Page::Part(2), 12), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 8), (Page::Part(8), 3), (Page::Part(9), 6), (Page::Part(10), 4), (Page::Part(11), 2), (Page::Part(12), 2), (Page::Part(13), 4), (Page::Menu, 9)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();
@@ -983,13 +984,13 @@ mod tests {
         assert!(!all.contains(" NEW") && !all.contains(" CHANGED"), "{all}");
         // From 0.2.4: the pages with something new, and the new and changed options.
         afresh(Some("throttle = off\r\n"));
-        assert_eq!(marks(&MAIN_ROWS), [None, None, new, new, new, None, None, None, new, new]);
+        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, None, None, None, new, new]);
         assert_eq!(marks(PARTS[3].1), [changed, None, new]);
         assert_eq!(marks(&MENU_ROWS).iter().filter(|m| m.is_some()).count(), 1);
-        assert_eq!(shot().matches(" 0 NEW\n").count(), 3, "Cars, Motorcycles, Boats");
+        assert_eq!(shot().matches(" 0 NEW\n").count(), 4, "Weapons, Cars, Motorcycles, Boats");
         assert!(shot().contains("More options below: 2") && shot().contains("New options below: 2"), "the light bar, the menu settings");
         at(Page::Main, 9, 2);
-        assert!(shot().contains("More options above: ") == false && shot().contains("More options above") && !shot().contains("New options"), "none new above");
+        assert!(shot().contains("More options above") && shot().contains("New options above: 1"), "the weapons");
         at(Page::Main, 0, 0);
         at(Page::Part(1), 0, 0);
         let all = shot();
@@ -1017,7 +1018,7 @@ mod tests {
         assert_eq!(marks(PARTS[3].1), [None, None, None]);
         assert!(shot().contains("New default: light, from half"), "still, as long as the game runs");
         press(&[VK_BACK]);
-        assert_eq!(marks(&MAIN_ROWS), [None, None, new, new, None, None, None, None, new, new]);
+        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, None, None, None, None, new, new]);
         // Saved and loaded again: what was seen stays seen.
         assert!(MENU.lock().unwrap().dirty);
         settings::as_if_saved_and_loaded();

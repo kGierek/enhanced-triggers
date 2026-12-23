@@ -279,3 +279,5 @@ On: the effects below. Launcher's: this mod leaves the bar alone. Off: always da
 What the bar shows while no effect does. Launcher's: the one your launcher shows. = 没有效果显示时灯条的颜色。启动器:启动器显示的颜色。
 New options below = 下方新选项
 New options above = 上方新选项
+Sticky bomb: R2 button = 粘性炸弹:R2 按钮
+Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = 先是无阻力，到最末端咔嗒一声启动炸弹；之后松开时 R2 会像按钮弹簧一样回推手指。

@@ -7,7 +7,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 
 ## Features
 
-- **Weapons:** pistols, rifles and shotguns each have their own R2 pull, and heavier weapons are felt earlier on L2. Automatic weapons shake R2 while they fire, the automatic K17 pistol included, and slower in slow motion; the Bullhead speargun gets a taut trigger of its own; and grenades end in a small click
+- **Weapons:** pistols, rifles and shotguns each have their own R2 pull, and heavier weapons are felt earlier on L2. Automatic weapons shake R2 while they fire, the automatic K17 pistol included, and slower in slow motion; the Bullhead speargun gets a taut trigger of its own; grenades end in a small click; and the sticky bomb is a button under R2: free, a click as it is armed, then a push back as you let go
 - **No ammo:** R2 goes free while the weapon loads, as in the game; with no rounds left at all, a small click at the very end (on or off)
 - **Starting vehicles:** two light clicks for a car, like a key in the ignition; a lever that gets heavier and ends in a click for a motorcycle
 - **Driving:** the gas pedal is free for the first half and light after it; the brake gets firmer the further you press and buzzes gently at the end; when L2 drives backwards it feels like the gas; trucks, buses and other heavy vehicles brake firmer

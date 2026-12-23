@@ -279,3 +279,5 @@ On: the effects below. Launcher's: this mod leaves the bar alone. Off: always da
 What the bar shows while no effect does. Launcher's: the one your launcher shows. = Ce que la barre affiche sans effet actif. Launcher : la couleur que montre votre launcher.
 New options below = Nouvelles options en bas
 New options above = Nouvelles options en haut
+Sticky bomb: R2 button = Bombe collante : bouton sur R2
+Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = Libre, puis un clic tout au bout quand la bombe s'arme ; ensuite R2 repousse le doigt quand vous relâchez, comme le ressort d'un bouton.

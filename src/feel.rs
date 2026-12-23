@@ -122,6 +122,8 @@ pub(crate) struct Now {
     pub revs: bool,
     /// An automatic weapon the title sends no burst for fires now (the K17).
     pub fires: bool,
+    /// The sticky bomb's button is held down.
+    pub armed: bool,
     /// How fast the game's time runs, in percent (0: not known, as 100).
     pub pace: u8,
     /// The player is loading: a speargun's band pulled back.
@@ -407,6 +409,9 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         }
         if options.throw_click && idle(&raw[1]) && let Some(click) = t::idle_r2(now.group, now.hash) {
             raw[1] = Some(t::encode(click));
+        }
+        if options.sticky && now.group == t::group::THROWN && now.hash == t::STICKY && idle(&raw[1]) {
+            raw[1] = Some(t::encode(t::sticky_r2(now.armed)));
         }
         // Nothing left at all; loading stays free, as the title has it.
         if options.empty_click && now.empty && idle(&raw[1]) && t::weapon_profile(now.group).is_some() {
@@ -950,6 +955,22 @@ mod tests {
         let gun = Now { titles: [Some(AIM), Some(Trigger::Weapon { start: 2, end: 6, strength: 3 })], group: t::group::PISTOL, ..boat };
         assert_eq!(get(&gun, o), [Some(t::encode(t::aim_of(gun.group))), Some(t::encode(t::weapon_profile(gun.group).unwrap().r2))]);
         assert_eq!(get(&Now { starting: Some(Start::Car([false; 2])), ..go }, o), [Some(t::encode(t::START_CAR[0])); 2]);
+    }
+
+    /// The sticky bomb: a button under R2, down with a click and up with a push.
+    #[test]
+    fn the_sticky_bomb_is_a_button() {
+        let bomb = Now { titles: [Some(Trigger::Off); 2], group: t::group::THROWN, hash: t::STICKY, ..Now::default() };
+        let (up, down) = (enhanced(bomb), enhanced(Now { armed: true, ..bomb }));
+        assert_eq!((up[1], down[1]), (Some(t::encode(t::sticky_r2(false))), Some(t::encode(t::sticky_r2(true)))));
+        assert!(up[1] != down[1] && up[0] == down[0] && down[1] != Some(FREE));
+        assert_eq!(wanted(&bomb, Style::Enhanced, Options { sticky: false, ..made() })[1], Some(FREE));
+        assert_eq!(enhanced(Now { paused: true, armed: true, ..bomb }), [Some(FREE); 2]);
+        assert_eq!(enhanced(Now { armed: true, wheel: true, ..bomb })[1], Some(FREE));
+        // Down from the click on, up when nearly let go.
+        let mut held = false;
+        let steps = [0, 200, 239, 250, 150, 40, 20, 200].map(|pull| { held = t::sticky_held(held, pull); held });
+        assert_eq!(steps, [false, false, false, true, true, true, false, false]);
     }
 
     /// Observed in game: with a grenade in hand, its click was present while zooming the map.

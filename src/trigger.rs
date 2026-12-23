@@ -295,6 +295,8 @@ pub(crate) struct Options {
     pub bike_brake_buzz: u8,
     /// A grenade's R2 clicks at its very end ([`idle_r2`]).
     pub throw_click: bool,
+    /// The sticky bomb's R2 is its button ([`sticky_r2`]).
+    pub sticky: bool,
     /// Both triggers are free while the weapon wheel is held open (L1).
     pub wheel_free: bool,
     /// A vehicle's L2 while it reverses (the title gives it no brake then)
@@ -402,6 +404,7 @@ impl Default for Options {
             brake_buzz: 2,
             bike_brake_buzz: 2,
             throw_click: true,
+            sticky: true,
             wheel_free: true,
             reverse: true,
             empty_click: true,
@@ -894,6 +897,18 @@ pub(crate) const GRENADES: [u32; 2] = [
     0x82ac_e2d4, // Flash Grenade
 ];
 
+/// Sticky bomb: armed by a button on the bomb before it is thrown.
+pub(crate) const STICKY: u32 = 0x25ea_e03c;
+/// Its R2: free, a click at the very end; `held` down after it, a push back all the way
+/// up, as from the button's spring (a trigger cannot hold on to the finger).
+pub(crate) fn sticky_r2(held: bool) -> Trigger {
+    if held { Trigger::Feedback { position: 0, strength: 5 } } else { Trigger::Weapon { start: 7, end: 8, strength: 5 } }
+}
+/// Held from behind the click on, until nearly let go; `was`: it was already.
+pub(crate) fn sticky_held(was: bool, pull: u8) -> bool {
+    pull >= if was { 30 } else { 240 }
+}
+
 /// R2 for a weapon in hand (its `group` and `hash`) that the title gives no
 /// R2 effect at all.
 pub(crate) fn idle_r2(group: u32, hash: u32) -> Option<Trigger> {
@@ -1137,7 +1152,7 @@ mod tests {
         let click = Some(Trigger::Weapon { start: 7, end: 8, strength: 3 });
         assert_eq!(idle_r2(THROWN, 0xc24e_18bf), click);
         assert_eq!(idle_r2(THROWN, 0x82ac_e2d4), click);
-        assert_eq!(idle_r2(THROWN, 0x25ea_e03c), None); // Sticky Bomb
+        assert_eq!(idle_r2(THROWN, STICKY), None); // its own
         assert_eq!(idle_r2(THROWN, 0x517a_b3f0), None); // Molotov
         assert_eq!(idle_r2(PISTOL, 0xc24e_18bf), None);
         assert_eq!(idle_r2(MELEE, 0), None);

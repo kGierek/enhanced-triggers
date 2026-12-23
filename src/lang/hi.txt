@@ -279,3 +279,5 @@ On: the effects below. Launcher's: this mod leaves the bar alone. Off: always da
 What the bar shows while no effect does. Launcher's: the one your launcher shows. = जब कोई इफ़ेक्ट न चल रहा हो, तब बार क्या दिखाता है। लॉन्चर: जो आपका लॉन्चर दिखाता है।
 New options below = नीचे नए विकल्प
 New options above = ऊपर नए विकल्प
+Sticky bomb: R2 button = स्टिकी बम: R2 पर बटन
+Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = ढीला, फिर बिल्कुल अंत में बम चालू होने का क्लिक; उसके बाद छोड़ते समय R2 बटन की स्प्रिंग की तरह उँगली को वापस धकेलता है।

@@ -279,3 +279,5 @@ On: the effects below. Launcher's: this mod leaves the bar alone. Off: always da
 What the bar shows while no effect does. Launcher's: the one your launcher shows. = Что показывает панель, когда нет эффектов. Из лаунчера: цвет, который показывает твой лаунчер.
 New options below = Новые настройки ниже
 New options above = Новые настройки выше
+Sticky bomb: R2 button = Бомба-липучка: кнопка на R2
+Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = Свободно, а в самом конце щелчок, когда бомба взводится; потом R2 при отпускании толкает палец назад, как пружина кнопки.

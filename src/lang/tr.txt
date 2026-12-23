@@ -279,3 +279,5 @@ On: the effects below. Launcher's: this mod leaves the bar alone. Off: always da
 What the bar shows while no effect does. Launcher's: the one your launcher shows. = Hiçbir efekt çalışmıyorken çubuğun gösterdiği renk. Launcher: launcher'ının gösterdiği renk.
 New options below = Aşağıda yeni seçenek
 New options above = Yukarıda yeni seçenek
+Sticky bomb: R2 button = Yapışkan bomba: R2 düğmesi
+Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = Serbest, en sonda bomba kurulurken bir tık; ardından bırakırken R2, düğme yayı gibi parmağını geri iter.
