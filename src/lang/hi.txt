@@ -294,3 +294,5 @@ Lightning: colour = आसमानी बिजली: रंग
 With each lightning in the sky the bar flashes and fades. Off: it does not. = आसमान में हर बिजली के साथ लाइट बार चमककर मद्धम होता है। बंद: नहीं चमकता।
 Adrenaline: colour = एड्रेनालिन: रंग
 Shown for as long as an adrenaline shot works. Off: nothing is shown. = जब तक एड्रेनालिन का असर रहता है, तब तक दिखता है। बंद: कुछ नहीं दिखता।
+Death: heartbeat colour = मौत: धड़कन का रंग
+Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown. = किरदार के मरने पर दिल की आख़िरी तीन धड़कनें, हर एक पिछली से मद्धम। बंद: कुछ नहीं दिखता।

@@ -294,3 +294,5 @@ Lightning: colour = Şimşek: renk
 With each lightning in the sky the bar flashes and fades. Off: it does not. = Gökteki her şimşekte çubuk parlar ve söner. Kapalı: parlamaz.
 Adrenaline: colour = Adrenalin: renk
 Shown for as long as an adrenaline shot works. Off: nothing is shown. = Adrenalin etki ettiği sürece görünür. Kapalı: hiçbir şey görünmez.
+Death: heartbeat colour = Ölüm: kalp atışı rengi
+Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown. = Karakterin ölürken son üç kalp atışı, her biri öncekinden daha sönük. Kapalı: hiçbir şey görünmez.

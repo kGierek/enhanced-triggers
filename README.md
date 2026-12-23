@@ -22,7 +22,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
   - **Wanted stars** on the five small lights under the touchpad: with six, the middle one blinks; all blink while the police have lost you
   - **Lightning:** the bar flashes with each one in the sky, in the same moment, and fades
   - **Adrenaline:** yellow for as long as the shot works
-  - **Flashlight:** white while yours is on. **Low health:** a slow red pulse under 20% (or 30, or 40), and green for a moment as you are healed to half
+  - **Flashlight:** white while yours is on. **Low health:** a slow red pulse under 20% (or 30, or 40), green for a moment as you are healed to half, and three last heartbeats as you die, each fainter
 
   Or choose the blink at **full gas or brake** instead of the engine speed (the bar shows one of the two), dimmed or dark; in boats and aircraft not at all, three times or all the time, as you like.
 

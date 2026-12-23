@@ -294,3 +294,5 @@ Lightning: colour = Pioruny: kolor
 With each lightning in the sky the bar flashes and fades. Off: it does not. = Przy każdym piorunie na niebie pasek błyska i gaśnie. Wył.: nie błyska.
 Adrenaline: colour = Adrenalina: kolor
 Shown for as long as an adrenaline shot works. Off: nothing is shown. = Świeci, dopóki działa adrenalina. Wył.: nic się nie pokazuje.
+Death: heartbeat colour = Śmierć: kolor bicia serca
+Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown. = Trzy ostatnie uderzenia serca, gdy twoja postać umiera, każde słabsze od poprzedniego. Wył.: nic się nie pokazuje.

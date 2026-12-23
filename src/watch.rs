@@ -42,6 +42,8 @@ pub(crate) struct Seen {
     pub weak: bool,
     /// Just back at half the health.
     pub healed: bool,
+    /// The player is dead, until the respawn.
+    pub dead: bool,
     /// An adrenaline shot works.
     pub adrenaline: bool,
     /// A lightning, just now: which, and whether it is a strong one.
@@ -72,6 +74,9 @@ fn begins(was: Police, now: Police) -> bool {
 /// 56 seconds of its effect, 1.0 before and after).
 const DEPLETION: u64 = 0xA65F_76A4_7DA0_922A;
 static ADRENALINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+const IS_DEAD: u64 = 0x18AF_B445_82A4_E077;
+static DEAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Current brightness of the lightning in the sky, next to the value that `FORCE_LIGHTNING_FLASH`
 /// sets, in build 1.0.2.1 (in-game log): 0 without lightning; 2500 to 7400 immediately with a bolt,
@@ -151,7 +156,7 @@ static READ_AT: AtomicU64 = AtomicU64::new(0);
 
 fn unpack(bits: u8) -> Seen {
     let police = match bits & 3 { 1 => Police::See, 2 => Police::Search, 3 => Police::Reported, _ => Police::None };
-    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, adrenaline: ADRENALINE.load(Relaxed), bolt: None, stars: bits >> 4, lost: police == Police::Search }
+    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, dead: DEAD.load(Relaxed), adrenaline: ADRENALINE.load(Relaxed), bolt: None, stars: bits >> 4, lost: police == Police::Search }
 }
 
 fn ticks() -> u64 {
@@ -177,6 +182,7 @@ pub(crate) fn now() -> Seen {
         torch: seen.torch && settings::torch_light(),
         weak: seen.weak && settings::weak_light().is_some(),
         healed: settings::healed_light() && ticks().saturating_sub(HEALED_AT.load(Relaxed)) < HEALED,
+        dead: seen.dead && settings::death_light(),
         adrenaline: seen.adrenaline && settings::adrenaline_light(),
         bolt: (settings::bolt_light() && ticks().saturating_sub(BOLT_AT.load(Relaxed)) < crate::light::BOLT.as_millis() as u64).then(|| {
             let bolt = BOLT.load(Relaxed);
@@ -214,14 +220,14 @@ pub(crate) fn poll(api: &Api) {
     let (chase, torch, limit) = (settings::police_light() || settings::stars(), settings::torch_light(), settings::weak_light());
     let at = ticks();
     tell_engine(at);
-    let (heals, shot) = (settings::healed_light(), settings::adrenaline_light());
+    let (heals, shot, death) = (settings::healed_light(), settings::adrenaline_light(), settings::death_light());
     if settings::bolt_light() {
         storm(api, at);
-        if at.saturating_sub(READ_AT.load(Relaxed)) >= 100 && !(chase || torch || heals || shot || limit.is_some()) {
+        if at.saturating_sub(READ_AT.load(Relaxed)) >= 100 && !(chase || torch || heals || shot || death || limit.is_some()) {
             READ_AT.store(at, Relaxed);
         }
     }
-    if !(chase || torch || heals || shot || limit.is_some()) || at.saturating_sub(READ_AT.load(Relaxed)) < 100 || !api.has(PLAYER_PED_ID) {
+    if !(chase || torch || heals || shot || death || limit.is_some()) || at.saturating_sub(READ_AT.load(Relaxed)) < 100 || !api.has(PLAYER_PED_ID) {
         return;
     }
     let [a, b] = api.ask(PLAYER_PED_ID, &[]);
@@ -263,6 +269,10 @@ pub(crate) fn poll(api: &Api) {
     let works = shot && ask(DEPLETION, &[a, b]).is_some_and(|v| (0.0..0.75).contains(&f32::from_bits(v as u32)));
     if works != ADRENALINE.swap(works, Relaxed) {
         tracing::info!("light bar: the adrenaline shot {}", if works { "works" } else { "is over" });
+    }
+    let dead = death && ask(IS_DEAD, &[a, b]).is_some_and(|v| v & 0xFF == 1);
+    if dead != DEAD.swap(dead, Relaxed) {
+        tracing::info!("light bar: the player is {}", if dead { "dead" } else { "back" });
     }
     SEEN.store(bits, Relaxed);
     READ_AT.store(at, Relaxed);

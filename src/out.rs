@@ -417,6 +417,8 @@ impl Out {
         let at = by.look.order.iter().position(|e| *e == light::Effect::Drive).unwrap_or(0);
         let first = |of: &[light::Effect]| if alerts { of.iter().find_map(|e| light::Alert::of(*e, by.seen)) } else { None };
         let (before, after) = (first(&by.look.order[..at]), first(&by.look.order[at..]));
+        // Whatever the player's order is.
+        let before = if alerts && by.seen.dead { Some(light::Alert::Death) } else { before };
         if let Some(a) = before {
             return Some(self.alarm(by, a));
         }
@@ -1872,6 +1874,13 @@ mod tests {
         assert!((1000..1020).contains(&all[1].0) && (10..=15).contains(&all.len()), "{all:?}");
         assert_eq!(all.last().unwrap().1, [10, 20, 30]);
         assert!(all[2..].windows(2).all(|w| w[1].1[2] <= w[0].1[2] || w[1].1 == [10, 20, 30]), "it only fades: {all:?}");
+        // Dead, police still present: six heartbeats, dark while the player lies dead, then the police effect.
+        let mut out = lit_pad(2, 64, 1);
+        let r = sent(&mut out, 0, 9000, |ms| By { seen: Seen { dead: ms < 7000, police: if ms < 7000 { Police::See } else { Police::None }, ..Seen::default() }, ..idle(ms) });
+        let all: Vec<_> = r.iter().map(|(ms, r)| (*ms, light_of(r, 1).unwrap())).collect();
+        assert!(all.iter().all(|(ms, c)| *ms >= 7000 || c[1] == 0 && c[2] == 0), "{all:?}");
+        let rises = all.windows(2).filter(|w| w[0].1 == [0; 3] && w[1].1 != [0; 3] && w[1].0 < 7000).count();
+        assert_eq!((rises, all.last().unwrap().1), (5, [10, 20, 30]), "{all:?}");
         // Healed: green, once, then theirs.
         let mut out = lit_pad(2, 64, 1);
         let r = sent(&mut out, 0, 3000, |ms| By { seen: Seen { healed: ms < 1500, police: Police::None, ..Seen::default() }, ..idle(ms) });

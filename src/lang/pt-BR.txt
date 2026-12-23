@@ -294,3 +294,5 @@ Lightning: colour = Relâmpagos: cor
 With each lightning in the sky the bar flashes and fades. Off: it does not. = A cada relâmpago no céu, a barra pisca e se apaga aos poucos. Desligado: não pisca.
 Adrenaline: colour = Adrenalina: cor
 Shown for as long as an adrenaline shot works. Off: nothing is shown. = Aparece enquanto durar o efeito da adrenalina. Desligado: não mostra nada.
+Death: heartbeat colour = Morte: cor da batida
+Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown. = Três últimas batidas do coração quando seu personagem morre, cada uma mais fraca que a anterior. Desligado: não mostra nada.

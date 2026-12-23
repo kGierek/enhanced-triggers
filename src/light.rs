@@ -107,6 +107,8 @@ pub(crate) const QUICK: u64 = 170;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Alert {
     Weak,
+    /// The player is dead: the last heartbeats, then dark. Takes priority over everything else.
+    Death,
     /// Back at half the health.
     Healed,
     /// A chase begins: quick changes, a few.
@@ -147,7 +149,7 @@ impl Alert {
             Alert::Begins => Some(Duration::from_millis(QUICK)),
             Alert::Chase => Some(Duration::from_millis(250)),
             Alert::Search => Some(Duration::from_millis(500)),
-            Alert::Weak | Alert::Healed | Alert::Bolt(..) | Alert::Adrenaline | Alert::Torch => None,
+            Alert::Weak | Alert::Death | Alert::Healed | Alert::Bolt(..) | Alert::Adrenaline | Alert::Torch => None,
         }
     }
 
@@ -157,11 +159,27 @@ impl Alert {
             Alert::Begins | Alert::Chase | Alert::Search => look.police[usize::from(second)],
             Alert::Torch => look.torch,
             Alert::Weak => pulse(look.weak, since),
+            Alert::Death => heartbeat(look.death, since),
             Alert::Healed => look.healed,
             Alert::Adrenaline => look.adrenaline,
             Alert::Bolt(_, strong) => fade(look.bolt, under, strong, since),
         }
     }
+}
+
+/// Three heartbeats of two beats each, every pair fainter; dark between and after them.
+/// Two flashes in 1.2 s.
+fn heartbeat(rgb: [u8; 3], since: Duration) -> [u8; 3] {
+    const PAIR: u64 = 1200;
+    const STEP: u64 = 40;
+    let ms = since.as_millis().min(60_000) as u64 / STEP * STEP;
+    let pair = [1.0, 0.5, 0.2].get((ms / PAIR) as usize).copied().unwrap_or(0.0_f32);
+    let beat = match ms % PAIR {
+        t @ 0..280 => 1.0 - t as f32 / 280.0,
+        t @ 320..600 => 0.75 * (1.0 - (t - 320) as f32 / 280.0),
+        _ => 0.0,
+    };
+    rgb.map(|v| (f32::from(v) * pair * beat).round() as u8)
 }
 
 /// How long a lightning's light takes to fade.
@@ -201,6 +219,7 @@ pub(crate) struct Look {
     pub healed: [u8; 3],
     pub bolt: [u8; 3],
     pub adrenaline: [u8; 3],
+    pub death: [u8; 3],
     /// In turn while the police are after the player.
     pub police: [[u8; 3]; 2],
     pub torch: [u8; 3],
@@ -212,7 +231,7 @@ pub(crate) struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, air: 0, shift: RED, shift_level: 2, revs: [PALETTE[4], PALETTE[2], RED], weak: RED, healed: PALETTE[4], bolt: PALETTE[12], adrenaline: PALETTE[2], police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, order: EFFECTS }
+        Look { gas: None, brake: None, air: 0, shift: RED, shift_level: 2, revs: [PALETTE[4], PALETTE[2], RED], weak: RED, healed: PALETTE[4], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, order: EFFECTS }
     }
 }
 
@@ -433,6 +452,15 @@ mod tests {
         assert_eq!((of(0.0), of(0.45), of(0.72), of(0.92), of(1.0)), ([0, 60, 0], [0, 200, 0], [220, 150, 0], RED, RED));
         let other = [PALETTE[8], PALETTE[9], PALETTE[12]];
         assert_eq!((tint(0.0, other), tint(0.72, other), tint(1.0, other)), ([0, 0, 60], PALETTE[9], PALETTE[12]));
+    }
+
+    #[test]
+    fn three_heartbeats_each_fainter() {
+        let at = |ms| heartbeat([200, 0, 0], Duration::from_millis(ms))[0];
+        // Every rise from dark: when, and how bright.
+        let beats: Vec<_> = (0..20_000).step_by(20).filter(|&ms| at(ms) > 0 && (ms == 0 || at(ms - 20) == 0)).map(|ms| (ms, at(ms))).collect();
+        assert_eq!(beats, [(0, 200), (320, 150), (1200, 100), (1520, 75), (2400, 40), (2720, 30)]);
+        assert_eq!((at(280), at(700), at(3500), at(100_000)), (0, 0, 0, 0));
     }
 
     #[test]

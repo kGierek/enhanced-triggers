@@ -294,3 +294,5 @@ Lightning: colour = Éclairs : couleur
 With each lightning in the sky the bar flashes and fades. Off: it does not. = À chaque éclair dans le ciel, la barre flashe puis s'estompe. Désactivé : rien.
 Adrenaline: colour = Adrénaline : couleur
 Shown for as long as an adrenaline shot works. Off: nothing is shown. = Affichée tant que la dose d'adrénaline fait effet. Désactivé : rien.
+Death: heartbeat colour = Mort : couleur du battement
+Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown. = Trois derniers battements de cœur quand votre personnage meurt, chacun plus faible que le précédent. Désactivé : rien.

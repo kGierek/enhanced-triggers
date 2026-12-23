@@ -121,6 +121,7 @@ pub(crate) const PLACE_5: usize = 92;
 pub(crate) const PLACE_6: usize = 93;
 pub(crate) const BOLT: usize = 94;
 pub(crate) const ADRENALINE: usize = 95;
+pub(crate) const DEATH: usize = 96;
 
 /// As `light::PALETTE`.
 const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "off"];
@@ -128,7 +129,7 @@ const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "lime", "green", "min
 const LIGHTS: &[&str] = &["low health", "police chase", "lightning", "adrenaline", "flashlight", "driving"];
 const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "off"];
 
-pub(crate) const CHOICES: [Choice; 96] = [
+pub(crate) const CHOICES: [Choice; 97] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -232,6 +233,7 @@ pub(crate) const CHOICES: [Choice; 96] = [
     choice("light_priority_6", "6th place", LIGHTS, 5, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
     choice("lightning_colour", "Lightning: colour", COLOUR_NAMES, 12, "With each lightning in the sky the bar flashes and fades. Off: it does not."),
     choice("adrenaline_colour", "Adrenaline: colour", COLOUR_NAMES, 2, "Shown for as long as an adrenaline shot works. Off: nothing is shown."),
+    choice("death_colour", "Death: heartbeat colour", COLOUR_NAMES, 0, "Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -420,6 +422,7 @@ pub(crate) fn light_look() -> crate::light::Look {
         healed: of(HEALED),
         bolt: of(BOLT),
         adrenaline: of(ADRENALINE),
+        death: of(DEATH),
         police: [of(POLICE_FIRST), of(POLICE_SECOND)],
         torch: of(TORCH_COLOUR),
         base: light_base(),
@@ -471,6 +474,11 @@ pub(crate) fn adrenaline_light() -> bool {
     lights() && has_colour(ADRENALINE)
 }
 
+/// As the player dies.
+pub(crate) fn death_light() -> bool {
+    lights() && has_colour(DEATH)
+}
+
 /// Not "off", the last of the colours.
 fn has_colour(i: usize) -> bool {
     usize::from(value(i)) + 1 < COLOUR_NAMES.len()
@@ -478,7 +486,7 @@ fn has_colour(i: usize) -> bool {
 
 /// Whether the mod does anything with the light bar.
 pub(crate) fn any_light() -> bool {
-    pedal_light() != 0 || rpm_light() != 0 || police_light() || torch_light() || stars() || weak_light().is_some() || healed_light() || bolt_light() || adrenaline_light() || light_base().is_some()
+    pedal_light() != 0 || rpm_light() != 0 || police_light() || torch_light() || stars() || weak_light().is_some() || healed_light() || bolt_light() || adrenaline_light() || death_light() || light_base().is_some()
 }
 
 /// Whether to ask GitHub for a newer version at start-up (update.rs).
@@ -499,7 +507,7 @@ pub(crate) enum Mark {
 /// What each release added or changed against the one before (0.2.5 against
 /// 0.2.4), oldest first. An ini written by an older version than the release
 /// shows the mark; a first start shows none.
-const MARKS: [(usize, Mark, &str); 36] = [
+const MARKS: [(usize, Mark, &str); 37] = [
     (GAS, Mark::Changed, "0.2.5"),
     (BOAT_GAS, Mark::Changed, "0.2.5"),
     (REV_LIMIT, Mark::New, "0.2.5"),
@@ -536,6 +544,7 @@ const MARKS: [(usize, Mark, &str); 36] = [
     (PLACE_6, Mark::New, "0.2.5"),
     (BOLT, Mark::New, "0.2.5"),
     (ADRENALINE, Mark::New, "0.2.5"),
+    (DEATH, Mark::New, "0.2.5"),
 ];
 
 /// Marked and not looked at in the menu yet: the ini's `unseen`.
@@ -833,7 +842,7 @@ mod tests {
         for i in [LIGHT_BAR, RPM_LIGHT, WEAK_LIGHT, TORCH_LIGHT, POLICE_LIGHT, STARS] {
             VALUES[i].store(0, Relaxed);
         }
-        [HEALED, BOLT, ADRENALINE].iter().for_each(|&i| VALUES[i].store(13, Relaxed));
+        [HEALED, BOLT, ADRENALINE, DEATH].iter().for_each(|&i| VALUES[i].store(13, Relaxed));
         assert!(!any_light());
     }
 
@@ -844,9 +853,9 @@ mod tests {
         reset();
         lit();
         // The blink of the shift light only dims by default.
-        assert_eq!(light_look(), Look { shift_level: 1, healed: [0; 3], bolt: [0; 3], adrenaline: [0; 3], ..Look::default() });
+        assert_eq!(light_look(), Look { shift_level: 1, healed: [0; 3], bolt: [0; 3], adrenaline: [0; 3], death: [0; 3], ..Look::default() });
         read("gas_light_colour = green\r\nbrake_light_colour = white\r\nshift_light_colour = blue\r\nrevs_low_colour = purple\r\nrevs_high_colour = pink\r\n");
-        assert_eq!(light_look(), Look { gas: Some(PALETTE[4]), brake: Some(PALETTE[12]), shift: PALETTE[8], shift_level: 1, revs: [PALETTE[9], PALETTE[2], PALETTE[11]], healed: [0; 3], bolt: [0; 3], adrenaline: [0; 3], ..Look::default() });
+        assert_eq!(light_look(), Look { gas: Some(PALETTE[4]), brake: Some(PALETTE[12]), shift: PALETTE[8], shift_level: 1, revs: [PALETTE[9], PALETTE[2], PALETTE[11]], healed: [0; 3], bolt: [0; 3], adrenaline: [0; 3], death: [0; 3], ..Look::default() });
         read("light_bar_colour = off\r\npolice_second_colour = off\r\n");
         assert_eq!((light_look().base, light_look().police[1]), (Some([0; 3]), [0; 3]));
         read("shift_light_blink = strong\r\nboats_aircraft_light = constant\r\n");
@@ -877,7 +886,7 @@ mod tests {
         assert!(!any_light(), "the launcher's, by default");
         // One switch, and there is something to see.
         VALUES[LIGHT_BAR].store(0, Relaxed);
-        assert_eq!((weak_light(), torch_light(), rpm_light(), pedal_light(), police_light(), stars(), healed_light() && bolt_light() && adrenaline_light()), (Some(20), true, 2, 0, true, true, true));
+        assert_eq!((weak_light(), torch_light(), rpm_light(), pedal_light(), police_light(), stars(), healed_light() && bolt_light() && adrenaline_light() && death_light()), (Some(20), true, 2, 0, true, true, true));
         reset();
     }
 
@@ -921,7 +930,7 @@ mod tests {
     #[test]
     fn new_and_changed_wait_until_seen() {
         let now = || (0..CHOICES.len()).filter(|&i| mark(i).is_some()).collect::<Vec<_>>();
-        let all = vec![GAS, BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, AIR_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE];
+        let all = vec![GAS, BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, AIR_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH];
         let sorted = |mut v: Vec<usize>| { v.sort(); v };
         // A first start: nothing is marked, and the file says what wrote it.
         as_if_loaded(None);
@@ -939,9 +948,9 @@ mod tests {
         // Seen ones stay seen after saving; the others stay marked, the version now 0.2.5.
         assert!(see(GAS) && !see(GAS) && see(PEDAL_LIGHT));
         let kept = text();
-        assert!(kept.contains("\r\nunseen = boat_throttle, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button, boats_aircraft_light, healed_colour, light_priority_5, light_priority_6, lightning_colour, adrenaline_colour\r\n"), "{kept}");
+        assert!(kept.contains("\r\nunseen = boat_throttle, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button, boats_aircraft_light, healed_colour, light_priority_5, light_priority_6, lightning_colour, adrenaline_colour, death_colour\r\n"), "{kept}");
         as_if_saved_and_loaded();
-        assert_eq!(now(), sorted(vec![BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, AIR_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE]));
+        assert_eq!(now(), sorted(vec![BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, AIR_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH]));
         assert_eq!(marked(GAS), Some(Mark::Changed), "seen, still what it is");
         // Written by this version: only what it lists; unknown and unmarked keys are nothing.
         as_if_loaded(Some("version = 0.2.5\r\nunseen = throttle, brake, nonsense\r\n"));
