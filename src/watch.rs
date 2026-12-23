@@ -43,7 +43,9 @@ fn police(wanted: i32, evasion: Option<i32>, was: Police) -> Police {
     match evasion {
         _ if !(1..=6).contains(&wanted) => Police::None,
         None | Some(1) => Police::See,
-        Some(0 | 3) => Police::Search,
+        // Only reported: nothing, so that their lights come with them.
+        Some(0) => Police::None,
+        Some(3) => Police::Search,
         Some(_) if was != Police::None => was,
         Some(_) => Police::Search,
     }
@@ -136,7 +138,7 @@ mod tests {
             all.push(was);
         }
         use Police::{None as N, Search as L, See as S};
-        assert_eq!(all, [N, L, L, L, S, S, L, L, S, L, N]);
+        assert_eq!(all, [N, N, L, L, S, S, L, L, S, L, N]);
         assert_eq!((police(2, None, N), police(-1, None, N), police(2, Some(2), N)), (S, N, L));
     }
 
