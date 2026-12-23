@@ -108,7 +108,7 @@ const PARTS: [(&str, &[Row]); 23] = [
     ]),
     // The light bar's pages (see [`Page::up`]).
     ("Full gas or brake", &[Row::Choice(s::PEDAL_LIGHT), Row::Choice(s::LIGHT_GAS), Row::Choice(s::LIGHT_BRAKE)]),
-    ("Engine speed", &[Row::Choice(s::RPM_LIGHT), Row::Choice(s::SHIFT_BLINK), Row::Choice(s::LIGHT_SHIFT), Row::Choice(s::LIGHT_LOW), Row::Choice(s::LIGHT_MIDDLE), Row::Choice(s::LIGHT_HIGH)]),
+    ("Engine speed", &[Row::Choice(s::RPM_LIGHT), Row::Choice(s::SHIFT_BLINK), Row::Choice(s::LIGHT_SHIFT), Row::Choice(s::LIGHT_LOW), Row::Choice(s::LIGHT_MIDDLE), Row::Choice(s::LIGHT_HIGH), Row::Choice(s::PAINT_LIGHT)]),
     ("Police chase", &[Row::Choice(s::POLICE_LIGHT), Row::Choice(s::POLICE_FIRST), Row::Choice(s::POLICE_SECOND), Row::Choice(s::STARS)]),
     ("Health", &[Row::Choice(s::WEAK_LIGHT), Row::Choice(s::WEAK_COLOUR), Row::Choice(s::HEALED), Row::Choice(s::ADRENALINE), Row::Choice(s::DEATH)]),
     ("Flashlight", &[Row::Choice(s::TORCH_LIGHT), Row::Choice(s::TORCH_COLOUR)]),
@@ -1007,7 +1007,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 4), (Page::Part(2), 5), (Page::Part(3), 4), (Page::Part(4), 7), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 12), (Page::Part(8), 3), (Page::Part(9), 6), (Page::Part(10), 4), (Page::Part(11), 5), (Page::Part(12), 2), (Page::Part(13), 6), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Part(17), 7), (Page::Part(18), 4), (Page::Part(19), 11), (Page::Part(20), 4), (Page::Part(21), 3), (Page::Part(22), 4), (Page::Menu, 9)] {
+            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 4), (Page::Part(2), 5), (Page::Part(3), 4), (Page::Part(4), 7), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 12), (Page::Part(8), 3), (Page::Part(9), 7), (Page::Part(10), 4), (Page::Part(11), 5), (Page::Part(12), 2), (Page::Part(13), 6), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Part(17), 7), (Page::Part(18), 4), (Page::Part(19), 11), (Page::Part(20), 4), (Page::Part(21), 3), (Page::Part(22), 4), (Page::Menu, 9)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();

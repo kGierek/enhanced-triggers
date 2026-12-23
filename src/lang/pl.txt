@@ -333,7 +333,7 @@ Which effect the bar shows when several are active. = Który efekt pokazuje pase
 Does nothing until a row above is set to: {} = Nic nie robi, dopóki wyżej nie ustawisz: {}
 Planes, helicopters, parachute = Samoloty, helikoptery, spadochron
 Parachute: L2 and R2 resistance = Spadochron: opór L2 i R2
-L2 pulls the left line down, R2 the right one: heavier the further you pull. = L2 ściąga lewą linkę, R2 prawą: im dalej, tym ciężej.
+L2 pulls the left line down, R2 the right one: heavier the further you pull. From half: the first half of the pull free. = L2 ściąga lewą linkę, R2 prawą: im dalej, tym ciężej. Od połowy: pierwsza połowa skoku luźna.
 Parachute opens: jolt = Spadochron: szarpnięcie
 A tug in both triggers as the canopy catches the air. = Szarpnięcie w obu triggerach, gdy czasza łapie powietrze.
 Bicycle: R2 resistance = Rower: opór R2
@@ -343,3 +343,5 @@ Plane: the engine at full throttle, until you go fast. Helicopter: the rotor, un
 How heavy the weights and the kettlebell feel. Off: no resistance, only the buzzes and jolts below. = Jak mocny opór stawiają ciężary i kettlebell. Wył.: bez oporu, zostają tylko wibracje i szarpnięcia poniżej.
 The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas. = Próg ogranicznika na manetce gazu. Jak auta: tak jak w Auta > Gaz.
 Where the notch is on the grip. As cars: as set under Cars > Gas. = Gdzie jest próg na manetce. Jak auta: tak jak w Auta > Gaz.
+Car's colour: light bar = Kolor auta: pasek świetlny
+As you get in, the bar takes the colour of the car's paint, until the engine starts. = Gdy wsiadasz, pasek świeci w kolorze lakieru auta, aż odpalisz silnik.

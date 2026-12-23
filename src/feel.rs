@@ -194,8 +194,8 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
             _ => now.titles.map(|title| title.map(t::encode)),
         };
     }
-    // Under a parachute the title gives the triggers nothing.
-    if now.chute && !now.in_vehicle && !now.wheel {
+    // Under a parachute the title gives the triggers nothing. L1 opens no weapon wheel there.
+    if now.chute && !now.in_vehicle {
         if now.opens && options.chute_jolt > 0 {
             return [Some(t::encode(t::canopy(options.chute_jolt))); 2];
         }
@@ -570,7 +570,7 @@ mod tests {
         assert_eq!(wanted(&back, Style::Enhanced, l2)[1], wanted(&back, Style::Enhanced, on)[1], "R2 keeps its own zone");
         // A motorcycle's grip gets the notch when chosen: on its grip resistance.
         let ride = Now { kind: Kind::Motorcycle, ..car };
-        let d = Options::default();
+        let d = Options { bike_throttle: 1, ..Options::default() };
         let grip_notch = wanted(&ride, Style::Enhanced, Options { bike_notch: 1, ..d })[1];
         // The grip (light: from zone 1 at 1) kept, the bump at 70% two steps above it.
         assert_eq!(grip_notch, Some(t::encode(Trigger::MultiFeedback([0, 1, 1, 1, 1, 1, 1, 3, 1, 1]))));
@@ -992,7 +992,7 @@ mod tests {
         }
         let ride = Now { titles: [Some(BRAKE), Some(NOTCH)], starting: None, ..bike };
         let grip = |n| wanted(&ride, Style::Enhanced, Options { bike_throttle: n, ..Options::default() })[1];
-        assert_eq!(enhanced(ride)[1], grip(1));
+        assert_eq!(enhanced(ride)[1], grip(4), "light from half by default");
         assert_eq!(grip(1), Some(t::encode(Trigger::Feedback { position: 1, strength: 1 })));
         // Light, medium, strong, light from half: each another one at every strength.
         for strength in [t::Intensity::Weak, t::Intensity::Medium, t::Intensity::Strong] {
@@ -1000,10 +1000,10 @@ mod tests {
             assert_eq!((all[0], all[1], all[4]), (FREE, grip(1).unwrap(), t::encode(Trigger::Feedback { position: 5, strength: 1 })));
             assert!((0..5).all(|i| (0..i).all(|j| all[i] != all[j])), "{strength:?}: {all:?}");
         }
-        assert_eq!(enhanced(Now { titles: [Some(Trigger::Off); 2], ..ride })[1], grip(1), "always there, not only with the notch");
+        assert_eq!(enhanced(Now { titles: [Some(Trigger::Off); 2], ..ride })[1], grip(4), "always there, not only with the notch");
         assert!(enhanced(ride)[0] != Some(FREE));
         let pushed = Now { rolls: Rolls::Back, ..ride };
-        assert_eq!(enhanced(pushed), [Some(FREE), grip(1)], "no resistance backwards");
+        assert_eq!(enhanced(pushed), [Some(FREE), grip(4)], "no resistance backwards");
         assert!(enhanced(Now { kind: Kind::Other, ..pushed })[0] != Some(FREE), "a car's brake stays the title's matter");
         let coasting = Now { titles: [Some(Trigger::Off); 2], rolls: Rolls::Forward, ..ride };
         assert_eq!(enhanced(coasting)[0], Some(t::encode(t::brake(Trigger::Off, t::bike_brake(1), 0))), "the lever is there without the title's");
@@ -1273,8 +1273,9 @@ mod tests {
         let o = Options::default();
         let hangs = Now { titles: [Some(Trigger::Off); 2], chute: true, ..Now::default() };
         let get = |now: Now, o| wanted(&now, Style::Enhanced, o);
-        let lines = [1, 2, 3].map(|chute| get(hangs, Options { chute, ..o }));
-        assert_eq!(get(hangs, o), lines[0], "light by default");
+        assert_eq!(get(hangs, o), [Some(t::encode(t::FROM_HALF)); 2], "light from half by default");
+        let o = Options { chute: 2, ..o };
+        let lines = [2, 3, 4].map(|chute| get(hangs, Options { chute, ..o }));
         let force = |b: Bytes, zone: usize| if u16::from_le_bytes([b[1], b[2]]) >> zone & 1 == 0 { 0 } else { (u32::from_le_bytes([b[3], b[4], b[5], b[6]]) >> (3 * zone) & 7) + 1 };
         for (line, end) in lines.iter().zip([3, 6, 8]) {
             let b = line[0].unwrap();
@@ -1290,9 +1291,9 @@ mod tests {
         // Regardless of the weapon in hand and of the strength configured for weapons.
         let gun = Now { titles: [None, Some(Trigger::Weapon { start: 2, end: 6, strength: 3 })], group: t::group::SMG, ..hangs };
         assert_eq!(get(gun, Options { strength: [t::Intensity::Weak; 3], ..o }), lines[0]);
-        // Not in the weapon wheel, nor in the pause menu, nor in a vehicle, nor when off.
+        // Not in the pause menu, nor in a vehicle, nor when off; L1 is no weapon wheel there.
         let free = [Some(FREE); 2];
-        assert_eq!(get(Now { wheel: true, opens: true, ..hangs }, o), free);
+        assert_eq!(get(Now { wheel: true, ..hangs }, o), lines[0]);
         assert_eq!(get(Now { paused: true, opens: true, ..hangs }, o), free);
         assert_eq!(get(Now { opens: true, ..hangs }, Options { chute: 0, chute_jolt: 0, ..o }), free);
         assert_eq!(get(hangs, Options { chute: 0, ..o }), free);

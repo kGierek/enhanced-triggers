@@ -124,7 +124,41 @@ struct By {
     seen: crate::watch::Seen,
     /// The light bar colour in water, if the player is in it, and whether the player is under water.
     water: Option<([u8; 3], bool)>,
+    /// What the pad itself says its L2 and R2 play (see [`crate::pad::plays`]).
+    plays: Option<[u8; 2]>,
+    /// The colour of the car the player gets into, until its engine runs.
+    paint: Option<[u8; 3]>,
 }
+
+/// What the pad has to say of an effect it was sent: its kind; None: not one of ours.
+fn kind_of(effect: &Bytes) -> Option<u8> {
+    match effect[0] {
+        0x05 => Some(0),
+        0x21 => Some(1),
+        0x25 => Some(2),
+        0x26 => Some(3),
+        _ => None,
+    }
+}
+
+/// Whether the pad still has our triggers, by its own word (see [`Out::listen`]).
+struct Word {
+    /// When it was last sent them.
+    put: Option<Instant>,
+    /// It has said since that it plays them, L2 and R2.
+    heard: [bool; 2],
+    /// How often it was right about each kind: only a word that proved right counts.
+    right: [u8; 4],
+    /// They were sent again so often, and it has not said since that it plays them.
+    vain: u8,
+    /// Somebody let them go: again at once.
+    gone: bool,
+}
+
+/// Neither trigger's effect, so that it is due again.
+const GONE: Bytes = [!0; 11];
+/// How often a trigger had lost ours.
+static LOST: AtomicU32 = AtomicU32::new(0);
 
 impl By {
     fn live(at: Instant) -> By {
@@ -134,7 +168,7 @@ impl By {
         let (flown, craft) = light::craft(&now, engine, crate::ride::speed_share(), crate::settings::craft_light(&now));
         let rev = light::rev(&now, engine, crate::settings::rpm_light()).or(flown);
         let seen = crate::watch::now();
-        By { at, now, want, level: crate::settings::pedal_light(), owner: owner(), fresh: crate::pad::pulls_fresh(500), rev, look: crate::settings::light_look(), craft, seen, water: crate::settings::water_light(&now, seen.water) }
+        By { at, now, want, level: crate::settings::pedal_light(), owner: owner(), fresh: crate::pad::pulls_fresh(500), rev, look: crate::settings::light_look(), craft, seen, water: crate::settings::water_light(&now, seen.water), plays: crate::pad::plays(100).map(|p| p.map(|(kind, _)| kind)), paint: crate::paint::now(&now, light::runs(engine)) }
     }
 }
 
@@ -152,6 +186,7 @@ struct Out {
     muted: bool,
     /// Since when the pad has not had what it is to have.
     late: Option<Instant>,
+    word: Word,
     pid: u16,
     /// The pad is known only from what the layer reads: it has written nothing yet.
     silent: bool,
@@ -199,6 +234,8 @@ struct Out {
     bare: Option<[u8; 3]>,
     /// How much of the default colour a storm leaves (see [`light::calm`]), and when.
     calm: (f32, Option<Instant>),
+    /// How much of the car's own colour there is (see [`light::coated`]), when, and which it is.
+    coat: (f32, Option<Instant>, [u8; 3]),
     /// How much of the water's colour there is, and which it is (see [`By::water`]).
     wet: f32,
     water: ([u8; 3], bool),
@@ -221,6 +258,7 @@ impl Out {
             has: [None; 2],
             muted: false,
             late: None,
+            word: Word { put: None, heard: [false; 2], right: [0; 4], vain: 0, gone: false },
             pid: 0,
             silent: false,
             refused: 0,
@@ -247,6 +285,7 @@ impl Out {
             idle: false,
             bare: None,
             calm: (1.0, None),
+            coat: (0.0, None, [0; 3]),
             wet: 0.0,
             water: ([0; 3], false),
             turns: light::Turns::NEW,
@@ -384,6 +423,9 @@ impl Out {
         }
         for i in 0..2 {
             self.has[i] = to[i].or(layer[i]).or(self.has[i]);
+        }
+        if to != [None; 2] || layer != [None; 2] {
+            (self.word.put, self.word.heard, self.word.gone) = (Some(by.at), [false; 2], false);
         }
         // Its colour first: the blink is in it.
         if let Some(rgb) = light_of(r, c) {
@@ -624,7 +666,29 @@ impl Out {
             Some((true, _)) => Some(by.look.shift),
             _ => self.tint.map(|t| light::tint(t.0, by.look.revs)),
         };
+        let base = self.painted(by, base);
         self.blink_over(by, rev, base.or(by.look.base)).or(base)
+    }
+
+    /// The colour of the car the player has just got into, over `base`, which is what the driving effect
+    /// shows without it (None: nothing).
+    fn painted(&mut self, by: &By, base: Option<[u8; 3]>) -> Option<[u8; 3]> {
+        let there = by.paint.filter(|_| self.own != 0 && by.owner.is_none());
+        let (was, at, rgb) = self.coat;
+        let passed = at.map_or(0.0, |t| by.at.saturating_duration_since(t).as_secs_f32());
+        let rgb = there.unwrap_or(rgb);
+        self.coat = (light::coated(was, passed, there.is_some()), Some(by.at), rgb);
+        // In steps, as each is a report of our own.
+        let share = (self.coat.0 * 12.0).round() / 12.0;
+        if share == 0.0 {
+            return base;
+        }
+        if self.theirs.is_none() {
+            // For when it is over: what the bar goes back to.
+            (self.theirs, self.assumed) = (Some(light::DEFAULT), true);
+        }
+        let under = base.or(self.bare).or(self.theirs).unwrap_or([0; 3]);
+        Some(light::mix(under.map(f32::from), rgb.map(f32::from), share))
     }
 
     /// The light bar's colour while a pedal is held full or the engine is near its redline,
@@ -731,11 +795,37 @@ impl Out {
         }
     }
 
+    /// Every report of the pad states what its triggers are playing. A report from another program may have
+    /// cleared this mod's effects (observed under a parachute, where none was felt): they are then due again.
+    fn listen(&mut self, by: &By) {
+        // Time for the pad to have them and to say so; that it has them may be heard before.
+        let wait = Duration::from_millis(if self.last.first() == Some(&0x31) { 40 } else { 15 });
+        let Some((plays, put)) = by.plays.zip(self.word.put) else { return };
+        let settled = by.at.saturating_duration_since(put) >= wait;
+        for i in 0..2 {
+            let Some(kind) = self.has[i].as_ref().and_then(kind_of).filter(|&kind| kind > 0) else { continue };
+            if plays[i] == kind {
+                if !std::mem::replace(&mut self.word.heard[i], true) {
+                    let right = &mut self.word.right[usize::from(kind)];
+                    *right = right.saturating_add(1);
+                }
+                self.word.vain = 0;
+            } else if settled && self.word.right[usize::from(kind)] >= 3 && self.word.vain < 20 {
+                self.has[i] = Some(GONE);
+                self.word.gone = true;
+                if LOST.fetch_add(1, Relaxed) == 0 {
+                    tracing::info!("pad: {} let go of ours by itself (it was to have {kind}, it plays {}): sent again", ["L2", "R2"][i], plays[i]);
+                }
+            }
+        }
+    }
+
     /// The report to send on our own, when one is due.
     fn due(&mut self, by: &By) -> Option<Vec<u8>> {
         if ENDED.load(Acquire) || self.own == 0 || self.last.is_empty() {
             return None;
         }
+        self.listen(by);
         let want = self.wanted(by.want);
         let to: [Bytes; 2] = std::array::from_fn(|i| want[i].unwrap_or(self.asked[i]));
         let blink = self.blinking(by);
@@ -749,7 +839,7 @@ impl Out {
         }
         // The layer is given a moment: it mostly has the same news to tell. Not
         // while a car starts: its second click has to be there in time.
-        let hurry = by.now.starting.is_some();
+        let hurry = by.now.starting.is_some() || self.word.gone;
         if !hurry && by.at.saturating_duration_since(*self.late.get_or_insert(by.at)) < Duration::from_millis(10) {
             return None;
         }
@@ -761,6 +851,8 @@ impl Out {
         COUNTS[1].fetch_add(1, Relaxed);
         let mut r = if triggers {
             self.has = to.map(Some);
+            self.word.vain = if self.word.gone { self.word.vain.saturating_add(1) } else { 0 };
+            (self.word.put, self.word.heard, self.word.gone) = (Some(by.at), [false; 2], false);
             self.again(to, true, light)
         } else {
             self.light_only(light, true)
@@ -1279,6 +1371,7 @@ fn run() {
     let mut own_since = Instant::now();
     let mut said_unread = false;
     let mut owner_at: Option<Instant> = None;
+    let mut told_lost = 0;
     while !ENDED.load(Acquire) && !event.is_null() {
         // Whether another mod has the light bar: only while the mod has a use for it.
         if crate::settings::any_light() && owner_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
@@ -1371,10 +1464,12 @@ fn run() {
         if told.elapsed().as_secs() >= 30 {
             told = Instant::now();
             let [a, b] = [0, 1].map(|i| COUNTS[i].swap(0, Relaxed));
-            let mutes = MUTES.swap(0, Relaxed);
+            let (mutes, lost) = (MUTES.swap(0, Relaxed), LOST.load(Relaxed));
             if a + b + mutes > 0 {
                 let muted = if mutes > 0 { format!("; the layer let go {mutes} times, ours waited") } else { String::new() };
-                tracing::info!("30 s: {a} of the layer's reports changed, {b} sent{muted}");
+                let again = if lost > told_lost { format!("; a trigger had let go of ours {} times, sent again", lost - told_lost) } else { String::new() };
+                told_lost = lost;
+                tracing::info!("30 s: {a} of the layer's reports changed, {b} sent{muted}{again}");
             }
             if let Some(line) = crate::cost::line() {
                 tracing::info!("30 s: {line}");
@@ -1624,7 +1719,7 @@ mod tests {
     /// own triggers: `ms` after `T0`.
     fn full(ms: u64) -> By {
         let now = feel::Now { in_vehicle: true, rolls: crate::ride::Rolls::Forward, pulls: [0, 255], ..feel::Now::default() };
-        By { at: t0() + Duration::from_millis(ms), now, want: [None; 2], level: 2, owner: None, fresh: true, rev: None, look: light::Look::default(), craft: None, seen: Default::default(), water: None }
+        By { at: t0() + Duration::from_millis(ms), now, want: [None; 2], level: 2, owner: None, fresh: true, rev: None, look: light::Look::default(), craft: None, seen: Default::default(), water: None, plays: None, paint: None }
     }
 
     fn let_go(by: By) -> By {
@@ -1653,6 +1748,61 @@ mod tests {
         out.note([10, 20, 30]);
         out.shown = Some([10, 20, 30]);
         out
+    }
+
+    /// Another program's report lets the triggers go: by the pad's own word ours are sent again.
+    /// Only a word that has proved right counts, and not for ever.
+    #[test]
+    fn what_the_pad_lost_is_sent_again() {
+        let _one = serial();
+        let [push, more] = [(5, 1), (1, 3)].map(|(position, strength)| Some(crate::trigger::encode(crate::trigger::Trigger::Feedback { position, strength })));
+        for (id, len, c) in SIZES {
+            let by = |ms, want, plays| By { want: [want; 2], plays, ..let_go(By { level: 0, ..full(ms) }) };
+            let both = |r: &[(u64, Vec<u8>)], want: Option<Bytes>| r.iter().all(|(_, r)| triggers(r, c) == [want; 2]);
+            // A pad that never says it plays anything: sent once each, and left alone.
+            let mut out = lit_pad(id, len, c);
+            for (n, want) in [push, more, push, more].into_iter().enumerate() {
+                let n = n as u64 * 1000;
+                assert_eq!(sent(&mut out, n, n + 1000, |ms| by(ms, want, Some([0; 2]))).len(), 1, "{len}");
+            }
+            // One that tells nothing at all.
+            assert_eq!(sent(&mut out, 4000, 5000, |ms| by(ms, push, None)).len(), 1);
+            // One that is right: sent once each, too.
+            let mut out = lit_pad(id, len, c);
+            for (n, want) in [push, more].into_iter().enumerate() {
+                let n = n as u64 * 1000;
+                assert_eq!(sent(&mut out, n, n + 1000, |ms| by(ms, want, Some([1; 2]))).len(), 1, "{len}");
+            }
+            // Somebody lets them go at every frame, 30 ms apart: back within a moment each time.
+            let from = 2000;
+            let lost = std::cell::Cell::new(true);
+            let mut on = 0;
+            let mut again = 0;
+            for ms in (from..from + 3000).step_by(5) {
+                if ms % 30 == 0 {
+                    lost.set(true);
+                }
+                if let Some(r) = out.due(&by(ms, more, Some([u8::from(!lost.get()); 2]))) {
+                    assert!(both(&[(ms, r)], more), "{len}");
+                    lost.set(false);
+                    again += 1;
+                }
+                on += u32::from(!lost.get());
+            }
+            assert!(again > 50 && on > 200, "{len}: {again} times, on in {on} of 600 looks");
+            // What is not lost is not sent; and one trigger alone: both are in the report.
+            sent(&mut out, 5000, 5100, |ms| by(ms, more, Some([1; 2])));
+            assert!(sent(&mut out, 5100, 6000, |ms| by(ms, more, Some([1; 2]))).is_empty());
+            let r = sent(&mut out, 6000, 6015, |ms| by(ms, more, Some([1, 0])));
+            assert!(r.len() == 1 && both(&r, more), "{len}");
+            // It says no for good: not for ever.
+            sent(&mut out, 6100, 6200, |ms| by(ms, more, Some([1; 2])));
+            let r = sent(&mut out, 6200, 20_000, |ms| by(ms, more, Some([0; 2])));
+            assert!((5..=20).contains(&r.len()), "{len}: {}", r.len());
+            // Free triggers cannot be let go.
+            let free = Some(FREE);
+            assert_eq!(sent(&mut out, 20_000, 21_000, |ms| by(ms, free, Some([0; 2]))).len(), 1, "{len}");
+        }
     }
 
     #[test]
@@ -1764,11 +1914,12 @@ mod tests {
         let _one = serial();
         let rev = |ms: u64, t: Option<f32>, near: Option<f32>| By { rev: Some(light::Rev { t, near, flat: None }), ..full(ms) };
         for (id, len, c) in SIZES {
-            // The colours, from idle to the redline in a second: green to red, in few reports.
+            // The colours, from idle to the redline in a second: orange, then red, in few reports.
             let mut out = lit_pad(id, len, c);
             let r = sent(&mut out, 0, 1000, |ms| rev(ms, Some(ms as f32 / 1000.0), None));
-            assert!((8..=17).contains(&r.len()), "{len}: {}", r.len());
-            assert_eq!((light_of(&r[0].1, c), light_of(&r.last().unwrap().1, c)), (Some([0, 60, 0]), Some(light::RED)));
+            assert!((4..=8).contains(&r.len()), "{len}: {}", r.len());
+            assert_eq!((light_of(&r[0].1, c), light_of(&r.last().unwrap().1, c)), (Some(light::PALETTE[1]), Some(light::RED)));
+            assert!(r[1].0 > 700, "as bright until it nears the redline");
             assert!(r.iter().all(|(_, r)| r[c + 1] == 0x04 && light_of(r, c) != Some([0; 3])), "full gas does not blink beside it");
             // Steady: nothing more. Out of the car: the layer's colour, once.
             assert!(sent(&mut out, 1000, 3000, |ms| rev(ms, Some(0.99), None)).is_empty());
@@ -1800,11 +1951,46 @@ mod tests {
             let braked = |ms| By { now: feel::Now { pulls: [255, 0], titles: [Some(crate::trigger::Trigger::MultiFeedback([0, 0, 0, 0, 0, 0, 0, 2, 1, 1])), None], ..full(0).now }, ..rev(ms, Some(0.45), None) };
             let r = sent(&mut out, 0, 400, braked);
             let colours: Vec<_> = r.iter().map(|(_, r)| light_of(r, c).unwrap()).collect();
-            assert_eq!(colours, [[0; 3], [0, 200, 0]], "{len}");
+            assert_eq!(colours, [[0; 3], light::PALETTE[1]], "{len}");
         }
         // Another mod has the bar: nothing.
         let mut out = lit_pad(2, 64, 1);
         assert!(sent(&mut out, 0, 1000, |ms| By { owner: Some("DualSense+"), ..rev(ms, Some(1.0), Some(1.0)) }).is_empty());
+    }
+
+    /// The car's own colour as the player gets in, until its engine runs: it fades in, transitions to
+    /// the engine's colour, and disappears when the player leaves.
+    #[test]
+    fn the_cars_colour_until_its_engine_runs() {
+        use crate::watch::{Police, Seen};
+        let _one = serial();
+        let blue = [2, 11, 124];
+        let look = light::Look { base: Some([0; 3]), ..light::Look::default() };
+        for (id, len, c) in SIZES {
+            let colours = |r: &[(u64, Vec<u8>)]| r.iter().map(|(_, r)| light_of(r, c).unwrap()).collect::<Vec<_>>();
+            let idle = |ms| By { look, ..let_go(full(ms)) };
+            let on_foot = |ms| By { now: feel::Now::default(), ..idle(ms) };
+            let mut out = lit_pad(id, len, c);
+            assert_eq!(colours(&sent(&mut out, 0, 500, on_foot)), [[0; 3]], "{len}: the default is dark");
+            // The door opened: a dozen steps up to it, then nothing more, in the seat neither.
+            let r = colours(&sent(&mut out, 500, 1500, |ms| By { paint: Some(blue), ..on_foot(ms) }));
+            assert!((8..=12).contains(&r.len()) && r.windows(2).all(|w| w[0][2] < w[1][2]) && r.last() == Some(&blue), "{len}: {r:?}");
+            assert!(sent(&mut out, 1500, 4000, |ms| By { paint: Some(blue), ..idle(ms) }).is_empty(), "{len}");
+            // The engine runs: over to its colour; then only that.
+            let runs = |ms| By { rev: Some(light::Rev { t: Some(0.05), near: None, flat: None }), ..idle(ms) };
+            let r = colours(&sent(&mut out, 4000, 5000, runs));
+            assert!((8..=12).contains(&r.len()) && r.windows(2).all(|w| w[0][0] < w[1][0] && w[0][2] > w[1][2]) && r.last() == Some(&light::PALETTE[1]), "{len}: {r:?}");
+            assert!(sent(&mut out, 5000, 6000, runs).is_empty(), "{len}");
+            // Another car, and the player turns away from it: dark again.
+            sent(&mut out, 6000, 7000, on_foot);
+            sent(&mut out, 7000, 7200, |ms| By { paint: Some([200, 0, 0]), ..on_foot(ms) });
+            assert_eq!(colours(&sent(&mut out, 7200, 8200, on_foot)).last(), Some(&[0; 3]), "{len}");
+            // The police come first, another mod's bar stays its own.
+            let chased = |ms| By { paint: Some(blue), seen: Seen { police: Police::Search, ..Seen::default() }, ..idle(ms) };
+            assert!(colours(&sent(&mut out, 9000, 10_000, chased)).iter().all(|rgb| light::Look::default().police.contains(rgb)), "{len}");
+            let mut out = lit_pad(id, len, c);
+            assert!(sent(&mut out, 0, 1000, |ms| By { paint: Some(blue), owner: Some("DualSense+"), ..idle(ms) }).is_empty(), "{len}");
+        }
     }
 
     /// A default colour of one's own: shown whenever nothing else is, and what the pedals

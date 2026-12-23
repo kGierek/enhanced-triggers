@@ -357,6 +357,24 @@ fn take_out(b: &mut [u8], keep: u32) {
     }
 }
 
+/// What the pad itself says of its triggers in every full report: each one's kind of effect,
+/// R2's and L2's in four bits each, then R2's status byte and L2's; the top bit: it was told.
+static PLAYS: AtomicU32 = AtomicU32::new(0);
+
+/// What L2 and R2 play by the pad's own word, in a report within `ms`: 0 nothing, 1 a
+/// resistance, 2 a weapon's pull, 3 a vibration; and the status (of a resistance: 1 while the
+/// finger pushes against it). None: it has not told.
+pub(crate) fn plays(ms: u64) -> Option<[(u8, u8); 2]> {
+    let told = PLAYS.load(Relaxed);
+    let four = |at: u32| (told >> at & 15) as u8;
+    (told >> 31 != 0 && pulls_fresh(ms)).then(|| [(four(4), four(20)), (four(0), four(12))])
+}
+
+/// The four bytes as they came, for the log.
+pub(crate) fn plays_raw() -> u32 {
+    PLAYS.load(Relaxed) & 0xFF_FFFF
+}
+
 fn on_report(pid: u16, report: &mut [u8], edges: &mut Edges) {
     let Some(at) = buttons_at(pid, report) else { return };
     // The full reports have L2 three bytes before the buttons.
@@ -364,6 +382,9 @@ fn on_report(pid: u16, report: &mut [u8], edges: &mut Edges) {
         PULLS[0].store(u32::from(report[at - 3]), Relaxed);
         PULLS[1].store(u32::from(report[at - 2]), Relaxed);
         PULLS_AT.store(unsafe { GetTickCount64() }, Relaxed);
+        if let (Some(&r2), Some(&l2), Some(&kinds)) = (report.get(at + 34), report.get(at + 35), report.get(at + 40)) {
+            PLAYS.store(1 << 31 | u32::from(l2) << 16 | u32::from(r2) << 8 | u32::from(kinds), Relaxed);
+        }
         crate::fishing::stick(report[at - 5], report[at - 4]);
     }
     let b = &mut report[at..at + 3];
@@ -823,5 +844,13 @@ mod tests {
         assert_eq!((r[8], r[9], r[10]), (8, 0x01, 0x01));
         assert_eq!(buttons_at(0x0CE6, &[0x02; 64]), None);
         assert_eq!(buttons_at(0x0CE6, &[0x31, 0]), None);
+        // What it says of its triggers (USB: bytes 42, 43 and 48; one further over Bluetooth):
+        // R2 a resistance that the finger pushes against, L2 a vibration.
+        for (id, len, more) in [(0x01u8, 64usize, 0), (0x31, 78, 1)] {
+            let mut r = vec![0u8; len];
+            (r[0], r[42 + more], r[43 + more], r[48 + more]) = (id, 0x19, 0x20, 0x31);
+            on_report(0x0DF2, &mut r, &mut Edges::default());
+            assert_eq!((plays(5000), plays_raw()), (Some([(3, 2), (1, 1)]), 0x20_1931));
+        }
     }
 }

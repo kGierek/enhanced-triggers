@@ -98,13 +98,16 @@ struct Told {
     /// Under the parachute: when it was last checked, and for each setting of the lines how long (ms) it
     /// was active and how far L2 and R2 were pulled.
     seen: u64,
-    had: [(u64, [u8; 2]); 4],
+    had: [(u64, [u8; 2]); 5],
+    /// What the pad itself said while the lines were on: how often it was looked at, and for
+    /// L2 and R2 how often they had a resistance and how often the finger pushed against it.
+    said: (u32, [[u32; 2]; 2]),
 }
 
 /// From the script, each frame.
 pub(crate) fn poll(api: &Api, driving: bool) {
     static CANOPY: Mutex<Canopy> = Mutex::new(Canopy::new());
-    static TOLD: Mutex<Told> = Mutex::new(Told { lines: 0, openings: 0, speeds: Vec::new(), done: false, seen: 0, had: [(0, [0; 2]); 4] });
+    static TOLD: Mutex<Told> = Mutex::new(Told { lines: 0, openings: 0, speeds: Vec::new(), done: false, seen: 0, had: [(0, [0; 2]); 5], said: (0, [[0; 2]; 2]) });
     let o = crate::settings::options();
     let mut canopy = CANOPY.lock().unwrap_or_else(|e| e.into_inner());
     if driving || o.chute == 0 && o.chute_jolt == 0 || !api.has(STATE) {
@@ -142,20 +145,37 @@ pub(crate) fn poll(api: &Api, driving: bool) {
         tracing::info!("parachute: it caught the air after {:.1} s, {speed:.0} m/s", since as f32 / 1000.0);
     }
     if up && !matches!(was, OPENS | OPEN) {
-        (told.speeds, told.done, told.seen, told.had) = (Vec::new(), false, ms, Default::default());
+        (told.speeds, told.done, told.seen, told.had, told.said) = (Vec::new(), false, ms, Default::default(), Default::default());
     }
     if up {
         // Not the pause menu's time.
         let gone = ms.saturating_sub(std::mem::replace(&mut told.seen, ms)).min(500);
-        let (time, most) = &mut told.had[usize::from(o.chute.min(3))];
+        let (time, most) = &mut told.had[usize::from(o.chute.min(4))];
         *time += gone;
         for (most, pull) in most.iter_mut().zip(crate::pad::for_triggers().1) {
             *most = pull.max(*most);
         }
+        // A moment after they were put on: by then the pad has them.
+        if o.chute > 0 && felt == 1 && before == 1 && let Some(plays) = crate::pad::plays(100) {
+            let (looks, each) = &mut told.said;
+            *looks += 1;
+            for ([on, pushed], (kind, status)) in each.iter_mut().zip(plays) {
+                *on += u32::from(kind == 1);
+                *pushed += u32::from(kind == 1 && status == 1);
+            }
+        }
     } else if matches!(was, OPENS | OPEN) && told.lines < 100 {
         told.lines += 1;
         let had = told.had.map(|(time, [l2, r2])| format!("{:.0} s, L2 {l2}, R2 {r2}", time as f32 / 1000.0));
-        tracing::info!("parachute: under it with the lines off: {}; light: {}; medium: {}; firm: {}", had[0], had[1], had[2], had[3]);
+        tracing::info!("parachute: under it with the lines off: {}; light from half: {}; light: {}; medium: {}; firm: {}", had[0], had[1], had[2], had[3], had[4]);
+        let (looks, [l2, r2]) = told.said;
+        if looks > 0 {
+            let share = |n: u32| n * 100 / looks;
+            tracing::info!(
+                "parachute: with the lines on the pad itself said ({looks} looks, last {:06x}): L2 has a resistance {}% of the time, pushed against {}%; R2 {}%, {}%",
+                crate::pad::plays_raw(), share(l2[0]), share(l2[1]), share(r2[0]), share(r2[1])
+            );
+        }
     }
     if up && !told.done && told.openings < 10 {
         while (told.speeds.len() as u64) * 100 <= since && told.speeds.len() < 26 {

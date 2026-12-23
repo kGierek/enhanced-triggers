@@ -327,7 +327,8 @@ pub(crate) struct Options {
     /// full throttle ([`BOAT_ENGINE`]) as [`Options::launch`], and the same lever astern on L2.
     pub boat_throttle: u8,
     pub boat_engine: u8,
-    /// A parachute's lines on L2 and R2 ([`line`]): 0 off, 1 light, 2 medium, 3 firm; the
+    /// A parachute's lines on L2 and R2 ([`line`]): 0 off, 1 light from half, 2 light, 3
+    /// medium, 4 firm; the
     /// canopy opens ([`canopy`]): 0 off to 3 strong.
     pub chute: u8,
     pub chute_jolt: u8,
@@ -431,7 +432,7 @@ impl Default for Options {
             empty_click: true,
             start_car: true,
             start_bike: true,
-            bike_throttle: 1,
+            bike_throttle: 4,
             launch: 0,
             slow_throttle: false,
             // Light from half of the travel, same as the car's gas pedal: lighter resistance for boats.
@@ -540,8 +541,10 @@ pub(crate) fn line(level: u8) -> Option<Trigger> {
     // Widely spaced values: 1-3, 1-5 and 2-7 were not distinguishable in game.
     let (start_strength, end_strength) = match level {
         0 => return None,
-        1 => (1, 3),
-        2 => (2, 6),
+        // Same as for the gas pedal and the kayak.
+        1 => return Some(FROM_HALF),
+        2 => (1, 3),
+        3 => (2, 6),
         _ => (4, 8),
     };
     Some(Trigger::Slope { start: 2, end: 9, start_strength, end_strength })

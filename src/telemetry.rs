@@ -35,6 +35,8 @@ pub(crate) struct Engine {
     pub gear: i32,
     /// The last one forwards.
     pub top: i32,
+    /// It is on, by the title's own flag: an electric one stands still, too.
+    pub on: bool,
 }
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
@@ -44,6 +46,7 @@ static REDLINE: AtomicU32 = AtomicU32::new(0);
 static IDLE: AtomicU32 = AtomicU32::new(0);
 static GEAR: AtomicI32 = AtomicI32::new(0);
 static TOP: AtomicI32 = AtomicI32::new(0);
+static ON: AtomicBool = AtomicBool::new(false);
 /// The entity whose numbers were last logged (0: none).
 static LAST_ECS: AtomicU32 = AtomicU32::new(0);
 /// Reads that failed in a row: a moment's miss is no news.
@@ -58,6 +61,8 @@ const CHAIN_MS: u64 = 1_000;
 /// second (or at once when the vehicle changes) instead of every frame.
 struct Chain {
     vehicle: usize,
+    /// The engine's component, for [`Engine::on`].
+    drive: usize,
     engine: usize,
     redline: f32,
     gearbox: Option<GearBox>,
@@ -106,6 +111,7 @@ pub(crate) fn engine() -> Option<Engine> {
         idle: f32::from_bits(IDLE.load(Relaxed)),
         gear: GEAR.load(Relaxed),
         top: TOP.load(Relaxed),
+        on: ON.load(Relaxed),
     })
 }
 
@@ -202,12 +208,13 @@ pub(crate) fn poll(vehicle: usize) {
         IDLE.store(idle.to_bits(), Relaxed);
         (GEAR.store(gear, Relaxed), TOP.store(top, Relaxed));
         let gearbox = gears.and_then(GearBox::read);
-        *slot = Some(Chain { vehicle, engine, redline, gearbox, at: now });
+        *slot = Some(Chain { vehicle, drive, engine, redline, gearbox, at: now });
         if LAST_ECS.swap(ecs, Relaxed) != ecs {
+            let on = if is_on(drive) { "on" } else { "off" };
             if top > 0 {
-                tracing::info!("engine: {rpm:.0} rpm of {redline:.0}, idle {idle:.0}, gear {gear} of {top}");
+                tracing::info!("engine: {rpm:.0} rpm of {redline:.0}, idle {idle:.0}, gear {gear} of {top}, {on}");
             } else {
-                tracing::info!("engine: {rpm:.0} rpm of {redline:.0}, idle {idle:.0}");
+                tracing::info!("engine: {rpm:.0} rpm of {redline:.0}, idle {idle:.0}, {on}");
             }
         }
     }
@@ -217,6 +224,7 @@ pub(crate) fn poll(vehicle: usize) {
         return;
     };
     let engine = chain.engine;
+    ON.store(is_on(chain.drive), Relaxed);
     let redline = chain.redline;
     let gearbox = chain.gearbox;
     let rpm = read::<f32>(engine + 0x34)
@@ -239,6 +247,11 @@ pub(crate) fn poll(vehicle: usize) {
             note("its numbers are not read here");
         }
     }
+}
+
+/// What GET_IS_VEHICLE_ENGINE_RUNNING answers by (VISE's vehicle-physics-controls-1.0.2.1.md).
+fn is_on(drive: usize) -> bool {
+    read::<u8>(drive + 0x10).is_some_and(|flags| flags & 4 != 0)
 }
 
 /// What stands where the engine's numbers should: once a vehicle, for the log.
@@ -353,7 +366,7 @@ pub(crate) fn at_limiter(pulls: [u8; 2]) -> (bool, bool) {
     if on != was {
         static SAID: AtomicU32 = AtomicU32::new(0);
         if SAID.fetch_add(1, Relaxed) < 200 {
-            let e = engine.unwrap_or(Engine { rpm: 0.0, redline: 0.0, idle: 0.0, gear: 0, top: 0 });
+            let e = engine.unwrap_or(Engine { rpm: 0.0, redline: 0.0, idle: 0.0, gear: 0, top: 0, on: false });
             tracing::info!("engine: {} the rev limiter, {:.0} rpm of {:.0}, gear {}", if on { "at" } else { "off" }, e.rpm, e.redline, e.gear);
         }
     }
