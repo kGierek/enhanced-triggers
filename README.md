@@ -73,7 +73,7 @@ To remove it, delete `EnhancedTriggers.asi`, `.ini` and `.log`. It does not writ
 
 - In game: VODKA 0.7.6, 0.7.7 (also a build with the PS5 parity and haptics pull requests) and 0.8.1, over USB and Bluetooth, with VODKA's own triggers on and off. Gear changes, refuelling, the petrol station's menu and the gym's QTE: VODKA 0.8.1 with ViceHook 0.11.0.
 - In game: LarpMoreBetter (AmericasLauncher) with ViceHook 0.3.3, over USB: weapons, reloading and the menu.
-- In game: VISE 0.9.5, 0.9.7 and 0.9.8 on VODKA 0.8.1 (its own ViceHook, 0.20.0 and 0.30.0), over USB. What is new in 0.2.5, the light bar's effects too: here only, and not every effect yet.
+- In game: VISE 0.9.5, 0.9.7 and 0.9.8 on VODKA 0.8.1 and 0.9.2 (VISE's own ViceHook, 0.20.0 and 0.30.0), over USB and Bluetooth. What is new in 0.2.5, the light bar's effects too: here only, and not every effect yet.
 - Not yet: the original larp, VIctory and darner. Reports are welcome.
 
 ## Settings
