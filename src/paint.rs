@@ -4,7 +4,7 @@
 //! title by the script; the log shows the result for each car.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 
@@ -43,6 +43,8 @@ struct Coat {
 /// The car's paint (bit 31: there is one), and since when the player has been getting in (ms).
 static PAINT: AtomicU32 = AtomicU32::new(0);
 static SINCE: AtomicU64 = AtomicU64::new(0);
+/// Whether the player sits in the car, per the natives: `in_vehicle` is cleared after a second in a scene.
+static SEATED: AtomicBool = AtomicBool::new(false);
 
 fn ticks() -> u64 {
     // SAFETY: only reads the clock.
@@ -52,7 +54,7 @@ fn ticks() -> u64 {
 /// The light bar colour while the player gets into a car, until its engine `runs`.
 pub(crate) fn now(now: &crate::feel::Now, runs: bool) -> Option<[u8; 3]> {
     let [_, r, g, b] = PAINT.load(Relaxed).to_be_bytes();
-    (PAINT.load(Relaxed) >> 31 != 0 && !now.paused && shown(now.in_vehicle, runs, ticks().saturating_sub(SINCE.load(Relaxed)))).then_some([r, g, b])
+    (PAINT.load(Relaxed) >> 31 != 0 && !now.paused && shown(now.in_vehicle || SEATED.load(Relaxed), runs, ticks().saturating_sub(SINCE.load(Relaxed)))).then_some([r, g, b])
 }
 
 /// Whether the colour is still shown; `since`: time since the player started to get in (ms).
@@ -90,6 +92,7 @@ fn paint_in(api: &Api, car: [u64; 2], slot: u64) -> Option<(u32, [u8; 3])> {
 pub(crate) fn poll(api: &Api, seat: [u64; 2]) {
     static COAT: Mutex<Coat> = Mutex::new(Coat { car: [0; 2], asked: 0, looked: 0, paint: None, lines: 0 });
     let mut coat = COAT.lock().unwrap_or_else(|e| e.into_inner());
+    SEATED.store(seat != [0; 2], Relaxed);
     let there = || [PLAYER_PED_ID, ENTITY_MODEL, ITEM_IN_SLOT, PAINT_RGB].iter().all(|&id| api.has(id));
     if !crate::settings::paint_light() || !there() {
         (coat.car, coat.paint) = ([0; 2], None);

@@ -148,9 +148,9 @@ struct Word {
     /// It has said since that it plays them, L2 and R2.
     heard: [bool; 2],
     /// How often it was right about each kind: only a word that proved right counts.
-    right: [u8; 4],
+    right: [[u8; 4]; 2],
     /// They were sent again so often, and it has not said since that it plays them.
-    vain: u8,
+    vain: [u8; 2],
     /// Somebody let them go: again at once.
     gone: bool,
 }
@@ -258,7 +258,7 @@ impl Out {
             has: [None; 2],
             muted: false,
             late: None,
-            word: Word { put: None, heard: [false; 2], right: [0; 4], vain: 0, gone: false },
+            word: Word { put: None, heard: [false; 2], right: [[0; 4]; 2], vain: [0; 2], gone: false },
             pid: 0,
             silent: false,
             refused: 0,
@@ -803,14 +803,14 @@ impl Out {
         let Some((plays, put)) = by.plays.zip(self.word.put) else { return };
         let settled = by.at.saturating_duration_since(put) >= wait;
         for i in 0..2 {
-            let Some(kind) = self.has[i].as_ref().and_then(kind_of).filter(|&kind| kind > 0) else { continue };
+            let Some(kind) = self.has[i].as_ref().and_then(kind_of).filter(|&kind| kind > 0 && by.want[i].is_some()) else { continue };
             if plays[i] == kind {
                 if !std::mem::replace(&mut self.word.heard[i], true) {
-                    let right = &mut self.word.right[usize::from(kind)];
+                    let right = &mut self.word.right[i][usize::from(kind)];
                     *right = right.saturating_add(1);
                 }
-                self.word.vain = 0;
-            } else if settled && self.word.right[usize::from(kind)] >= 3 && self.word.vain < 20 {
+                self.word.vain[i] = 0;
+            } else if settled && self.word.right[i][usize::from(kind)] >= 2 && self.word.vain[i] < 20 {
                 self.has[i] = Some(GONE);
                 self.word.gone = true;
                 if LOST.fetch_add(1, Relaxed) == 0 {
@@ -850,8 +850,9 @@ impl Out {
         }
         COUNTS[1].fetch_add(1, Relaxed);
         let mut r = if triggers {
+            let gone = self.has.map(|h| h == Some(GONE));
             self.has = to.map(Some);
-            self.word.vain = if self.word.gone { self.word.vain.saturating_add(1) } else { 0 };
+            self.word.vain = std::array::from_fn(|i| if self.word.gone { self.word.vain[i] + u8::from(gone[i]) } else { 0 });
             (self.word.put, self.word.heard, self.word.gone) = (Some(by.at), [false; 2], false);
             self.again(to, true, light)
         } else {
@@ -1143,25 +1144,26 @@ unsafe fn lengths(h: HANDLE) -> (usize, usize) {
 ///
 /// # Safety
 /// `h` is the layer's open handle.
-pub(crate) unsafe fn seen(h: HANDLE, pid: u16, report: &[u8]) {
+pub(crate) unsafe fn seen(h: HANDLE, pid: u16, report: &[u8]) -> bool {
     let bluetooth = match (report.first(), report.len()) {
         (Some(0x01), 64) => false,
         (Some(0x31), 78..) => true,
-        _ => return,
+        _ => return false,
     };
     // Busy: the next report will do.
-    let Ok(mut out) = OUT.try_lock() else { return };
+    let Ok(mut out) = OUT.try_lock() else { return false };
     if out.own != 0 || out.refused == h as usize || !matches!(pid, 0x0CE6 | 0x0DF2) || ENDED.load(Relaxed) {
-        return;
+        return out.own != 0 && out.layer == h as usize;
     }
     let length = unsafe { output_length(h) };
     if length == 0 {
         out.refused = h as usize;
-        return;
+        return false;
     }
     unsafe { out.open(h, pid, bluetooth) };
     out.last = blank(bluetooth, length);
     out.silent = true;
+    true
 }
 
 /// The pad, when the layer reads and writes it where no import of its shows it (VODKA
@@ -1802,6 +1804,19 @@ mod tests {
             // Free triggers cannot be let go.
             let free = Some(FREE);
             assert_eq!(sent(&mut out, 20_000, 21_000, |ms| by(ms, free, Some([0; 2]))).len(), 1, "{len}");
+            // One trigger confirms and the other never does (its stop set short, say): that one is
+            // left alone after a while, whatever the first says.
+            let mut out = lit_pad(id, len, c);
+            sent(&mut out, 0, 1000, |ms| by(ms, push, Some([1; 2])));
+            sent(&mut out, 1000, 2000, |ms| by(ms, more, Some([1; 2])));
+            assert!(sent(&mut out, 2000, 12_000, |ms| by(ms, more, Some([1, 0]))).len() <= 20, "{len}");
+            assert!(sent(&mut out, 12_000, 22_000, |ms| by(ms, more, Some([1, 0]))).is_empty(), "{len}");
+            // The triggers not ours ("unchanged"): whatever the pad says, nothing.
+            let mut out = lit_pad(id, len, c);
+            sent(&mut out, 0, 1000, |ms| by(ms, push, Some([1; 2])));
+            sent(&mut out, 1000, 2000, |ms| by(ms, more, Some([1; 2])));
+            sent(&mut out, 2000, 2100, |ms| by(ms, None, Some([1; 2])));
+            assert!(sent(&mut out, 2100, 5000, |ms| by(ms, None, Some([0; 2]))).is_empty(), "{len}");
         }
     }
 

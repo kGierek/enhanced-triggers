@@ -93,7 +93,7 @@ pub(crate) fn own_report(pid: u16, report: &mut [u8]) {
         edges.last = read_buttons_of(pid, report).unwrap_or(0);
         edges.hold_back = 0;
     }
-    on_report(pid, report, &mut edges);
+    on_report(pid, report, &mut edges, true);
 }
 
 /// One pad's buttons turned into presses, the combination included.
@@ -375,14 +375,14 @@ pub(crate) fn plays_raw() -> u32 {
     PLAYS.load(Relaxed) & 0xFF_FFFF
 }
 
-fn on_report(pid: u16, report: &mut [u8], edges: &mut Edges) {
+fn on_report(pid: u16, report: &mut [u8], edges: &mut Edges, ours: bool) {
     let Some(at) = buttons_at(pid, report) else { return };
     // The full reports have L2 three bytes before the buttons.
     if matches!(pid, 0x0CE6 | 0x0DF2) && at >= 8 {
         PULLS[0].store(u32::from(report[at - 3]), Relaxed);
         PULLS[1].store(u32::from(report[at - 2]), Relaxed);
         PULLS_AT.store(unsafe { GetTickCount64() }, Relaxed);
-        if let (Some(&r2), Some(&l2), Some(&kinds)) = (report.get(at + 34), report.get(at + 35), report.get(at + 40)) {
+        if ours && let (Some(&r2), Some(&l2), Some(&kinds)) = (report.get(at + 34), report.get(at + 35), report.get(at + 40)) {
             PLAYS.store(1 << 31 | u32::from(l2) << 16 | u32::from(r2) << 8 | u32::from(kinds), Relaxed);
         }
         crate::fishing::stick(report[at - 5], report[at - 4]);
@@ -488,12 +488,12 @@ unsafe fn ended(done: i32, handle: HANDLE, overlapped: *const OVERLAPPED, got: *
         // After a while without (the mod's own reads took them), held buttons are no new presses.
         let gap = now.saturating_sub(LAYER_AT.swap(now, Relaxed)) > 500;
         // SAFETY: the caller's open handle.
-        unsafe { crate::out::seen(handle, pid, report) };
+        let ours = unsafe { crate::out::seen(handle, pid, report) };
         let mut edges = EDGES.get();
         if gap {
             edges = Edges { last: read_buttons_of(pid, report).unwrap_or(0), hold_back: 0 };
         }
-        on_report(pid, report, &mut edges);
+        on_report(pid, report, &mut edges, ours);
         EDGES.set(edges);
     }
     done
@@ -795,7 +795,7 @@ mod tests {
         let mut e = Edges::default();
         let mut r = vec![0u8; 64];
         (r[0], r[8], r[9]) = (1, 8, 0x02);
-        on_report(0x0CE6, &mut r, &mut e);
+        on_report(0x0CE6, &mut r, &mut e, true);
         for _ in 0..50 {
             assert_eq!(poll(&api).1, R1);
         }
@@ -803,11 +803,11 @@ mod tests {
         PRESSED.store(0, Relaxed);
         // The combination on the pad: told once, by its report.
         (r[8], r[9]) = (6, 0x02);
-        on_report(0x0CE6, &mut r, &mut e);
+        on_report(0x0CE6, &mut r, &mut e, true);
         assert_eq!(poll(&api), (TOGGLE, R1 | LEFT));
         assert_eq!(poll(&api), (0, R1 | LEFT));
         (r[8], r[9]) = (8, 0);
-        on_report(0x0CE6, &mut r, &mut e);
+        on_report(0x0CE6, &mut r, &mut e, true);
         assert_eq!(poll(&api), (0, 0));
         SEEN.store(0, Relaxed);
     }
@@ -823,7 +823,7 @@ mod tests {
             r[at + 2] = 0;
             let before = r.clone();
             assert_eq!(read_buttons(&r[at..]), A | Y | RIGHT | DOWN | R1);
-            on_report(0x0DF2, &mut r, &mut Edges::default());
+            on_report(0x0DF2, &mut r, &mut Edges::default(), true);
             assert_eq!((r[at], r[at + 1]), (0x80 | 8, 0x02), "only the menu's buttons go");
             assert!(r.iter().zip(&before).enumerate().all(|(i, (a, b))| i == at || a == b));
         }
@@ -832,15 +832,15 @@ mod tests {
         r[0] = 1;
         r[8] = 0x40 | 6;
         let before = r.clone();
-        on_report(0x0CE6, &mut r, &mut Edges::default());
+        on_report(0x0CE6, &mut r, &mut Edges::default(), true);
         assert_eq!(r, before, "closed: the report is not touched");
         // A combination of other buttons is kept back too.
         set(false, (L1, TOUCH));
         let mut e = Edges::default();
         (r[8], r[9], r[10]) = (8, 0x01, 0);
-        on_report(0x0CE6, &mut r, &mut e);
+        on_report(0x0CE6, &mut r, &mut e, true);
         (r[9], r[10]) = (0x01, 0x03);
-        on_report(0x0CE6, &mut r, &mut e);
+        on_report(0x0CE6, &mut r, &mut e, true);
         assert_eq!((r[8], r[9], r[10]), (8, 0x01, 0x01));
         assert_eq!(buttons_at(0x0CE6, &[0x02; 64]), None);
         assert_eq!(buttons_at(0x0CE6, &[0x31, 0]), None);
@@ -849,7 +849,7 @@ mod tests {
         for (id, len, more) in [(0x01u8, 64usize, 0), (0x31, 78, 1)] {
             let mut r = vec![0u8; len];
             (r[0], r[42 + more], r[43 + more], r[48 + more]) = (id, 0x19, 0x20, 0x31);
-            on_report(0x0DF2, &mut r, &mut Edges::default());
+            on_report(0x0DF2, &mut r, &mut Edges::default(), true);
             assert_eq!((plays(5000), plays_raw()), (Some([(3, 2), (1, 1)]), 0x20_1931));
         }
     }

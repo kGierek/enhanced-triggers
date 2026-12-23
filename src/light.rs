@@ -296,7 +296,7 @@ pub(crate) fn rev(now: &Now, engine: Option<Engine>, mode: u8) -> Option<Rev> {
 
 /// The engine runs: it turns, or, with one gear, it is an electric one that is on.
 fn on(e: &Engine) -> bool {
-    e.rpm > 0.0 || e.top == 1 && e.on
+    e.rpm > 0.0 || e.top <= 1 && e.on
 }
 
 /// Whether the engine runs; so it is taken where its numbers are not read.
