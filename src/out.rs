@@ -1577,7 +1577,7 @@ mod tests {
         assert!(sent(&mut out, 0, 1000, |ms| By { look, owner: Some("DualSense+"), ..let_go(full(ms)) }).is_empty());
     }
 
-    /// The police: two colours in turn, one alone while they search; the player's order.
+    /// The police: two colours in turn, slower while they search; the player's order.
     #[test]
     fn the_first_effect_with_something_to_show_is_shown() {
         use crate::watch::{Police, Seen};
@@ -1596,15 +1596,22 @@ mod tests {
             let mut all = sent(&mut out, 200, 1200, see);
             assert_eq!(colours(&all)[..4], [red, blue, red, blue], "{len}: before the flashlight");
             let r = sent(&mut out, 1200, 2600, search);
-            assert_eq!(colours(&r)[..3], [red, dark, red], "{len}: only red");
+            assert_eq!(colours(&r)[..3], [red, blue, red], "{len}");
+            assert!(r.windows(2).skip(1).all(|w| w[1].0 - w[0].0 >= 490), "{len}: slower");
             all.extend(r);
             let r = sent(&mut out, 2600, 4000, idle);
             assert_eq!(colours(&r), [[10, 20, 30]], "{len}: theirs, once");
             assert!(all.windows(2).all(|w| w[1].0 - w[0].0 >= 215), "{len}: {:?}", all.iter().map(|a| a.0).collect::<Vec<_>>());
-            // Wanted from now on: two flashes, then theirs again.
+            // It begins: quick changes, then theirs again (nobody there yet).
             let mut out = lit_pad(id, len, c);
-            let r = sent(&mut out, 0, 2000, |ms| By { seen: Seen { police: if ms < 950 { Police::Reported } else { Police::None }, ..Seen::default() }, ..idle(ms) });
-            assert_eq!(colours(&r), [red, dark, red, dark, [10, 20, 30]], "{len}");
+            let r = sent(&mut out, 0, 2000, |ms| By { seen: Seen { police: if ms < 1360 { Police::Begins } else { Police::None }, ..Seen::default() }, ..idle(ms) });
+            assert_eq!(colours(&r), [red, blue, red, blue, red, blue, red, blue, [10, 20, 30]], "{len}");
+            assert!(r.windows(7).all(|w| w[6].0 - w[0].0 > 1000), "{len}: under 3 a second");
+            // Or on into the chase, no faster between the two.
+            let mut out = lit_pad(id, len, c);
+            let r = sent(&mut out, 0, 2500, |ms| By { seen: Seen { police: if ms < 1360 { Police::Begins } else { Police::See }, ..Seen::default() }, ..idle(ms) });
+            assert!(colours(&r).chunks(2).all(|p| p[0] == red && p.get(1).is_none_or(|b| *b == blue)), "{len}: always in turn");
+            assert!(r.windows(7).all(|w| w[6].0 - w[0].0 > 1000), "{len}");
             // Full gas under the flashlight, as the order has it.
             let mut out = lit_pad(id, len, c);
             let both = |ms| By { seen: torch(0).seen, ..full(ms) };

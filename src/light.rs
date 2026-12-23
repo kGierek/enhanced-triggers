@@ -79,12 +79,15 @@ pub(crate) enum Effect {
 /// In the order of settings.rs' `LIGHTS`.
 pub(crate) const EFFECTS: [Effect; 4] = [Effect::Weak, Effect::Police, Effect::Torch, Effect::Drive];
 
+/// Each half as a chase begins (ms): 2.9 flashes a second, still under the 3 that can harm.
+pub(crate) const QUICK: u64 = 170;
+
 /// One of them but the driving, as it is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Alert {
     Weak,
-    /// Wanted from now on: two flashes.
-    Reported,
+    /// A chase begins: quick changes, a few.
+    Begins,
     /// The police see the player.
     Chase,
     /// The police are searching for the player.
@@ -98,8 +101,8 @@ impl Alert {
         match effect {
             Effect::Weak => seen.weak.then_some(Alert::Weak),
             Effect::Police => match seen.police {
-                Police::None => None,
-                Police::Reported => Some(Alert::Reported),
+                Police::None | Police::Reported => None,
+                Police::Begins => Some(Alert::Begins),
                 Police::See => Some(Alert::Chase),
                 Police::Search => Some(Alert::Search),
             },
@@ -108,10 +111,12 @@ impl Alert {
         }
     }
 
-    /// How long each half lasts; None: it has no halves. Never under [`APART`].
+    /// How long each half lasts; None: it has no halves. Not under [`APART`] but for the
+    /// few of [`Alert::Begins`].
     pub fn half(self) -> Option<Duration> {
         match self {
-            Alert::Chase | Alert::Reported => Some(Duration::from_millis(250)),
+            Alert::Begins => Some(Duration::from_millis(QUICK)),
+            Alert::Chase => Some(Duration::from_millis(250)),
             Alert::Search => Some(Duration::from_millis(500)),
             Alert::Weak | Alert::Torch => None,
         }
@@ -120,9 +125,7 @@ impl Alert {
     /// Its colour, in its second half or not, `since` it began.
     pub fn colour(self, look: &Look, second: bool, since: Duration) -> [u8; 3] {
         match self {
-            Alert::Chase => look.police[usize::from(second)],
-            Alert::Search | Alert::Reported if second => [0; 3],
-            Alert::Search | Alert::Reported => look.search,
+            Alert::Begins | Alert::Chase | Alert::Search => look.police[usize::from(second)],
             Alert::Torch => look.torch,
             Alert::Weak => pulse(look.weak, since),
         }
@@ -150,9 +153,8 @@ pub(crate) struct Look {
     /// Low revs, the middle, near the redline.
     pub revs: [[u8; 3]; 3],
     pub weak: [u8; 3],
-    /// In turn while the police see the player; while they search.
+    /// In turn while the police are after the player.
     pub police: [[u8; 3]; 2],
-    pub search: [u8; 3],
     pub torch: [u8; 3],
     /// While nothing else is shown; None: the launcher's own.
     pub base: Option<[u8; 3]>,
@@ -162,7 +164,7 @@ pub(crate) struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, shift: RED, shift_level: 2, revs: [PALETTE[3], PALETTE[2], RED], weak: RED, police: [RED, PALETTE[5]], search: RED, torch: PALETTE[8], base: None, order: EFFECTS }
+        Look { gas: None, brake: None, shift: RED, shift_level: 2, revs: [PALETTE[3], PALETTE[2], RED], weak: RED, police: [RED, PALETTE[5]], torch: PALETTE[8], base: None, order: EFFECTS }
     }
 }
 
@@ -309,7 +311,8 @@ mod tests {
         for p in [Pedal::Gas, Pedal::Brake, Pedal::Shift] {
             assert!(half(p) >= APART);
         }
-        for a in [Alert::Chase, Alert::Search, Alert::Reported] {
+        assert!(Duration::from_millis(2 * QUICK) > Duration::from_secs(1) / 3);
+        for a in [Alert::Chase, Alert::Search] {
             assert!(a.half().unwrap() >= APART);
         }
         // A flash is two changes: dark and back.

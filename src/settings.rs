@@ -105,14 +105,13 @@ pub(crate) const WEAK_COLOUR: usize = 76;
 pub(crate) const POLICE_LIGHT: usize = 77;
 pub(crate) const POLICE_FIRST: usize = 78;
 pub(crate) const POLICE_SECOND: usize = 79;
-pub(crate) const POLICE_SEARCH: usize = 80;
-pub(crate) const TORCH_LIGHT: usize = 81;
-pub(crate) const TORCH_COLOUR: usize = 82;
-pub(crate) const PLACE_1: usize = 83;
-pub(crate) const PLACE_2: usize = 84;
-pub(crate) const PLACE_3: usize = 85;
-pub(crate) const PLACE_4: usize = 86;
-pub(crate) const LIGHT_BASE: usize = 87;
+pub(crate) const TORCH_LIGHT: usize = 80;
+pub(crate) const TORCH_COLOUR: usize = 81;
+pub(crate) const PLACE_1: usize = 82;
+pub(crate) const PLACE_2: usize = 83;
+pub(crate) const PLACE_3: usize = 84;
+pub(crate) const PLACE_4: usize = 85;
+pub(crate) const LIGHT_BASE: usize = 86;
 
 /// As `light::PALETTE`.
 const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white", "off"];
@@ -120,7 +119,7 @@ const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "green", "cyan", "blu
 const LIGHTS: &[&str] = &["low health", "police chase", "flashlight", "driving"];
 const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white", "off"];
 
-pub(crate) const CHOICES: [Choice; 88] = [
+pub(crate) const CHOICES: [Choice; 87] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -205,10 +204,9 @@ pub(crate) const CHOICES: [Choice; 88] = [
     choice("shift_light_blink", "Shift light: blink", &["light", "strong"], 1, "Light: it dims between the flashes. Strong: it goes dark."),
     choice("low_health_light", "Low health: light bar pulses", &["off", "under 20%", "under 30%", "under 40%"], 0, "The bar pulses slowly while your health is under this share of its full amount. On its own it heals to about 50%."),
     choice("low_health_colour", "Low health: colour", COLOUR_NAMES, 0, "The colour it pulses in."),
-    choice("police_light", "Police chase: light bar", SWITCH, 0, "The police see you: two colours in turn, like their lights. They search for you: one colour, blinking slower. It flashes twice as you become wanted."),
-    choice("police_first_colour", "Seen: first colour", COLOUR_NAMES, 0, "The two colours in turn while the police see you."),
-    choice("police_second_colour", "Seen: second colour", COLOUR_NAMES, 5, "The two colours in turn while the police see you."),
-    choice("police_search_colour", "Searched for: colour", COLOUR_NAMES, 0, "The colour while you are wanted but out of their sight."),
+    choice("police_light", "Police chase: light bar", SWITCH, 0, "Two colours in turn, like their lights: a few quick ones as it begins, then slower, and slower still while they have lost you."),
+    choice("police_first_colour", "First colour", COLOUR_NAMES, 0, "The two colours in turn while the police are after you."),
+    choice("police_second_colour", "Second colour", COLOUR_NAMES, 5, "The two colours in turn while the police are after you."),
     choice("flashlight_light", "Flashlight: light bar", SWITCH, 0, "The bar shines steadily while your flashlight is on."),
     choice("flashlight_colour", "Flashlight: colour", COLOUR_NAMES, 8, "The colour while your flashlight is on."),
     choice("light_priority_1", "1st place", LIGHTS, 0, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
@@ -395,7 +393,6 @@ pub(crate) fn light_look() -> crate::light::Look {
         revs: [of(LIGHT_LOW), of(LIGHT_MIDDLE), of(LIGHT_HIGH)],
         weak: of(WEAK_COLOUR),
         police: [of(POLICE_FIRST), of(POLICE_SECOND)],
-        search: of(POLICE_SEARCH),
         torch: of(TORCH_COLOUR),
         base: or_theirs(LIGHT_BASE),
         order: PLACES.map(|p| crate::light::EFFECTS[usize::from(value(p)).min(3)]),
@@ -440,7 +437,7 @@ pub(crate) enum Mark {
 /// What each release added or changed against the one before (0.2.5 against
 /// 0.2.4), oldest first. An ini written by an older version than the release
 /// shows the mark; a first start shows none.
-const MARKS: [(usize, Mark, &str); 28] = [
+const MARKS: [(usize, Mark, &str); 27] = [
     (GAS, Mark::Changed, "0.2.5"),
     (BOAT_GAS, Mark::Changed, "0.2.5"),
     (REV_LIMIT, Mark::New, "0.2.5"),
@@ -461,7 +458,6 @@ const MARKS: [(usize, Mark, &str); 28] = [
     (POLICE_LIGHT, Mark::New, "0.2.5"),
     (POLICE_FIRST, Mark::New, "0.2.5"),
     (POLICE_SECOND, Mark::New, "0.2.5"),
-    (POLICE_SEARCH, Mark::New, "0.2.5"),
     (TORCH_LIGHT, Mark::New, "0.2.5"),
     (TORCH_COLOUR, Mark::New, "0.2.5"),
     (PLACE_1, Mark::New, "0.2.5"),
@@ -822,7 +818,7 @@ mod tests {
     #[test]
     fn new_and_changed_wait_until_seen() {
         let now = || (0..CHOICES.len()).filter(|&i| mark(i).is_some()).collect::<Vec<_>>();
-        let all = vec![GAS, BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, POLICE_SEARCH, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE];
+        let all = vec![GAS, BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE];
         let sorted = |mut v: Vec<usize>| { v.sort(); v };
         // A first start: nothing is marked, and the file says what wrote it.
         as_if_loaded(None);
@@ -840,9 +836,9 @@ mod tests {
         // Seen ones stay seen after saving; the others stay marked, the version now 0.2.5.
         assert!(see(GAS) && !see(GAS) && see(PEDAL_LIGHT));
         let kept = text();
-        assert!(kept.contains("\r\nunseen = boat_throttle, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, police_search_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour\r\n"), "{kept}");
+        assert!(kept.contains("\r\nunseen = boat_throttle, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour\r\n"), "{kept}");
         as_if_saved_and_loaded();
-        assert_eq!(now(), sorted(vec![BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, POLICE_SEARCH, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE]));
+        assert_eq!(now(), sorted(vec![BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE]));
         assert_eq!(marked(GAS), Some(Mark::Changed), "seen, still what it is");
         // Written by this version: only what it lists; unknown and unmarked keys are nothing.
         as_if_loaded(Some("version = 0.2.5\r\nunseen = throttle, brake, nonsense\r\n"));

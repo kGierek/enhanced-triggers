@@ -24,8 +24,10 @@ const MAX_HEALTH: u64 = 0x92E8_F3C3_EA28_A89F;
 pub(crate) enum Police {
     #[default]
     None,
-    /// Wanted, the police not there yet: told once, for [`TOLD`].
+    /// Wanted, the police not there yet.
     Reported,
+    /// It has just begun (for [`BEGINS`]): only said by [`now`].
+    Begins,
     /// They see the player.
     See,
     /// Wanted, but out of their sight.
@@ -52,16 +54,21 @@ fn police(wanted: i32, evasion: Option<i32>, was: Police) -> Police {
     }
 }
 
+/// Wanted from now on, or the police there now; not seen again after they lost the player.
+fn begins(was: Police, now: Police) -> bool {
+    was == Police::None && now != Police::None || was == Police::Reported && now == Police::See
+}
+
 /// Under `limit` percent of the health; once so, until 5 more. Dead is not weak.
 fn weak(health: i32, max: i32, limit: i32, was: bool) -> bool {
     health > 0 && max > 0 && i64::from(health) * 100 < i64::from(max) * i64::from(limit + if was { 5 } else { 0 })
 }
 
-/// How long the news of being wanted is shown (ms): two flashes. Then nothing, so that
-/// the police's lights come with the police.
-const TOLD: u64 = 950;
-/// When it came.
-static REPORTED_AT: AtomicU64 = AtomicU64::new(0);
+/// How long a beginning is shown (ms): eight quick changes. After the first news of
+/// being wanted then nothing, until the police are there: that is a beginning too.
+const BEGINS: u64 = 8 * crate::light::QUICK;
+/// When it last began.
+static BEGAN_AT: AtomicU64 = AtomicU64::new(0);
 
 /// Bits: 1 and 2 the police (1 see, 2 search, 3 only reported), 4 the flashlight, 8 weak; when it was read (ms).
 static SEEN: AtomicU8 = AtomicU8::new(0);
@@ -85,9 +92,11 @@ pub(crate) fn now() -> Seen {
     let seen = unpack(SEEN.load(Relaxed));
     Seen {
         police: match seen.police {
-            Police::Reported if ticks().saturating_sub(REPORTED_AT.load(Relaxed)) >= TOLD => Police::None,
-            police if settings::police_light() => police,
-            _ => Police::None,
+            _ if !settings::police_light() => Police::None,
+            Police::None => Police::None,
+            _ if ticks().saturating_sub(BEGAN_AT.load(Relaxed)) < BEGINS => Police::Begins,
+            Police::Reported => Police::None,
+            police => police,
         },
         torch: seen.torch && settings::torch_light(),
         weak: seen.weak && settings::weak_light().is_some(),
@@ -115,11 +124,10 @@ pub(crate) fn poll(api: &Api) {
         let wanted = ask(WANTED, &[a, b]).unwrap_or(0);
         let evasion = if wanted > 0 { ask(EVASION, &[a, b, 0, 0]) } else { None };
         let now = police(wanted, evasion, old.police);
-        // Not on losing them after a chase, should that ever read so.
-        if now == Police::Reported && old.police != Police::Reported {
-            REPORTED_AT.store(if old.police == Police::None { at } else { 0 }, Relaxed);
+        if begins(old.police, now) {
+            BEGAN_AT.store(at, Relaxed);
         }
-        bits |= match now { Police::None => 0, Police::See => 1, Police::Search => 2, Police::Reported => 3 };
+        bits |= match now { Police::None | Police::Begins => 0, Police::See => 1, Police::Search => 2, Police::Reported => 3 };
     }
     if torch && ask(FLASHLIGHT, &[a, b]).is_some_and(|v| v & 0xFF == 1) {
         bits |= 4;
@@ -148,13 +156,18 @@ mod tests {
     fn the_police_as_in_his_log() {
         let mut was = Police::None;
         let mut all = Vec::new();
+        let mut begun = Vec::new();
         // Reported, spotted, lost, searched for, spotted by way of 2, away.
         for (wanted, evasion) in [(0, 0), (1, 0), (1, 3), (1, 2), (2, 1), (2, 2), (2, 3), (2, 2), (2, 1), (2, 3), (0, 0)] {
-            was = police(wanted, Some(evasion), was);
+            let is = police(wanted, Some(evasion), was);
+            begun.push(begins(was, is));
+            was = is;
             all.push(was);
         }
         use Police::{None as N, Reported as R, Search as L, See as S};
         assert_eq!(all, [N, R, L, L, S, S, L, L, S, L, N]);
+        assert_eq!(begun.iter().filter(|b| **b).count(), 1);
+        assert!(begun[1] && begins(R, S) && begins(N, S) && !begins(L, S) && !begins(S, L) && !begins(S, N));
         assert_eq!((police(2, None, N), police(-1, None, N), police(2, Some(2), N), police(2, Some(2), R)), (S, N, L, L));
     }
 
