@@ -235,6 +235,10 @@ pub(crate) fn lucia() -> Option<bool> {
 const TAKEN: [u64; 5] = [LOADS, 0xAD68_86E2_12DF_34E0, 0x20D0_07B8_0AB8_D37F, 0x005D_10DB_F313_339C, SWITCHES];
 const LOADS: u64 = 0x6F9A_64F3_8E2B_40A7;
 
+/// The player's camera is active again: on foot, or in a vehicle. Over a long distance that is 8 s
+/// after the switch itself (in-game log). Queried for one minute only: other cameras are out of scope.
+const CAMERAS: [u64; 2] = [0xB7CB_1BED_799F_158E, 0x7989_721D_EFD1_FBB7];
+
 /// Time from which the switch counts: the current time while the player is still in transition (or the
 /// script did not run), if its colour was still on at the last check and it is under five minutes old.
 fn counts_from(from: u64, began: u64, last: u64, at: u64, taken: bool) -> u64 {
@@ -445,7 +449,9 @@ pub(crate) fn poll(api: &Api) {
             SWITCHED_AT.store(at, Relaxed);
             BEGAN.store(at, Relaxed);
         } else {
-            let taken = TAKEN.iter().any(|&id| ask(id, &[0]).is_some_and(|v| v & 0xFF != 0));
+            let tells = |id: &u64| ask(*id, &[0]).is_some_and(|v| v & 0xFF != 0);
+            let looks = at.saturating_sub(BEGAN.load(Relaxed)) < 60_000 && !CAMERAS.iter().any(tells);
+            let taken = looks || TAKEN.iter().any(tells);
             SWITCHED_AT.store(counts_from(SWITCHED_AT.load(Relaxed), BEGAN.load(Relaxed), LAST.load(Relaxed), at, taken), Relaxed);
         }
         LAST.store(at, Relaxed);
