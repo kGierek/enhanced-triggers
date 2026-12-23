@@ -206,7 +206,6 @@ At full gas or full brake the light bar blinks in your launcher's own colour, an
 Check for updates = Frissítések keresése
 At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game. = Indításkor egyszer megkérdezi a GitHubot, van-e újabb verzió, és a játékban röviden jelzi.
 Enhanced Triggers {} is available (installed {}) = Elérhető az Enhanced Triggers {} (telepítve: {})
-Other = Egyéb
 NEW = ÚJ
 CHANGED = VÁLTOZOTT
 New default: {} = Új alapértelmezett: {}
@@ -234,3 +233,9 @@ blue = kék
 purple = lila
 pink = rózsaszín
 white = fehér
+Light bar = Fénysáv
+Full gas or brake = Teljes gáz vagy fék
+Engine speed = Fordulatszám
+Shift light: blink = Váltásjelző: villogás
+Light: it dims between the flashes. Strong: it goes dark. = Könnyű: a villanások között elhalványul. Erős: kialszik.
+The light bar shows one effect at a time: the other one is off now. = A fénysáv egyszerre csak egy effektet mutat: a másik most ki van kapcsolva.

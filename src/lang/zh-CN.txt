@@ -206,7 +206,6 @@ At full gas or full brake the light bar blinks in your launcher's own colour, an
 Check for updates = 检查更新
 At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game. = 启动时向 GitHub 询问一次是否有新版本，并在游戏中简短提示。
 Enhanced Triggers {} is available (installed {}) = Enhanced Triggers {} 已发布（已安装 {}）
-Other = 其他
 NEW = 新
 CHANGED = 已更改
 New default: {} = 新默认值:{}
@@ -234,3 +233,9 @@ blue = 蓝色
 purple = 紫色
 pink = 粉色
 white = 白色
+Light bar = 灯条
+Full gas or brake = 全油门或刹车到底
+Engine speed = 引擎转速
+Shift light: blink = 换挡灯:闪烁
+Light: it dims between the flashes. Strong: it goes dark. = 轻:闪烁间隙变暗。强:完全熄灭。
+The light bar shows one effect at a time: the other one is off now. = 灯条一次只显示一种效果:另一种现已关闭。

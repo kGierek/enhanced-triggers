@@ -206,7 +206,6 @@ At full gas or full brake the light bar blinks in your launcher's own colour, an
 Check for updates = Güncellemeleri denetle
 At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game. = Başlangıçta GitHub'a bir kez, daha yeni bir sürüm çıkıp çıkmadığını sorar ve oyunda kısa bir bildirim gösterir.
 Enhanced Triggers {} is available (installed {}) = Enhanced Triggers {} çıktı (yüklü: {})
-Other = Diğer
 NEW = YENİ
 CHANGED = DEĞİŞTİ
 New default: {} = Yeni varsayılan: {}
@@ -234,3 +233,9 @@ blue = mavi
 purple = mor
 pink = pembe
 white = beyaz
+Light bar = Işık çubuğu
+Full gas or brake = Tam gaz veya fren
+Engine speed = Motor devri
+Shift light: blink = Vites ışığı: yanıp sönme
+Light: it dims between the flashes. Strong: it goes dark. = Hafif: yanıp sönerken kararır. Güçlü: tamamen söner.
+The light bar shows one effect at a time: the other one is off now. = Işık çubuğu aynı anda tek efekt gösterir: diğeri artık kapalı.

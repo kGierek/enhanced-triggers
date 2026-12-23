@@ -206,7 +206,6 @@ At full gas or full brake the light bar blinks in your launcher's own colour, an
 Check for updates = アップデートを確認
 At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game. = 起動時に一度だけ GitHub に新しいバージョンがあるか問い合わせ、ゲーム内で短く知らせます。
 Enhanced Triggers {} is available (installed {}) = Enhanced Triggers {} が公開されています（インストール済み {}）
-Other = その他
 NEW = 新規
 CHANGED = 変更
 New default: {} = 新しい標準:{}
@@ -234,3 +233,9 @@ blue = 青
 purple = 紫
 pink = ピンク
 white = 白
+Light bar = ライトバー
+Full gas or brake = アクセル全開・フルブレーキ
+Engine speed = エンジン回転数
+Shift light: blink = シフトライト:点滅
+Light: it dims between the flashes. Strong: it goes dark. = 軽め:点滅の合間に暗くなります。強:消灯します。
+The light bar shows one effect at a time: the other one is off now. = ライトバーの効果は一度に一つだけです。もう一方はオフになりました。

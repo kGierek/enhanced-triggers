@@ -99,12 +99,13 @@ pub(crate) const LIGHT_SHIFT: usize = 70;
 pub(crate) const LIGHT_LOW: usize = 71;
 pub(crate) const LIGHT_MIDDLE: usize = 72;
 pub(crate) const LIGHT_HIGH: usize = 73;
+pub(crate) const SHIFT_BLINK: usize = 74;
 
 /// As `light::PALETTE`.
 const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white"];
 const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white"];
 
-pub(crate) const CHOICES: [Choice; 74] = [
+pub(crate) const CHOICES: [Choice; 75] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -186,6 +187,7 @@ pub(crate) const CHOICES: [Choice; 74] = [
     choice("revs_low_colour", "Low revs: colour", COLOUR_NAMES, 3, "The bar goes from the first of these three colours by the second to the third as the engine speeds up."),
     choice("revs_middle_colour", "Middle revs: colour", COLOUR_NAMES, 2, "The bar goes from the first of these three colours by the second to the third as the engine speeds up."),
     choice("revs_high_colour", "Near the redline: colour", COLOUR_NAMES, 0, "The bar goes from the first of these three colours by the second to the third as the engine speeds up."),
+    choice("shift_light_blink", "Shift light: blink", &["light", "strong"], 1, "Light: it dims between the flashes. Strong: it goes dark."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -201,21 +203,24 @@ pub(crate) fn value(i: usize) -> u8 {
     VALUES[i].load(Relaxed)
 }
 
+/// Two of which only one plays at a time: turning one on turns the other off.
+const PAIRS: [(usize, usize); 2] = [
+    // The fuel flow vibration and the lever resistance: R2 plays only one of the two (0.1.111).
+    (REFUEL, REFUEL_LEVER),
+    // The light bar with the gas or brake pedal fully pressed, and the light bar by engine speed (0.2.5).
+    (PEDAL_LIGHT, RPM_LIGHT),
+];
+
 /// Back to its default: whether anything changed, and whether that turned another off.
 pub(crate) fn to_default(i: usize) -> (bool, bool) {
     let changed = VALUES[i].swap(CHOICES[i].default, Relaxed) != CHOICES[i].default;
-    let off = one_at_the_pump(i);
+    let off = one_of_two(i);
     (changed || off, off)
 }
 
-/// The fuel flow vibration and the lever resistance: R2 plays only one of the two, so turning
-/// one on turns the other off (0.1.111). Returns whether the other one was turned off.
-fn one_at_the_pump(i: usize) -> bool {
-    let other = match i {
-        REFUEL => REFUEL_LEVER,
-        REFUEL_LEVER => REFUEL,
-        _ => return false,
-    };
+/// `i` on: the other of its pair (see [`PAIRS`]) off. Whether it was on.
+fn one_of_two(i: usize) -> bool {
+    let Some(other) = PAIRS.iter().find_map(|&(a, b)| if i == a { Some(b) } else if i == b { Some(a) } else { None }) else { return false };
     value(i) != 0 && VALUES[other].swap(0, Relaxed) != 0
 }
 
@@ -239,11 +244,11 @@ pub(crate) fn menu_alpha() -> u32 {
     [102, 153, 191, 230, 255][usize::from(value(OPACITY)).min(4)]
 }
 
-/// One choice on; whether that turned another off (see `one_at_the_pump`).
+/// One choice on; whether that turned another off (see [`PAIRS`]).
 pub(crate) fn step(i: usize, by: i32) -> bool {
     let n = CHOICES[i].choices.len() as i32;
     VALUES[i].store((i32::from(value(i)) + by).rem_euclid(n) as u8, Relaxed);
-    one_at_the_pump(i)
+    one_of_two(i)
 }
 
 // ---- What the triggers read ------------------------------------------------
@@ -344,6 +349,7 @@ pub(crate) fn light_look() -> crate::light::Look {
         gas: or_theirs(LIGHT_GAS),
         brake: or_theirs(LIGHT_BRAKE),
         shift: of(LIGHT_SHIFT),
+        shift_level: value(SHIFT_BLINK) + 1,
         revs: [of(LIGHT_LOW), of(LIGHT_MIDDLE), of(LIGHT_HIGH)],
     }
 }
@@ -366,7 +372,7 @@ pub(crate) enum Mark {
 /// What each release added or changed against the one before (0.2.5 against
 /// 0.2.4), oldest first. An ini written by an older version than the release
 /// shows the mark; a first start shows none.
-const MARKS: [(usize, Mark, &str); 14] = [
+const MARKS: [(usize, Mark, &str); 15] = [
     (GAS, Mark::Changed, "0.2.5"),
     (BOAT_GAS, Mark::Changed, "0.2.5"),
     (REV_LIMIT, Mark::New, "0.2.5"),
@@ -381,6 +387,7 @@ const MARKS: [(usize, Mark, &str); 14] = [
     (LIGHT_LOW, Mark::New, "0.2.5"),
     (LIGHT_MIDDLE, Mark::New, "0.2.5"),
     (LIGHT_HIGH, Mark::New, "0.2.5"),
+    (SHIFT_BLINK, Mark::New, "0.2.5"),
 ];
 
 /// Marked and not looked at in the menu yet: the ini's `unseen`.
@@ -504,8 +511,11 @@ fn read(text: &str) -> Wrote {
         }
     }
     // A file from before 0.1.111 may have both: the lever is what played.
-    if one_at_the_pump(REFUEL_LEVER) {
+    if one_of_two(REFUEL_LEVER) {
         tracing::info!("settings: refuel_buzz and refuel_lever were both on; R2 plays one, so the buzz is off");
+    }
+    if one_of_two(RPM_LIGHT) {
+        tracing::info!("settings: full_pedal_light and rpm_light were both on; the light bar shows one, so full_pedal_light is off");
     }
     wrote
 }
@@ -670,14 +680,36 @@ mod tests {
         reset();
         assert_eq!(light_look(), Look::default());
         read("gas_light_colour = green\r\nbrake_light_colour = white\r\nshift_light_colour = blue\r\nrevs_low_colour = purple\r\nrevs_high_colour = pink\r\n");
-        assert_eq!(light_look(), Look { gas: Some(PALETTE[3]), brake: Some(PALETTE[8]), shift: PALETTE[5], revs: [PALETTE[6], PALETTE[2], PALETTE[7]] });
+        assert_eq!(light_look(), Look { gas: Some(PALETTE[3]), brake: Some(PALETTE[8]), shift: PALETTE[5], shift_level: 2, revs: [PALETTE[6], PALETTE[2], PALETTE[7]] });
+        read("shift_light_blink = light\r\n");
+        assert_eq!(light_look().shift_level, 1);
+        reset();
+    }
+
+    #[test]
+    fn the_light_bar_shows_one_at_a_time() {
+        reset();
+        assert!(!step(PEDAL_LIGHT, 1));
+        assert!(step(RPM_LIGHT, 1), "the engine's speed on turns the blink off");
+        assert_eq!((pedal_light(), rpm_light()), (0, 1));
+        assert!(!step(RPM_LIGHT, 1), "already off");
+        assert!(step(PEDAL_LIGHT, 1), "and the other way round");
+        assert_eq!((pedal_light(), rpm_light()), (1, 0));
+        assert!(!step(PEDAL_LIGHT, -1), "off again: nothing else changes");
+        assert_eq!((pedal_light(), rpm_light()), (0, 0));
+        // The colours are nobody's switch.
+        step(PEDAL_LIGHT, 1);
+        assert!(!step(LIGHT_SHIFT, 1) && pedal_light() == 1);
+        // An ini with both: the engine's speed stays.
+        read("full_pedal_light = strong\r\nrpm_light = both\r\n");
+        assert_eq!((pedal_light(), rpm_light()), (0, 3));
         reset();
     }
 
     #[test]
     fn new_and_changed_wait_until_seen() {
         let now = || (0..CHOICES.len()).filter(|&i| mark(i).is_some()).collect::<Vec<_>>();
-        let all = vec![GAS, BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH];
+        let all = vec![GAS, BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK];
         let sorted = |mut v: Vec<usize>| { v.sort(); v };
         // A first start: nothing is marked, and the file says what wrote it.
         as_if_loaded(None);
@@ -695,9 +727,9 @@ mod tests {
         // Seen ones stay seen after saving; the others stay marked, the version now 0.2.5.
         assert!(see(GAS) && !see(GAS) && see(PEDAL_LIGHT));
         let kept = text();
-        assert!(kept.contains("\r\nunseen = boat_throttle, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour\r\n"), "{kept}");
+        assert!(kept.contains("\r\nunseen = boat_throttle, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink\r\n"), "{kept}");
         as_if_saved_and_loaded();
-        assert_eq!(now(), sorted(vec![BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH]));
+        assert_eq!(now(), sorted(vec![BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK]));
         assert_eq!(marked(GAS), Some(Mark::Changed), "seen, still what it is");
         // Written by this version: only what it lists; unknown and unmarked keys are nothing.
         as_if_loaded(Some("version = 0.2.5\r\nunseen = throttle, brake, nonsense\r\n"));

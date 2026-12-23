@@ -70,13 +70,15 @@ pub(crate) struct Look {
     pub gas: Option<[u8; 3]>,
     pub brake: Option<[u8; 3]>,
     pub shift: [u8; 3],
+    /// The shift light between its flashes, as [`shade`]'s: 1 dimmed, 2 dark.
+    pub shift_level: u8,
     /// Low revs, the middle, near the redline.
     pub revs: [[u8; 3]; 3],
 }
 
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, shift: RED, revs: [PALETTE[3], PALETTE[2], RED] }
+        Look { gas: None, brake: None, shift: RED, shift_level: 2, revs: [PALETTE[3], PALETTE[2], RED] }
     }
 }
 

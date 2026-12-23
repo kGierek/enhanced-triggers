@@ -206,7 +206,6 @@ At full gas or full brake the light bar blinks in your launcher's own colour, an
 Check for updates = अपडेट जाँचें
 At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game. = शुरू होने पर एक बार GitHub से पूछता है कि नया संस्करण आया है या नहीं, और गेम में छोटी सूचना दिखाता है।
 Enhanced Triggers {} is available (installed {}) = Enhanced Triggers {} उपलब्ध है (इंस्टॉल: {})
-Other = अन्य
 NEW = नया
 CHANGED = परिवर्तित
 New default: {} = नया डिफ़ॉल्ट: {}
@@ -234,3 +233,9 @@ blue = नीला
 purple = बैंगनी
 pink = गुलाबी
 white = सफ़ेद
+Light bar = लाइट बार
+Full gas or brake = पूरी गैस या पूरा ब्रेक
+Engine speed = इंजन की गति
+Shift light: blink = शिफ्ट लाइट: झपकना
+Light: it dims between the flashes. Strong: it goes dark. = हल्का: झपकियों के बीच मंद होता है। तेज़: बुझ जाता है।
+The light bar shows one effect at a time: the other one is off now. = लाइट बार एक समय में एक ही प्रभाव दिखाता है: दूसरा अब बंद है।

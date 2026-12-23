@@ -206,7 +206,6 @@ At full gas or full brake the light bar blinks in your launcher's own colour, an
 Check for updates = Hledat aktualizace
 At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game. = Při spuštění se jednou zeptá GitHubu, zda vyšla novější verze, a ve hře krátce upozorní.
 Enhanced Triggers {} is available (installed {}) = Je k dispozici Enhanced Triggers {} (nainstalováno: {})
-Other = Ostatní
 NEW = NOVÉ
 CHANGED = ZMĚNĚNO
 New default: {} = Nová výchozí hodnota: {}
@@ -234,3 +233,9 @@ blue = modrá
 purple = fialová
 pink = růžová
 white = bílá
+Light bar = Světelná lišta
+Full gas or brake = Plný plyn nebo brzda
+Engine speed = Otáčky motoru
+Shift light: blink = Kontrolka řazení: blikání
+Light: it dims between the flashes. Strong: it goes dark. = Lehce: mezi záblesky pohasne. Silně: zhasne.
+The light bar shows one effect at a time: the other one is off now. = Světelná lišta ukazuje jen jeden efekt naráz: ten druhý je teď vypnutý.

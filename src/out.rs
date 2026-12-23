@@ -85,7 +85,7 @@ fn put_light(r: &mut [u8], c: usize, rgb: [u8; 3]) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Blink {
     pedal: Pedal,
-    /// In its dark half; how dark (as `full_pedal_light`).
+    /// In its dark half; how dark (as [`light::shade`]).
     dark: bool,
     level: u8,
     /// Its own colour, taken over in the dark; None: what is shown without it.
@@ -390,7 +390,7 @@ impl Out {
             (None, None) => return None,
             (None, Some(_)) if !may => return None,
             (None, Some(pedal)) => {
-                self.blink = Some(Blink { pedal, dark: by.look.of(pedal).is_none(), level: by.level, lit: by.look.of(pedal) });
+                self.blink = Some(Blink { pedal, dark: by.look.of(pedal).is_none(), level: if pedal == Pedal::Shift { by.look.shift_level } else { by.level }, lit: by.look.of(pedal) });
                 self.changed = Some(by.at);
             }
             // In the bright half the layer's colour is on: it ends without a change.
@@ -418,8 +418,7 @@ impl Out {
         }
         let b = self.blink?;
         let lit = b.lit.or(base).or(self.theirs).unwrap_or([0; 3]);
-        // The shift light as strong as the pedals' blink is set to; dark where that is off.
-        Some(light::shade(lit, if b.level == 0 { 2 } else { b.level }, b.dark))
+        Some(light::shade(lit, b.level, b.dark))
     }
 
     /// The layer's own report `r`: where it sets the light bar, the blink's colour in it.
@@ -957,8 +956,8 @@ fn run() {
     let mut said_unread = false;
     let mut owner_at: Option<Instant> = None;
     while !ENDED.load(Acquire) && !event.is_null() {
-        // Whether another mod has the light bar: only while the blink is chosen.
-        if crate::settings::pedal_light() != 0 && owner_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
+        // Whether another mod has the light bar: only while the mod has a use for it.
+        if (crate::settings::pedal_light() != 0 || crate::settings::rpm_light() != 0) && owner_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
             owner_at = Some(Instant::now());
             OWNER.store(look_for_owner(), Relaxed);
         }
@@ -1446,9 +1445,9 @@ mod tests {
             assert!(r.windows(2).all(|w| w[1].0 - w[0].0 >= 220), "{len}: under 3 a second");
             let r = sent(&mut out, 1400, 2500, |ms| rev(ms, None, Some(0.50)));
             assert_eq!((r.len(), light_of(&r[0].1, c)), (1, Some([10, 20, 30])), "{len}");
-            // It only dims where the pedals' blink is set to light.
+            // It only dims where that is chosen, whatever the pedals' blink is set to.
             let mut out = lit_pad(id, len, c);
-            let r = sent(&mut out, 0, 300, |ms| By { level: 1, ..rev(ms, None, Some(0.95)) });
+            let r = sent(&mut out, 0, 300, |ms| By { look: light::Look { shift_level: 1, ..light::Look::default() }, ..rev(ms, None, Some(0.95)) });
             assert_eq!(light_of(&r[1].1, c), Some([63, 0, 0]), "{len}");
             // The brake blinks in the engine's colour.
             let mut out = lit_pad(id, len, c);

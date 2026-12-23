@@ -16,6 +16,8 @@ use crate::{inputs, pad, settings as s};
 
 /// Said when turning one refuelling effect on turned the other off.
 const ONE_AT_THE_PUMP: &str = "R2 plays one refuelling effect at a time: the other one is off now.";
+/// The same of the light bar's two.
+const ONE_ON_THE_BAR: &str = "The light bar shows one effect at a time: the other one is off now.";
 /// Under the help of a choice marked as changed, while it is looked at.
 const NEW_DEFAULT: &str = "New default: {}";
 
@@ -44,11 +46,21 @@ enum Row {
     Reset,
 }
 
+impl Page {
+    /// The page it is opened from.
+    fn up(self) -> Page {
+        match self {
+            Page::Part(8 | 9) => Page::Part(7),
+            _ => Page::Main,
+        }
+    }
+}
+
 /// The main page: one choice for everything, then the other pages.
 const MAIN_ROWS: [Row; 10] =
     [Row::Choice(s::STYLE), Row::Open(Page::Part(0)), Row::Open(Page::Part(1)), Row::Open(Page::Part(2)), Row::Open(Page::Part(3)), Row::Open(Page::Part(4)), Row::Open(Page::Part(5)), Row::Open(Page::Part(6)), Row::Open(Page::Part(7)), Row::Open(Page::Menu)];
 /// A page each, by its name.
-const PARTS: [(&str, &[Row]); 8] = [
+const PARTS: [(&str, &[Row]); 10] = [
     ("Weapons", &[
         Row::Choice(s::WEAPON_STRENGTH),
         Row::Choice(s::PULL),
@@ -102,8 +114,10 @@ const PARTS: [(&str, &[Row]); 8] = [
     ("Planes and helicopters", &[Row::Choice(s::AIR_START), Row::Choice(s::LEVERS), Row::Choice(s::PLANE_ENGINE), Row::Choice(s::HELI_UP), Row::Choice(s::HELI_DOWN)]),
     ("Gym", &[Row::Choice(s::GYM_STRENGTH), Row::Choice(s::GYM), Row::Choice(s::GYM_BUZZ), Row::Choice(s::GYM_HIT), Row::Choice(s::GYM_LEGS), Row::Choice(s::KETTLEBELL)]),
     ("Fishing", &[Row::Choice(s::ROD), Row::Choice(s::BITE), Row::Choice(s::LINE_CUT)]),
-    // What is not one vehicle's or one weapon's.
-    ("Other", &[Row::Choice(s::PEDAL_LIGHT), Row::Choice(s::RPM_LIGHT), Row::Choice(s::LIGHT_GAS), Row::Choice(s::LIGHT_BRAKE), Row::Choice(s::LIGHT_SHIFT), Row::Choice(s::LIGHT_LOW), Row::Choice(s::LIGHT_MIDDLE), Row::Choice(s::LIGHT_HIGH)]),
+    ("Light bar", &[Row::Open(Page::Part(8)), Row::Open(Page::Part(9))]),
+    // The light bar's pages (see [`Page::up`]).
+    ("Full gas or brake", &[Row::Choice(s::PEDAL_LIGHT), Row::Choice(s::LIGHT_GAS), Row::Choice(s::LIGHT_BRAKE)]),
+    ("Engine speed", &[Row::Choice(s::RPM_LIGHT), Row::Choice(s::SHIFT_BLINK), Row::Choice(s::LIGHT_SHIFT), Row::Choice(s::LIGHT_LOW), Row::Choice(s::LIGHT_MIDDLE), Row::Choice(s::LIGHT_HIGH)]),
 ];
 const MENU_ROWS: [Row; 9] = [
     Row::Choice(s::LANGUAGE),
@@ -199,7 +213,8 @@ impl Menu {
     }
 
     fn go(&mut self, page: Page) {
-        if self.page == Page::Main {
+        let from = std::mem::replace(&mut self.page, page);
+        if from == Page::Main {
             self.main_sel = self.sel;
         }
         match page {
@@ -207,13 +222,13 @@ impl Menu {
             Page::Menu => self.opened[PARTS.len()] = true,
             Page::Main => {}
         }
-        self.page = page;
         self.top = 0;
         // Still held from opening it: not a press on the new page's first row.
         (self.repeat, self.key_repeat) = (None, None);
         self.sel = match page {
             Page::Main => self.main_sel,
-            _ => 0,
+            // Back on a page of pages: where it was left.
+            _ => self.rows().iter().position(|&r| r == Row::Open(from)).unwrap_or(0),
         };
     }
 
@@ -243,7 +258,7 @@ impl Menu {
             Do::Up => self.sel = (self.sel + rows.len() - 1) % rows.len(),
             Do::Down => self.sel = (self.sel + 1) % rows.len(),
             Do::Back if self.page == Page::Main => self.close(),
-            Do::Back => self.go(Page::Main),
+            Do::Back => self.go(self.page.up()),
             Do::Default => {
                 let (changed, off) = match rows[self.sel] {
                     Row::Choice(i) => settings::to_default(i),
@@ -253,12 +268,12 @@ impl Menu {
                 };
                 self.dirty |= changed;
                 self.touched();
-                self.said = if off { ONE_AT_THE_PUMP } else { "Back to the default." };
+                self.said = if off { one_of_two(rows[self.sel]) } else { "Back to the default." };
             }
             Do::Left | Do::Right | Do::Ok => match rows[self.sel] {
                 Row::Choice(i) => {
                     if settings::step(i, by) {
-                        self.said = ONE_AT_THE_PUMP;
+                        self.said = one_of_two(rows[self.sel]);
                     }
                     self.dirty = true;
                     self.touched();
@@ -314,7 +329,7 @@ impl Menu {
     }
 
     /// A row's mark: a choice's until it is seen; a page's while one of its choices
-    /// has one, until the page is opened.
+    /// or pages has one, until the page is opened.
     fn mark(&self, row: Row) -> Option<Mark> {
         let rows: &[Row] = match row {
             Row::Choice(i) => return settings::mark(i),
@@ -322,7 +337,7 @@ impl Menu {
             Row::Open(Page::Menu) if !self.opened[PARTS.len()] => &MENU_ROWS,
             _ => return None,
         };
-        let marks = rows.iter().filter_map(|&r| if let Row::Choice(i) = r { settings::mark(i) } else { None });
+        let marks = rows.iter().filter_map(|&r| if let Row::Choice(_) | Row::Open(_) = r { self.mark(r) } else { None });
         marks.min_by_key(|&m| m != Mark::New)
     }
 
@@ -409,6 +424,14 @@ impl Menu {
             Row::Open(Page::Part(i)) => all(PARTS[i].0, ">".into(), "Opens this page. Every effect can be switched off.", false),
             Row::Open(Page::Main) => Default::default(),
         }
+    }
+}
+
+/// Said when the choice of `row` turned the other of its two off.
+fn one_of_two(row: Row) -> &'static str {
+    match row {
+        Row::Choice(s::PEDAL_LIGHT | s::RPM_LIGHT) => ONE_ON_THE_BAR,
+        _ => ONE_AT_THE_PUMP,
     }
 }
 
@@ -817,7 +840,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 7), (Page::Part(1), 23), (Page::Part(2), 12), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 8), (Page::Menu, 9)] {
+            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 7), (Page::Part(1), 23), (Page::Part(2), 12), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 2), (Page::Part(8), 3), (Page::Part(9), 6), (Page::Menu, 9)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();
@@ -825,7 +848,7 @@ mod tests {
                 }
             }
             settings::CHOICES.iter().flat_map(|c| c.choices).for_each(|c| { tr(c); });
-            for said in [ONE_AT_THE_PUMP, "Back to the default.", "Everything is as on the first start.", "Press again to reset all settings of this mod."] {
+            for said in [ONE_AT_THE_PUMP, ONE_ON_THE_BAR, "Back to the default.", "Everything is as on the first start.", "Press again to reset all settings of this mod."] {
                 tr(said);
             }
             lang::fill(crate::update::NOTICE, &["v1.0.0", "v0.1.0"]);
@@ -849,13 +872,30 @@ mod tests {
         assert_eq!(settings::options(), crate::trigger::Options::default());
         // Back to the main page, where it was left; every page opens from there.
         { let mut m = MENU.lock().unwrap(); m.page = Page::Main; m.sel = 0; }
-        for part in 0..PARTS.len() {
+        for part in 0..8 {
             press(&[VK_DOWN, VK_RETURN]);
             assert_eq!(MENU.lock().unwrap().page, Page::Part(part));
             press(&[VK_BACK]);
             let m = MENU.lock().unwrap();
             assert_eq!((m.page, m.sel), (Page::Main, part + 1));
         }
+        // The light bar's pages, and back by the way they were opened.
+        { let mut m = MENU.lock().unwrap(); m.sel = 8; }
+        press(&[VK_RETURN]);
+        for (sel, part) in [(0, 8), (1, 9)] {
+            { let mut m = MENU.lock().unwrap(); assert_eq!(m.page, Page::Part(7)); m.sel = sel; }
+            press(&[VK_RETURN]);
+            assert_eq!(MENU.lock().unwrap().page, Page::Part(part));
+            press(&[VK_RIGHT]);
+            assert_eq!((settings::pedal_light(), settings::rpm_light()), if part == 8 { (1, 0) } else { (0, 1) });
+            assert_eq!(MENU.lock().unwrap().said, if part == 8 { "" } else { ONE_ON_THE_BAR });
+            press(&[VK_BACK]);
+            let m = MENU.lock().unwrap();
+            assert_eq!((m.page, m.sel), (Page::Part(7), sel));
+        }
+        press(&[VK_BACK]);
+        settings::to_default(s::RPM_LIGHT);
+        { let m = MENU.lock().unwrap(); assert_eq!((m.page, m.sel), (Page::Main, 8)); }
         // Every choice is on some page, once.
         let mut all: Vec<usize> = MAIN_ROWS.iter().chain(&MENU_ROWS).chain(PARTS.iter().flat_map(|p| p.1))
             .filter_map(|r| if let Row::Choice(i) = r { Some(*i) } else { None }).collect();
@@ -972,7 +1012,11 @@ mod tests {
         }
         // Changed at once: seen without the wait, also as the menu closes.
         afresh(Some("throttle = off\r\n"));
-        at(Page::Part(7), 0, 0);
+        assert_eq!((marks(PARTS[7].1), marks(&MAIN_ROWS)[8]), (vec![new, new], new), "the light bar's pages, and their page");
+        at(Page::Main, 8, 0);
+        press(&[VK_RETURN]);
+        assert_eq!((marks(PARTS[7].1), marks(&MAIN_ROWS)[8]), (vec![new, new], None));
+        at(Page::Part(8), 0, 0);
         press(&[VK_RIGHT]);
         assert_eq!(settings::mark(s::PEDAL_LIGHT), new);
         press(&[0x72]);

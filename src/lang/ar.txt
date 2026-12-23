@@ -206,7 +206,6 @@ At full gas or full brake the light bar blinks in your launcher's own colour, an
 Check for updates = التحقق من التحديثات
 At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game. = عند البدء يسأل GitHub مرة واحدة عن وجود إصدار أحدث، ويعرض تنبيهًا قصيرًا في اللعبة.
 Enhanced Triggers {} is available (installed {}) = يتوفر Enhanced Triggers {} (المثبّت: {})
-Other = أخرى
 NEW = جديد
 CHANGED = تغيّر
 New default: {} = الافتراضي الجديد: {}
@@ -234,3 +233,9 @@ blue = أزرق
 purple = بنفسجي
 pink = وردي
 white = أبيض
+Light bar = شريط الإضاءة
+Full gas or brake = أقصى بنزين أو فرامل
+Engine speed = دوران المحرك
+Shift light: blink = ضوء تبديل الغيار: الوميض
+Light: it dims between the flashes. Strong: it goes dark. = خفيف: يخفت بين الومضات. قوي: ينطفئ.
+The light bar shows one effect at a time: the other one is off now. = يعرض شريط الإضاءة تأثيرًا واحدًا في كل مرة: التأثير الآخر متوقف الآن.

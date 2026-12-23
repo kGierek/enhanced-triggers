@@ -206,7 +206,6 @@ At full gas or full brake the light bar blinks in your launcher's own colour, an
 Check for updates = Перевіряти оновлення
 At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game. = Під час запуску один раз питає GitHub, чи вийшла новіша версія, і коротко повідомляє про це в грі.
 Enhanced Triggers {} is available (installed {}) = Доступна версія Enhanced Triggers {} (встановлено: {})
-Other = Інше
 NEW = НОВЕ
 CHANGED = ЗМІНЕНО
 New default: {} = Нове типове значення: {}
@@ -234,3 +233,9 @@ blue = синій
 purple = фіолетовий
 pink = рожевий
 white = білий
+Light bar = Світлова панель
+Full gas or brake = Повний газ або гальмо
+Engine speed = Оберти двигуна
+Shift light: blink = Індикатор передачі: блимання
+Light: it dims between the flashes. Strong: it goes dark. = Легко: між спалахами тьмяніє. Сильно: гасне.
+The light bar shows one effect at a time: the other one is off now. = Світлова панель показує лише один ефект за раз: інший тепер вимкнено.

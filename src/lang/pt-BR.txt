@@ -206,7 +206,6 @@ At full gas or full brake the light bar blinks in your launcher's own colour, an
 Check for updates = Procurar atualizações
 At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game. = Ao iniciar, pergunta uma vez ao GitHub se há uma versão mais nova e mostra um aviso curto no jogo.
 Enhanced Triggers {} is available (installed {}) = Enhanced Triggers {} está disponível (instalada: {})
-Other = Outros
 NEW = NOVO
 CHANGED = ALTERADO
 New default: {} = Novo padrão: {}
@@ -234,3 +233,9 @@ blue = azul
 purple = roxo
 pink = rosa
 white = branco
+Light bar = Barra de luz
+Full gas or brake = Gás ou freio no máximo
+Engine speed = Rotação do motor
+Shift light: blink = Luz de troca: piscar
+Light: it dims between the flashes. Strong: it goes dark. = Leve: diminui entre os flashes. Forte: apaga.
+The light bar shows one effect at a time: the other one is off now. = A barra de luz mostra um efeito por vez: o outro agora está desligado.
