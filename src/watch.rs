@@ -398,6 +398,8 @@ pub(crate) fn poll(api: &Api) {
         return;
     }
     let ask = |id: u64, cells: &[u64]| api.has(id).then(|| api.ask(id, cells)[0] as i32);
+    // While the game loads, the player's ped appears and disappears: held and consumed items are not queried.
+    let loads = (who || joint || cocaine || shot) && ask(LOADS, &[0]).is_some_and(|v| v & 0xFF != 0);
     let was = SEEN.load(Relaxed);
     let old = unpack(was);
     let mut bits = 0;
@@ -436,7 +438,6 @@ pub(crate) fn poll(api: &Api) {
         let mut played = PLAYED.lock().unwrap_or_else(|e| e.into_inner());
         // Another save is the same as a switch, whoever is played in it.
         static LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        let loads = ask(LOADS, &[0]).is_some_and(|v| v & 0xFF != 0);
         let anew = loads && !LOADED.swap(loads, Relaxed);
         if !loads {
             LOADED.store(false, Relaxed);
@@ -466,7 +467,7 @@ pub(crate) fn poll(api: &Api) {
         }
         LAST.store(at, Relaxed);
     }
-    let item = if joint || cocaine { ask(ITEM_STATE, &[a, b]).map_or(0, |v| v as u32) } else { 0 };
+    let item = if !loads && (joint || cocaine) { ask(ITEM_STATE, &[a, b]).map_or(0, |v| v as u32) } else { 0 };
     if (cocaine && item == COCAINE) != TAKES.swap(cocaine && item == COCAINE, Relaxed) {
         tracing::info!("light bar: cocaine {}", if item == COCAINE { "is taken" } else { "was taken" });
     }
@@ -475,9 +476,9 @@ pub(crate) fn poll(api: &Api) {
             tracing::info!("light bar: he smokes a joint");
         }
     }
-    let stamina = shot && ask(DEPLETION, &[a, b]).is_some_and(|v| (0.0..0.75).contains(&f32::from_bits(v as u32)));
+    let stamina = shot && !loads && ask(DEPLETION, &[a, b]).is_some_and(|v| (0.0..0.75).contains(&f32::from_bits(v as u32)));
     // A joint or cocaine: the game itself reports that the player is under the influence of a drug.
-    let high = shot && ask(HIGH, &[a, b]).is_some_and(|v| v & 0xFF != 0);
+    let high = shot && !loads && ask(HIGH, &[a, b]).is_some_and(|v| v & 0xFF != 0);
     if high != WAS_HIGH.swap(high, Relaxed) {
         tracing::info!("light bar: he is {}", if high { "high" } else { "no longer high" });
     }
