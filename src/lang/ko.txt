@@ -259,7 +259,6 @@ The colour while your flashlight is on. = 손전등이 켜져 있는 동안의 �
 2nd place = 2순위
 3rd place = 3순위
 4th place = 4순위
-What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place. = 여러 효과가 겹칠 때 여기서 순위가 가장 높은 효과를 표시합니다. 효과를 고르면 이 순위에 있던 효과와 자리를 바꿉니다.
 low health = 체력 부족
 police chase = 경찰 추격
 flashlight = 손전등

@@ -259,7 +259,6 @@ The colour while your flashlight is on. = El fenerin açıkken görünen renk.
 2nd place = 2. sıra
 3rd place = 3. sıra
 4th place = 4. sıra
-What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place. = Birkaç efektin gösterecek bir şeyi olduğunda çubuk, içlerinden bu listede en önde olanı gösterir. Seçtiğin efekt, bu sırada bulunanla yer değiştirir.
 low health = düşük sağlık
 police chase = polis takibi
 flashlight = el feneri

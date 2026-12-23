@@ -19,6 +19,7 @@ const ONE_AT_THE_PUMP: &str = "R2 plays one refuelling effect at a time: the oth
 /// The same of the light bar's two.
 const ONE_ON_THE_BAR: &str = "The light bar shows one effect at a time: the other one is off now.";
 /// An effect of the light bar was changed while the bar is not on.
+const PUT_HERE: &str = "Enter or X: puts it here. The two change places.";
 const NOT_LIT: &str = "The light bar is not on: turn it on at the top of its page.";
 /// Under the help of a choice marked as changed, while it is looked at.
 const NEW_DEFAULT: &str = "New default: {}";
@@ -179,6 +180,8 @@ struct Menu {
     said: &'static str,
     /// Reset was pressed once: the next press does it.
     sure: bool,
+    /// The light bar's order: the effect looked at for a place, not put there yet.
+    pick: Option<(usize, u8)>,
     /// A pad direction held: since when it repeats.
     repeat: Option<(u32, Instant)>,
     /// An arrow key held, as `repeat`; None once ViceHook tells its repeats itself.
@@ -203,6 +206,7 @@ static MENU: Mutex<Menu> = Mutex::new(Menu {
     problem: None,
     said: "",
     sure: false,
+    pick: None,
     repeat: None,
     key_repeat: None,
     on: None,
@@ -258,6 +262,7 @@ impl Menu {
         }
         self.said = "";
         let sure = std::mem::take(&mut self.sure);
+        let pick = self.pick.take();
         let rows = self.rows();
         self.sel = self.sel.min(rows.len() - 1);
         let by = if what == Do::Left { -1 } else { 1 };
@@ -278,6 +283,21 @@ impl Menu {
                 self.said = if off { one_of_two(rows[self.sel]) } else { "Back to the default." };
             }
             Do::Left | Do::Right | Do::Ok => match rows[self.sel] {
+                // Only looked at until it is confirmed: each step would move another effect.
+                Row::Choice(i) if settings::is_place(i) => {
+                    let here = settings::value(i);
+                    let seen = pick.filter(|p| p.0 == i).map_or(here, |p| p.1);
+                    if what != Do::Ok {
+                        let v = (i32::from(seen) + by).rem_euclid(CHOICES[i].choices.len() as i32) as u8;
+                        self.pick = Some((i, v)).filter(|_| v != here);
+                        self.said = if v != here { PUT_HERE } else { "" };
+                    } else if seen != here {
+                        settings::put(i, seen);
+                        self.said = if settings::value(s::LIGHT_BAR) != 0 { NOT_LIT } else { "" };
+                        self.dirty = true;
+                        self.touched();
+                    }
+                }
                 Row::Choice(i) => {
                     if settings::step(i, by) {
                         self.said = one_of_two(rows[self.sel]);
@@ -417,6 +437,9 @@ impl Menu {
         match row {
             Row::Choice(i) => {
                 let c = &CHOICES[i];
+                if let Some((_, v)) = self.pick.filter(|p| p.0 == i) {
+                    return all(c.label, shown(i, v), c.help, true);
+                }
                 let v = settings::value(i);
                 all(c.label, marked(shown(i, v), v != c.default), c.help, v != c.default)
             }
@@ -868,7 +891,7 @@ mod tests {
                 }
             }
             settings::CHOICES.iter().flat_map(|c| c.choices).for_each(|c| { tr(c); });
-            for said in [ONE_AT_THE_PUMP, ONE_ON_THE_BAR, NOT_LIT, "Back to the default.", "Everything is as on the first start.", "Press again to reset all settings of this mod."] {
+            for said in [ONE_AT_THE_PUMP, ONE_ON_THE_BAR, NOT_LIT, PUT_HERE, "Back to the default.", "Everything is as on the first start.", "Press again to reset all settings of this mod."] {
                 tr(said);
             }
             lang::fill(crate::update::NOTICE, &["v1.0.0", "v0.1.0"]);
@@ -934,7 +957,7 @@ mod tests {
     #[test]
     fn a_held_arrow_key_repeats_once() {
         let mut m = Menu {
-            open: true, page: Page::Part(1), sel: 0, main_sel: 0, top: 0, dirty: false, problem: None, said: "", sure: false,
+            open: true, page: Page::Part(1), sel: 0, main_sel: 0, top: 0, dirty: false, problem: None, said: "", sure: false, pick: None,
             repeat: None, key_repeat: None, on: None, noted: [false; CHOICES.len()], opened: [false; PARTS.len() + 1],
         };
         let t0 = Instant::now();
@@ -955,6 +978,27 @@ mod tests {
         let was = settings::value(s::BOAT_GAS);
         (1..100).for_each(|i| m.pad(0, pad::RIGHT, ms(i * 10)));
         assert_eq!((m.page, settings::value(s::BOAT_GAS)), (Page::Part(3), was));
+    }
+
+    #[test]
+    fn an_effect_is_put_in_a_place_only_when_confirmed() {
+        settings::reset();
+        let mut m = Menu {
+            open: true, page: Page::Part(13), sel: 0, main_sel: 0, top: 0, dirty: false, problem: None, said: "", sure: false, pick: None,
+            repeat: None, key_repeat: None, on: None, noted: [false; CHOICES.len()], opened: [false; PARTS.len() + 1],
+        };
+        let order = || [s::PLACE_1, s::PLACE_2, s::PLACE_3, s::PLACE_4, s::PLACE_5, s::PLACE_6].map(settings::value);
+        (0..4).for_each(|_| m.act(Do::Right));
+        assert_eq!((m.pick, m.said, order(), m.dirty), (Some((s::PLACE_1, 4)), PUT_HERE, [0, 1, 2, 3, 4, 5], false), "only looked at");
+        m.act(Do::Down);
+        m.act(Do::Ok);
+        assert_eq!((m.pick, order(), m.dirty), (None, [0, 1, 2, 3, 4, 5], false), "left, or nothing chosen");
+        (0..3).for_each(|_| m.act(Do::Right));
+        m.act(Do::Ok);
+        assert_eq!((m.sel, m.pick, order(), m.dirty), (1, None, [0, 4, 2, 3, 1, 5], true), "two change places");
+        (0..6).for_each(|_| m.act(Do::Left));
+        assert_eq!((m.pick, m.said), (None, ""), "round to what is there");
+        settings::reset();
     }
 
     #[test]

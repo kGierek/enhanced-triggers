@@ -259,7 +259,6 @@ The colour while your flashlight is on. = اللون ما دام كشافك مض
 2nd place = المرتبة الثانية
 3rd place = المرتبة الثالثة
 4th place = المرتبة الرابعة
-What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place. = ما يعرضه الشريط عندما يكون لدى عدة تأثيرات ما تعرضه: الأسبق منها في هذا الترتيب. التأثير الذي تختاره يتبادل المكان مع الذي كان في هذه المرتبة.
 low health = صحة منخفضة
 police chase = مطاردة الشرطة
 flashlight = الكشاف

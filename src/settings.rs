@@ -229,18 +229,18 @@ pub(crate) const CHOICES: [Choice; 98] = [
     choice("police_second_colour", "Second colour", COLOUR_NAMES, 8, "The two colours in turn while the police are after you."),
     choice("flashlight_light", "Flashlight: light bar", SWITCH, 1, "The bar shines steadily while your flashlight is on."),
     choice("flashlight_colour", "Flashlight: colour", COLOUR_NAMES, 12, "The colour while your flashlight is on."),
-    choice("light_priority_1", "1st place", LIGHTS, 0, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
-    choice("light_priority_2", "2nd place", LIGHTS, 1, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
-    choice("light_priority_3", "3rd place", LIGHTS, 2, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
-    choice("light_priority_4", "4th place", LIGHTS, 3, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
+    choice("light_priority_1", "1st place", LIGHTS, 0, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
+    choice("light_priority_2", "2nd place", LIGHTS, 1, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
+    choice("light_priority_3", "3rd place", LIGHTS, 2, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
+    choice("light_priority_4", "4th place", LIGHTS, 3, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
     choice("light_bar_colour", "Default colour", WITH_LAUNCHER, 0, "What the bar shows while no effect does. Launcher's: the one your launcher shows."),
     choice("light_bar", "Light bar", &["on", "launcher's", "off"], 1, "On: the effects below. Launcher's: this mod leaves the bar alone. Off: always dark. The last two whatever is chosen below."),
     choice("wanted_stars", "Wanted stars: small lights", SWITCH, 1, "The five small white lights under the touchpad show the stars; with six, the middle one blinks. All blink while the police have lost you."),
     choice("sticky_bomb_button", "Sticky bomb: R2 button", SWITCH, 1, "Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring."),
     choice("boats_aircraft_light", "Boats and aircraft: blink", &["off", "short", "constant"], 0, "At full throttle in boats, planes and helicopters. Short: it blinks three times, then not again until you let go."),
     choice("healed_colour", "Healed to half: colour", COLOUR_NAMES, 4, "Shown for a moment when your health is back at 50% after it was under 40%. Off: nothing is shown."),
-    choice("light_priority_5", "5th place", LIGHTS, 4, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
-    choice("light_priority_6", "6th place", LIGHTS, 5, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
+    choice("light_priority_5", "5th place", LIGHTS, 4, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
+    choice("light_priority_6", "6th place", LIGHTS, 5, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
     choice("lightning_colour", "Lightning: colour", COLOUR_NAMES, 12, "With each lightning in the sky the bar flashes and fades. Off: it does not."),
     choice("adrenaline_colour", "Adrenaline: colour", COLOUR_NAMES, 2, "Shown for as long as an adrenaline shot works. Off: nothing is shown."),
     choice("death_colour", "Death: heartbeat colour", COLOUR_NAMES, 0, "Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown."),
@@ -280,6 +280,16 @@ pub(crate) fn to_default(i: usize) -> (bool, bool) {
 /// The light bar's order: each effect is in one place.
 const PLACES: [usize; 6] = [PLACE_1, PLACE_2, PLACE_3, PLACE_4, PLACE_5, PLACE_6];
 
+/// The effect `v` into the place `i`; the one that was there goes where `v` was.
+pub(crate) fn put(i: usize, v: u8) {
+    let was = VALUES[i].swap(v, Relaxed);
+    swap_places(i, was);
+}
+
+pub(crate) fn is_place(i: usize) -> bool {
+    PLACES.contains(&i)
+}
+
 /// The place `i` had `was` and has another effect now: the place that had that one gets `was`.
 fn swap_places(i: usize, was: u8) {
     if PLACES.contains(&i) && let Some(&other) = PLACES.iter().find(|&&p| p != i && value(p) == value(i)) {
@@ -313,12 +323,10 @@ pub(crate) fn menu_alpha() -> u32 {
     [102, 153, 191, 230, 255][usize::from(value(OPACITY)).min(4)]
 }
 
-/// One choice on; whether that turned another off (see [`PAIRS`]).
+/// One choice on; whether that turned another off (see [`PAIRS`]). Not for a place: see [`put`].
 pub(crate) fn step(i: usize, by: i32) -> bool {
     let n = CHOICES[i].choices.len() as i32;
-    let was = value(i);
-    VALUES[i].store((i32::from(was) + by).rem_euclid(n) as u8, Relaxed);
-    swap_places(i, was);
+    VALUES[i].store((i32::from(value(i)) + by).rem_euclid(n) as u8, Relaxed);
     one_of_two(i)
 }
 
@@ -887,9 +895,11 @@ mod tests {
         let order = || light_look().order;
         let first = [Weak, Police, Storm, Adrenaline, Torch, Drive];
         assert_eq!(order(), first);
-        step(PLACE_1, 1);
+        put(PLACE_1, 1);
         assert_eq!(order(), [Police, Weak, Storm, Adrenaline, Torch, Drive], "swapped");
-        step(PLACE_6, 1);
+        put(PLACE_1, 1);
+        assert_eq!(order(), [Police, Weak, Storm, Adrenaline, Torch, Drive], "it is there already");
+        put(PLACE_6, 0);
         assert_eq!(order(), [Police, Drive, Storm, Adrenaline, Torch, Weak]);
         to_default(PLACE_2);
         assert_eq!(order(), [Drive, Police, Storm, Adrenaline, Torch, Weak]);

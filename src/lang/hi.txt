@@ -259,7 +259,6 @@ The colour while your flashlight is on. = टॉर्च चालू रहन
 2nd place = दूसरा स्थान
 3rd place = तीसरा स्थान
 4th place = चौथा स्थान
-What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place. = जब कई इफ़ेक्ट के पास दिखाने को कुछ हो, तब बार उनमें से इस सूची में सबसे ऊपर वाला दिखाता है। चुना गया इफ़ेक्ट इस स्थान पर मौजूद इफ़ेक्ट से जगह बदल लेता है।
 low health = कम सेहत
 police chase = पुलिस चेज़
 flashlight = टॉर्च

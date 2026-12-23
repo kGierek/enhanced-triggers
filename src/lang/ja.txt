@@ -259,7 +259,6 @@ The colour while your flashlight is on. = 懐中電灯をつけている間の�
 2nd place = 2位
 3rd place = 3位
 4th place = 4位
-What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place. = 複数の効果が重なったとき、この中で順位が一番上のものを表示します。選んだ効果は、この順位にあった効果と入れ替わります。
 low health = 体力低下
 police chase = 警察の追跡
 flashlight = 懐中電灯

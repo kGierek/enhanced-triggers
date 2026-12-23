@@ -177,7 +177,10 @@ pub(crate) fn wrap(text: &str, most: f32) -> [String; 2] {
 
 /// Texts only in Polish so far. Empty before a release.
 #[cfg(test)]
-pub(crate) const LATER: &[&str] = &[];
+pub(crate) const LATER: &[&str] = &[
+    "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show.",
+    "Enter or X: puts it here. The two change places.",
+];
 
 #[cfg(test)]
 mod tests {

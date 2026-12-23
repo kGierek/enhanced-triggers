@@ -259,7 +259,6 @@ The colour while your flashlight is on. = Колір, поки ліхтарик 
 2nd place = 2-ге місце
 3rd place = 3-тє місце
 4th place = 4-те місце
-What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place. = Що показує панель, коли спрацювало кілька ефектів одразу: перший із них у цьому списку. Вибраний міняється місцями з тим, що був тут.
 low health = мало здоров'я
 police chase = погоня
 flashlight = ліхтарик

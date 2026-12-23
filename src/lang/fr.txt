@@ -259,7 +259,6 @@ The colour while your flashlight is on. = La couleur tant que votre lampe torche
 2nd place = 2e place
 3rd place = 3e place
 4th place = 4e place
-What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place. = Ce que la barre affiche quand plusieurs effets ont quelque chose à montrer : le premier d'entre eux ici. L'effet choisi échange sa place avec celui qui était là.
 low health = santé faible
 police chase = poursuite
 flashlight = lampe torche

@@ -259,7 +259,6 @@ The colour while your flashlight is on. = Цвет, пока фонарик вк
 2nd place = 2-е место
 3rd place = 3-е место
 4th place = 4-е место
-What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place. = Что показывает панель, когда сработало сразу несколько эффектов: первый из них в этом списке. Выбранный меняется местами с тем, что был здесь.
 low health = мало здоровья
 police chase = погоня
 flashlight = фонарик

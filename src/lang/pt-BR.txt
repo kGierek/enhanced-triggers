@@ -259,7 +259,6 @@ The colour while your flashlight is on. = A cor enquanto a sua lanterna está li
 2nd place = 2º lugar
 3rd place = 3º lugar
 4th place = 4º lugar
-What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place. = O que a barra mostra quando vários efeitos têm algo a mostrar: o primeiro deles nesta lista. Ao escolher um, ele troca de lugar com o que estava aqui.
 low health = vida baixa
 police chase = perseguição
 flashlight = lanterna

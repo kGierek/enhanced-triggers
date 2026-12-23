@@ -259,7 +259,6 @@ The colour while your flashlight is on. = Barva, když je baterka zapnutá.
 2nd place = 2. místo
 3rd place = 3. místo
 4th place = 4. místo
-What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place. = Co lišta ukazuje, když má co ukázat víc efektů naráz: první z nich v tomto pořadí. Vybraný si vymění místo s tím, který tu byl.
 low health = málo zdraví
 police chase = honička
 flashlight = baterka
