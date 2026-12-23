@@ -1,0 +1,149 @@
+//! What the light bar shows beside the driving: the police after the player, the
+//! flashlight, low health. Asked of the title from the script, ten times a second and
+//! only what is chosen in the menu.
+
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed};
+
+use windows_sys::Win32::System::SystemInformation::GetTickCount64;
+
+use crate::ammo::PLAYER_PED_ID;
+use crate::settings;
+use crate::vh::Api;
+
+const WANTED: u64 = 0xF674_0262_543A_CD06;
+/// Evasion state of the player: (ped, slot, inactive too). Values observed in game:
+/// 0 stars dim (crime reported, no police present yet), 1 player visible to the police,
+/// 3 police searching (stars blink), 2 transition between 1 and 3 in either direction.
+const EVASION: u64 = 0x336F_F3B1_61B9_577A;
+const FLASHLIGHT: u64 = 0x338B_A50A_44ED_0EE7;
+const HEALTH: u64 = 0x158C_3F08_7DC9_7878;
+const MAX_HEALTH: u64 = 0x92E8_F3C3_EA28_A89F;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Police {
+    #[default]
+    None,
+    /// They see the player.
+    See,
+    /// Wanted, but out of their sight.
+    Search,
+}
+
+/// What there is to show now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Seen {
+    pub police: Police,
+    pub torch: bool,
+    pub weak: bool,
+}
+
+/// `was`: as it was last read; `evasion` None: the layer cannot tell.
+fn police(wanted: i32, evasion: Option<i32>, was: Police) -> Police {
+    match evasion {
+        _ if !(1..=6).contains(&wanted) => Police::None,
+        None | Some(1) => Police::See,
+        Some(0 | 3) => Police::Search,
+        Some(_) if was != Police::None => was,
+        Some(_) => Police::Search,
+    }
+}
+
+/// Under `limit` percent of the health; once so, until 5 more. Dead is not weak.
+fn weak(health: i32, max: i32, limit: i32, was: bool) -> bool {
+    health > 0 && max > 0 && i64::from(health) * 100 < i64::from(max) * i64::from(limit + if was { 5 } else { 0 })
+}
+
+/// Bits: 1 and 2 the police (see, search), 4 the flashlight, 8 weak; when it was read (ms).
+static SEEN: AtomicU8 = AtomicU8::new(0);
+static READ_AT: AtomicU64 = AtomicU64::new(0);
+
+fn unpack(bits: u8) -> Seen {
+    Seen { police: match bits & 3 { 1 => Police::See, 2 => Police::Search, _ => Police::None }, torch: bits & 4 != 0, weak: bits & 8 != 0 }
+}
+
+fn ticks() -> u64 {
+    // SAFETY: a plain query.
+    unsafe { GetTickCount64() }
+}
+
+/// As last read; nothing where that is over a second ago (the script stands still:
+/// the pause menu, a loading screen), nor what is off in the menu.
+pub(crate) fn now() -> Seen {
+    if ticks().saturating_sub(READ_AT.load(Relaxed)) > 1000 {
+        return Seen::default();
+    }
+    let seen = unpack(SEEN.load(Relaxed));
+    Seen {
+        police: if settings::police_light() { seen.police } else { Police::None },
+        torch: seen.torch && settings::torch_light(),
+        weak: seen.weak && settings::weak_light().is_some(),
+    }
+}
+
+/// From the script, each frame.
+pub(crate) fn poll(api: &Api) {
+    /// Lines said.
+    static SAID: Mutex<u32> = Mutex::new(0);
+    let (chase, torch, limit) = (settings::police_light(), settings::torch_light(), settings::weak_light());
+    let at = ticks();
+    if !(chase || torch || limit.is_some()) || at.saturating_sub(READ_AT.load(Relaxed)) < 100 || !api.has(PLAYER_PED_ID) {
+        return;
+    }
+    let [a, b] = api.ask(PLAYER_PED_ID, &[]);
+    if a == 0 && b == 0 {
+        return;
+    }
+    let ask = |id: u64, cells: &[u64]| api.has(id).then(|| api.ask(id, cells)[0] as i32);
+    let was = SEEN.load(Relaxed);
+    let old = unpack(was);
+    let mut bits = 0;
+    if chase {
+        let wanted = ask(WANTED, &[a, b]).unwrap_or(0);
+        let evasion = if wanted > 0 { ask(EVASION, &[a, b, 0, 0]) } else { None };
+        bits |= match police(wanted, evasion, old.police) { Police::None => 0, Police::See => 1, Police::Search => 2 };
+    }
+    if torch && ask(FLASHLIGHT, &[a, b]).is_some_and(|v| v & 0xFF == 1) {
+        bits |= 4;
+    }
+    if let Some(limit) = limit
+        && let (Some(health), Some(max)) = (ask(HEALTH, &[a, b]), ask(MAX_HEALTH, &[a, b, 0]))
+        && weak(health, max, limit, old.weak)
+    {
+        bits |= 8;
+    }
+    SEEN.store(bits, Relaxed);
+    READ_AT.store(at, Relaxed);
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    if bits != was && *said < 200 {
+        *said += 1;
+        let now = unpack(bits);
+        tracing::info!("light bar: police {:?}, flashlight {}, low health {}", now.police, now.torch, now.weak);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_police_as_in_his_log() {
+        let mut was = Police::None;
+        let mut all = Vec::new();
+        // Reported, spotted, lost, searched for, spotted by way of 2, away.
+        for (wanted, evasion) in [(0, 0), (1, 0), (1, 3), (1, 2), (2, 1), (2, 2), (2, 3), (2, 2), (2, 1), (2, 3), (0, 0)] {
+            was = police(wanted, Some(evasion), was);
+            all.push(was);
+        }
+        use Police::{None as N, Search as L, See as S};
+        assert_eq!(all, [N, L, L, L, S, S, L, L, S, L, N]);
+        assert_eq!((police(2, None, N), police(-1, None, N), police(2, Some(2), N)), (S, N, L));
+    }
+
+    #[test]
+    fn weak_under_the_limit_and_a_little_over_it() {
+        assert!(!weak(75, 150, 30, false) && !weak(45, 150, 30, false) && weak(44, 150, 30, false));
+        assert!(weak(50, 150, 30, true) && !weak(53, 150, 30, true), "until 35%");
+        assert!(!weak(0, 150, 30, true) && !weak(10, 0, 30, false));
+    }
+}

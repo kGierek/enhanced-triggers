@@ -7,6 +7,7 @@ use crate::feel::Now;
 use crate::ride::{Kind, Rolls};
 use crate::telemetry::Engine;
 use crate::trigger as t;
+use crate::watch::{Police, Seen};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Pedal {
@@ -63,6 +64,77 @@ pub(crate) const RED: [u8; 3] = [255, 0, 0];
 pub(crate) const PALETTE: [[u8; 3]; 9] =
     [RED, [255, 70, 0], [220, 150, 0], [0, 255, 0], [0, 200, 200], [0, 0, 255], [120, 0, 255], [255, 30, 120], [220, 220, 220]];
 
+/// What the light bar can show; the first that has something to show does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Effect {
+    /// Low health.
+    Weak,
+    Police,
+    /// The flashlight is on.
+    Torch,
+    /// Full gas or brake, or the engine's speed.
+    Drive,
+}
+
+/// In the order of settings.rs' `LIGHTS`.
+pub(crate) const EFFECTS: [Effect; 4] = [Effect::Weak, Effect::Police, Effect::Torch, Effect::Drive];
+
+/// One of them but the driving, as it is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Alert {
+    Weak,
+    /// The police see the player.
+    Chase,
+    /// The police are searching for the player.
+    Search,
+    Torch,
+}
+
+impl Alert {
+    /// What `effect` has to show now.
+    pub fn of(effect: Effect, seen: Seen) -> Option<Alert> {
+        match effect {
+            Effect::Weak => seen.weak.then_some(Alert::Weak),
+            Effect::Police => match seen.police {
+                Police::None => None,
+                Police::See => Some(Alert::Chase),
+                Police::Search => Some(Alert::Search),
+            },
+            Effect::Torch => seen.torch.then_some(Alert::Torch),
+            Effect::Drive => None,
+        }
+    }
+
+    /// How long each half lasts; None: it has no halves. Never under [`APART`].
+    pub fn half(self) -> Option<Duration> {
+        match self {
+            Alert::Chase => Some(Duration::from_millis(250)),
+            Alert::Search => Some(Duration::from_millis(500)),
+            Alert::Weak | Alert::Torch => None,
+        }
+    }
+
+    /// Its colour, in its second half or not, `since` it began.
+    pub fn colour(self, look: &Look, second: bool, since: Duration) -> [u8; 3] {
+        match self {
+            Alert::Chase => look.police[usize::from(second)],
+            Alert::Search if second => [0; 3],
+            Alert::Search => look.search,
+            Alert::Torch => look.torch,
+            Alert::Weak => pulse(look.weak, since),
+        }
+    }
+}
+
+/// `rgb` swelling and fading once in 1.6 s, in steps, bright first.
+fn pulse(rgb: [u8; 3], since: Duration) -> [u8; 3] {
+    const PULSE: u128 = 1600;
+    const STEP: u128 = 80;
+    let t = (since.as_millis() % PULSE / STEP * STEP) as f32 / PULSE as f32;
+    let share = 0.55 + 0.45 * (t * std::f32::consts::TAU).cos();
+    rgb.map(|v| (f32::from(v) * share).round() as u8)
+}
+
 /// The colours chosen.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Look {
@@ -74,11 +146,20 @@ pub(crate) struct Look {
     pub shift_level: u8,
     /// Low revs, the middle, near the redline.
     pub revs: [[u8; 3]; 3],
+    pub weak: [u8; 3],
+    /// In turn while the police see the player; while they search.
+    pub police: [[u8; 3]; 2],
+    pub search: [u8; 3],
+    pub torch: [u8; 3],
+    /// While nothing else is shown; None: the launcher's own.
+    pub base: Option<[u8; 3]>,
+    /// What comes first.
+    pub order: [Effect; 4],
 }
 
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, shift: RED, shift_level: 2, revs: [PALETTE[3], PALETTE[2], RED] }
+        Look { gas: None, brake: None, shift: RED, shift_level: 2, revs: [PALETTE[3], PALETTE[2], RED], weak: RED, police: [RED, PALETTE[5]], search: RED, torch: PALETTE[8], base: None, order: EFFECTS }
     }
 }
 
@@ -225,6 +306,9 @@ mod tests {
         for p in [Pedal::Gas, Pedal::Brake, Pedal::Shift] {
             assert!(half(p) >= APART);
         }
+        for a in [Alert::Chase, Alert::Search] {
+            assert!(a.half().unwrap() >= APART);
+        }
         // A flash is two changes: dark and back.
         assert!(APART * 2 > Duration::from_secs(1) / 3);
     }
@@ -248,6 +332,13 @@ mod tests {
         assert_eq!((of(0.0), of(0.45), of(0.72), of(0.92), of(1.0)), ([0, 60, 0], [0, 200, 0], [220, 150, 0], RED, RED));
         let other = [PALETTE[5], PALETTE[6], PALETTE[8]];
         assert_eq!((tint(0.0, other), tint(0.72, other), tint(1.0, other)), ([0, 0, 60], PALETTE[6], PALETTE[8]));
+    }
+
+    #[test]
+    fn the_pulse_swells_and_fades() {
+        let at = |ms| pulse([200, 100, 0], Duration::from_millis(ms));
+        assert_eq!((at(0), at(79), at(800), at(1600)), ([200, 100, 0], [200, 100, 0], [20, 10, 0], [200, 100, 0]));
+        assert!(at(400)[0] < at(240)[0] && at(1200)[0] > at(960)[0]);
     }
 
     #[test]

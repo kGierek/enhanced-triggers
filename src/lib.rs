@@ -25,6 +25,7 @@ mod trigger;
 mod unload;
 mod update;
 mod vh;
+mod watch;
 
 use std::ffi::c_void;
 use std::path::PathBuf;
@@ -219,6 +220,7 @@ unsafe extern "C" fn script() {
             let part = cost::Timed::start(cost::Site::Fishing);
             fishing::poll(api, weapon);
             drop(part);
+            watch::poll(api);
             update::poll(api);
         }
         api.wait();

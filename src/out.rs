@@ -107,6 +107,8 @@ struct By {
     /// The engine's speed, for the light bar (`rpm_light`).
     rev: Option<light::Rev>,
     look: light::Look,
+    /// The police, the flashlight, low health.
+    seen: crate::watch::Seen,
 }
 
 impl By {
@@ -114,7 +116,7 @@ impl By {
         let now = crate::now();
         let want = feel::wanted(&now, crate::settings::style(), crate::settings::options());
         let rev = light::rev(&now, crate::telemetry::engine(), crate::settings::rpm_light());
-        By { at, now, want, level: crate::settings::pedal_light(), owner: owner(), fresh: crate::pad::pulls_fresh(500), rev, look: crate::settings::light_look() }
+        By { at, now, want, level: crate::settings::pedal_light(), owner: owner(), fresh: crate::pad::pulls_fresh(500), rev, look: crate::settings::light_look(), seen: crate::watch::now() }
     }
 }
 
@@ -150,6 +152,12 @@ struct Out {
     tint: Option<(f32, Instant)>,
     /// When the blink last changed the colour (see [`light::APART`]).
     changed: Option<Instant>,
+    /// What is shown instead of the driving, since when, and whether in its second half.
+    alert: Option<(light::Alert, Instant, bool)>,
+    /// One waits to be shown (see [`light::APART`]), the driving's colour still on.
+    waits: bool,
+    /// The colour last chosen for the bar.
+    chosen: Option<[u8; 3]>,
     /// The end's own report went to the pad.
     bye: bool,
 }
@@ -175,6 +183,9 @@ impl Out {
             blink: None,
             tint: None,
             changed: None,
+            alert: None,
+            waits: false,
+            chosen: None,
             bye: false,
         }
     }
@@ -325,9 +336,78 @@ impl Out {
         (self.theirs, self.assumed) = (Some(rgb), false);
     }
 
-    /// The light bar's colour as `by` has it (None: the layer's own): the blink's while there
-    /// is one, else the engine speed's.
+    /// The light bar's colour as `by` has it (None: the layer's own): that of the first
+    /// effect, in the player's order, that has something to show.
     fn blinking(&mut self, by: &By) -> Option<[u8; 3]> {
+        let base = by.look.base.filter(|_| self.own != 0 && by.owner.is_none());
+        if base.is_some() && self.theirs.is_none() {
+            // For when it is off again, or the mod leaves.
+            (self.theirs, self.assumed) = (Some(light::DEFAULT), true);
+        }
+        self.chosen = self.choose(by).or(base);
+        self.chosen
+    }
+
+    fn choose(&mut self, by: &By) -> Option<[u8; 3]> {
+        let alerts = self.own != 0 && by.owner.is_none() && !by.now.paused;
+        let at = by.look.order.iter().position(|e| *e == light::Effect::Drive).unwrap_or(0);
+        let first = |of: &[light::Effect]| if alerts { of.iter().find_map(|e| light::Alert::of(*e, by.seen)) } else { None };
+        let (before, after) = (first(&by.look.order[..at]), first(&by.look.order[at..]));
+        if let Some(a) = before {
+            return Some(self.alarm(by, a));
+        }
+        // Whatever comes next waits until a colour just changed has been there long enough.
+        if (self.alert.is_some() || self.waits) && self.own != 0 && !self.may(by.at) {
+            return after.map(|a| self.alarm(by, a)).or(self.chosen);
+        }
+        self.waits = false;
+        if after.is_none() && self.alert.take().is_some() {
+            self.changed = Some(by.at);
+        }
+        if let Some(rgb) = self.driving(by) {
+            if self.alert.take().is_some() {
+                self.changed = Some(by.at);
+            }
+            return Some(rgb);
+        }
+        after.map(|a| self.alarm(by, a))
+    }
+
+    /// Whether the colour may change again (see [`light::APART`]).
+    fn may(&self, at: Instant) -> bool {
+        self.changed.is_none_or(|t| at.saturating_duration_since(t) >= light::APART)
+    }
+
+    /// The colour of `a`, which is shown now.
+    fn alarm(&mut self, by: &By, a: light::Alert) -> [u8; 3] {
+        // The driving's is over; it begins anew after this.
+        (self.blink, self.tint) = (None, None);
+        if self.theirs.is_none() {
+            // For when it is over: what the bar goes back to.
+            (self.theirs, self.assumed) = (Some(light::DEFAULT), true);
+        }
+        let (since, second) = match self.alert {
+            Some((was, since, second)) if was == a => {
+                let turn = a.half().is_some_and(|half| self.changed.is_none_or(|t| by.at.saturating_duration_since(t) >= half));
+                (since, second != turn)
+            }
+            // Another: not before what is shown has been there long enough.
+            _ if !self.may(by.at) => {
+                self.waits = self.alert.is_none();
+                return self.chosen.or(self.theirs).unwrap_or([0; 3]);
+            }
+            _ => (by.at, false),
+        };
+        self.waits = false;
+        if self.alert.is_none_or(|(was, _, half)| (was, half) != (a, second)) {
+            self.changed = Some(by.at);
+        }
+        self.alert = Some((a, since, second));
+        a.colour(&by.look, second, by.at.saturating_duration_since(since))
+    }
+
+    /// The driving's: the blink's while there is one, else the engine speed's.
+    fn driving(&mut self, by: &By) -> Option<[u8; 3]> {
         let rev = by.rev.filter(|_| self.own != 0 && by.owner.is_none());
         self.tint = rev.and_then(|r| r.t).map(|t| match self.tint {
             Some((was, at)) if (t - was).abs() < light::APART_T || by.at.saturating_duration_since(at) < light::STEP => (was, at),
@@ -341,7 +421,7 @@ impl Out {
             (self.theirs, self.assumed) = (Some(light::DEFAULT), true);
         }
         let base = self.tint.map(|t| light::tint(t.0, by.look.revs));
-        self.blink_over(by, rev, base).or(base)
+        self.blink_over(by, rev, base.or(by.look.base)).or(base)
     }
 
     /// The light bar's colour while a pedal is held full or the engine is near its redline,
@@ -543,7 +623,7 @@ impl Out {
     fn said_bye(&mut self) {
         self.has = self.has.map(|h| h.map(|_| FREE));
         self.shown = self.theirs.or(self.shown);
-        self.blink = None;
+        (self.blink, self.alert, self.waits) = (None, None, false);
     }
 
     /// The program ends, with the lock held: the report to end with, once (None: it had
@@ -957,7 +1037,7 @@ fn run() {
     let mut owner_at: Option<Instant> = None;
     while !ENDED.load(Acquire) && !event.is_null() {
         // Whether another mod has the light bar: only while the mod has a use for it.
-        if (crate::settings::pedal_light() != 0 || crate::settings::rpm_light() != 0) && owner_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
+        if crate::settings::any_light() && owner_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
             owner_at = Some(Instant::now());
             OWNER.store(look_for_owner(), Relaxed);
         }
@@ -1286,7 +1366,7 @@ mod tests {
     /// own triggers: `ms` after `T0`.
     fn full(ms: u64) -> By {
         let now = feel::Now { in_vehicle: true, rolls: crate::ride::Rolls::Forward, pulls: [0, 255], ..feel::Now::default() };
-        By { at: t0() + Duration::from_millis(ms), now, want: [None; 2], level: 2, owner: None, fresh: true, rev: None, look: light::Look::default() }
+        By { at: t0() + Duration::from_millis(ms), now, want: [None; 2], level: 2, owner: None, fresh: true, rev: None, look: light::Look::default(), seen: Default::default() }
     }
 
     fn let_go(by: By) -> By {
@@ -1459,6 +1539,86 @@ mod tests {
         // Another mod has the bar: nothing.
         let mut out = lit_pad(2, 64, 1);
         assert!(sent(&mut out, 0, 1000, |ms| By { owner: Some("DualSense+"), ..rev(ms, Some(1.0), Some(1.0)) }).is_empty());
+    }
+
+    /// A default colour of one's own: shown whenever nothing else is, and what the pedals
+    /// blink in; the layer's comes back as it is off again, or as the mod leaves.
+    #[test]
+    fn the_default_colour_stands_for_the_layers() {
+        let _one = serial();
+        let mine = [255, 30, 120];
+        let look = light::Look { base: Some(mine), ..light::Look::default() };
+        for (id, len, c) in SIZES {
+            let colours = |r: &[(u64, Vec<u8>)]| r.iter().map(|(_, r)| light_of(r, c).unwrap()).collect::<Vec<_>>();
+            let mut out = lit_pad(id, len, c);
+            let idle = |ms| By { look, ..let_go(full(ms)) };
+            assert_eq!(colours(&sent(&mut out, 0, 1000, idle)), [mine], "{len}: once");
+            // The layer sends its own again: ours is put in it.
+            let mut r = lit(id, len, c);
+            out.take(&mut r, c, &idle(1000));
+            assert_eq!((light_of(&r, c), out.theirs), (Some(mine), Some([10, 20, 30])), "{len}");
+            let r = sent(&mut out, 1010, 1600, |ms| By { look, ..full(ms) });
+            assert_eq!(colours(&r)[..2], [[0; 3], mine], "{len}: blinks in it");
+            assert_eq!(colours(&sent(&mut out, 1600, 2600, idle)).last().unwrap_or(&mine), &mine, "{len}");
+            assert_eq!(colours(&out.farewell().map(|r| (0, r)).into_iter().collect::<Vec<_>>()), [[10, 20, 30]], "{len}: the mod leaves");
+            assert_eq!(colours(&sent(&mut out, 2600, 3600, |ms| let_go(full(ms)))), [[10, 20, 30]], "{len}: off again");
+            // Under the flashlight, whatever the order.
+            let torch = |ms| By { seen: crate::watch::Seen { torch: true, ..Default::default() }, ..idle(ms) };
+            assert_eq!(colours(&sent(&mut out, 4000, 5000, torch)), [light::PALETTE[8]], "{len}");
+        }
+        let mut out = lit_pad(2, 64, 1);
+        assert!(sent(&mut out, 0, 1000, |ms| By { look, owner: Some("DualSense+"), ..let_go(full(ms)) }).is_empty());
+    }
+
+    /// The police: two colours in turn, one alone while they search; the player's order.
+    #[test]
+    fn the_first_effect_with_something_to_show_is_shown() {
+        use crate::watch::{Police, Seen};
+        use light::Effect::{Drive, Torch, Weak};
+        let _one = serial();
+        let (red, blue, white, dark) = (light::RED, light::PALETTE[5], light::PALETTE[8], [0; 3]);
+        let idle = |ms| let_go(full(ms));
+        let see = |ms| By { seen: Seen { police: Police::See, torch: true, weak: false }, ..idle(ms) };
+        let search = |ms| By { seen: Seen { police: Police::Search, ..Seen::default() }, ..idle(ms) };
+        let torch = |ms| By { seen: Seen { torch: true, ..Seen::default() }, ..idle(ms) };
+        for (id, len, c) in SIZES {
+            let colours = |r: &[(u64, Vec<u8>)]| r.iter().map(|(_, r)| light_of(r, c).unwrap()).collect::<Vec<_>>();
+            let mut out = lit_pad(id, len, c);
+            let r = sent(&mut out, 0, 200, torch);
+            assert_eq!(colours(&r), [white], "{len}: steady, sent once");
+            let mut all = sent(&mut out, 200, 1200, see);
+            assert_eq!(colours(&all)[..4], [red, blue, red, blue], "{len}: before the flashlight");
+            let r = sent(&mut out, 1200, 2600, search);
+            assert_eq!(colours(&r)[..3], [red, dark, red], "{len}: only red");
+            all.extend(r);
+            let r = sent(&mut out, 2600, 4000, idle);
+            assert_eq!(colours(&r), [[10, 20, 30]], "{len}: theirs, once");
+            assert!(all.windows(2).all(|w| w[1].0 - w[0].0 >= 215), "{len}: {:?}", all.iter().map(|a| a.0).collect::<Vec<_>>());
+            // Full gas under the flashlight, as the order has it.
+            let mut out = lit_pad(id, len, c);
+            let both = |ms| By { seen: torch(0).seen, ..full(ms) };
+            assert_eq!(colours(&sent(&mut out, 0, 1000, both)), [white], "{len}");
+            let look = light::Look { gas: Some([0, 255, 0]), order: [Drive, Torch, Weak, light::Effect::Police], ..light::Look::default() };
+            let r = sent(&mut out, 1000, 1900, |ms| By { look, ..both(ms) });
+            assert_eq!(colours(&r)[..3], [[0, 255, 0], dark, [0, 255, 0]], "{len}: the driving first");
+            let r = sent(&mut out, 1900, 3000, |ms| By { look, ..torch(ms) });
+            assert_eq!(colours(&r).last(), Some(&white), "{len}: let go, the flashlight again");
+            assert_eq!(colours(&sent(&mut out, 3000, 4000, |ms| By { now: feel::Now { paused: true, ..torch(0).now }, ..torch(ms) })), [[10, 20, 30]], "{len}: paused");
+        }
+        // It changes from one to another and back every few ms: still no faster.
+        for every in [20, 45, 60, 100, 130, 170, 210, 240, 300] {
+        let mut out = lit_pad(2, 64, 1);
+        let r = sent(&mut out, 0, 8000, |ms| match ms / every % 4 { 0 => see(ms), 1 => search(ms), 2 => torch(ms), _ => By { look: light::Look { gas: Some(blue), ..light::Look::default() }, ..full(ms) } });
+        let gaps = r.windows(5).filter(|w| w[4].0 - w[0].0 < 860).count();
+        assert_eq!(gaps, 0, "{every}: {:?}", r.iter().map(|a| a.0).collect::<Vec<_>>());
+        }
+        // Another mod has the bar; the layer sets no colour: the default blue comes back.
+        let mut out = lit_pad(2, 64, 1);
+        assert!(sent(&mut out, 0, 1000, |ms| By { owner: Some("DualSense+"), ..see(ms) }).is_empty());
+        // Low health: a pulse, in few reports.
+        let mut out = lit_pad(2, 64, 1);
+        let r = sent(&mut out, 0, 1600, |ms| By { seen: Seen { weak: true, police: Police::See, torch: true }, ..idle(ms) });
+        assert!((10..=21).contains(&r.len()) && light_of(&r[0].1, 1) == Some(red) && r.iter().any(|(_, r)| light_of(r, 1) == Some([26, 0, 0])), "{}", r.len());
     }
 
     /// Colours of one's own: lit first, in turn with dark, each pedal its own, then theirs.

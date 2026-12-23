@@ -18,7 +18,9 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Optional engine effects:** a damaged engine that coughs on the gas, and a buzz when the car reaches its top speed (both off by default)
 - **Light bar at full gas or brake:** it blinks in your launcher's own colour, dimmed or dark, and gets it back as you let go (off by default, on the Light bar page of the menu; only its colour changes; not in planes, helicopters, the kayak or the inflatables, nor where DualSense PS5 or DualSense+ has the light bar; blue where the launcher sets no colour)
 - **Engine speed on the light bar:** a shift light that blinks red near the redline while there is a gear to shift up to, colours from green to red, or both (off by default, on the Light bar page; cars and motorcycles). The bar shows either this or the blink at full gas or brake: turning one on turns the other off
-- **Your own light bar colours:** nine to choose from for full gas, full brake, the shift light and low, middle and high revs (by default the launcher's colour, red, and green to yellow to red)
+- **Police on the light bar:** red and blue in turn while they see you, only red, blinking slower, while you are wanted but out of their sight (off by default)
+- **Flashlight and low health on the light bar:** white while your flashlight is on; a slow red pulse under 20, 30 or 40% health (both off by default)
+- **Your own light bar:** nine colours to choose from for every effect and for the bar without one (by default your launcher's), and the order in which the effects come first
 - **Motorcycles and bicycles:** a throttle spring on motorcycles, light pedals and a light brake lever on bicycles
 - **Refuelling:** at the pump, R2 buzzes while the petrol flows, and a full tank shuts off with a knock. Instead, R2 can push back like the nozzle's lever (off by default)
 - **Boats:** one light throttle lever on both triggers, ahead on R2 and astern on L2, free for the first half, and a deep engine buzz on R2 at full throttle until the boat is fast; the airboat's long lever gets firmer as you push it; jet skis have a motorcycle's throttle and brake (set on its page), with L2 as the gas when reversing; the kayak gets a gentle push from half on both triggers (the game's own with the boat lever off); in the inflatables R2 throbs while you hold it to paddle, and L2 stays the game's
@@ -31,7 +33,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Update check:** a short notice in the game when a newer version is out (one request to GitHub at start-up; can be turned off)
 - **17 languages:** English, Spanish, Portuguese (Brazil), French, German, Italian, Polish, Czech, Hungarian, Ukrainian, Russian, Turkish, Arabic, Simplified Chinese, Japanese, Korean and Hindi
 
-The mod changes only the triggers, not the vibration motors or the controller's speaker; the light bar only when you turn on one of its two options.
+The mod changes only the triggers, not the vibration motors or the controller's speaker; the light bar only when you turn on one of its options.
 
 ## Install
 
