@@ -296,3 +296,5 @@ Adrenaline: colour = Adrenalin: Farbe
 Shown for as long as an adrenaline shot works. Off: nothing is shown. = Zu sehen, solange eine Adrenalinspritze wirkt. Aus: nichts.
 Death: heartbeat colour = Tod: Farbe des Herzschlags
 Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown. = Drei letzte Herzschläge, wenn deine Figur stirbt, jeder schwächer als der vorige. Aus: nichts.
+Lightning: delay = Gewitterblitz: Verzögerung
+The controller is faster than the picture. Set it so that the bar flashes together with the sky on your screen. = Der Controller ist schneller als das Bild. Stell es so ein, dass die Leiste mit dem Himmel auf dem Bildschirm aufleuchtet.

@@ -86,6 +86,12 @@ const BRIGHTNESS: usize = 0x9AA_CAF4;
 static BOLT_AT: AtomicU64 = AtomicU64::new(0);
 static BOLT: AtomicU8 = AtomicU8::new(0);
 
+/// Whether a lightning is shown, `since` the title told of it (ms). The picture of it comes
+/// to the screen some frames later, the report to the pad at once.
+fn shows(since: u64, delay: u64) -> bool {
+    since >= delay && since - delay < crate::light::BOLT.as_millis() as u64
+}
+
 /// Whether a lightning begins, and a strong one: from `was` to `now`, `since` the last (ms).
 /// Two a second at most.
 fn begins_bolt(was: f32, now: f32, since: u64) -> Option<bool> {
@@ -184,7 +190,7 @@ pub(crate) fn now() -> Seen {
         healed: settings::healed_light() && ticks().saturating_sub(HEALED_AT.load(Relaxed)) < HEALED,
         dead: seen.dead && settings::death_light(),
         adrenaline: seen.adrenaline && settings::adrenaline_light(),
-        bolt: (settings::bolt_light() && ticks().saturating_sub(BOLT_AT.load(Relaxed)) < crate::light::BOLT.as_millis() as u64).then(|| {
+        bolt: (settings::bolt_light() && shows(ticks().saturating_sub(BOLT_AT.load(Relaxed)), settings::bolt_delay())).then(|| {
             let bolt = BOLT.load(Relaxed);
             (bolt >> 1, bolt & 1 != 0)
         }),
@@ -325,6 +331,8 @@ mod tests {
         assert_eq!(run(&[0.0, 0.742, 0.751, 0.0, 0.0, 1.261, 0.825, 0.0]), [false], "no more than two a second");
         assert_eq!(run(&[0.0, 0.002, 0.002, 0.0, f32::NAN, 0.0, -5.0]), [], "nothing");
         assert_eq!(run(&[0.0, 400.0, 2453.0]), [true]);
+        assert_eq!([0, 99, 100, 819, 820].map(|since| shows(since, 100)), [false, false, true, true, false]);
+        assert!(shows(0, 0) && !shows(720, 0));
     }
 
     #[test]

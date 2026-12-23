@@ -296,3 +296,5 @@ Adrenaline: colour = Adrenalin: barva
 Shown for as long as an adrenaline shot works. Off: nothing is shown. = Ukazuje se, dokud působí dávka adrenalinu. Vyp.: neukáže se nic.
 Death: heartbeat colour = Smrt: barva tlukotu srdce
 Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown. = Tři poslední údery srdce, když postava umírá, každý slabší než předchozí. Vyp.: neukáže se nic.
+Lightning: delay = Blesky: zpoždění
+The controller is faster than the picture. Set it so that the bar flashes together with the sky on your screen. = Ovladač je rychlejší než obraz. Nastav to tak, aby lišta blikla zároveň s nebem na obrazovce.

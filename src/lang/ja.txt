@@ -296,3 +296,5 @@ Adrenaline: colour = アドレナリン:色
 Shown for as long as an adrenaline shot works. Off: nothing is shown. = アドレナリン注射の効果が続く間、表示します。オフ:何も表示しません。
 Death: heartbeat colour = 死亡:鼓動の色
 Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown. = キャラクターが死ぬとき、最後の鼓動が3回、だんだん弱く光ります。オフ:何も表示しません。
+Lightning: delay = 稲妻:遅延
+The controller is faster than the picture. Set it so that the bar flashes together with the sky on your screen. = コントローラーは映像より速く反応します。画面の空と同時に光るように調整してください。

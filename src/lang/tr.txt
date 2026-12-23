@@ -296,3 +296,5 @@ Adrenaline: colour = Adrenalin: renk
 Shown for as long as an adrenaline shot works. Off: nothing is shown. = Adrenalin etki ettiği sürece görünür. Kapalı: hiçbir şey görünmez.
 Death: heartbeat colour = Ölüm: kalp atışı rengi
 Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown. = Karakterin ölürken son üç kalp atışı, her biri öncekinden daha sönük. Kapalı: hiçbir şey görünmez.
+Lightning: delay = Şimşek: gecikme
+The controller is faster than the picture. Set it so that the bar flashes together with the sky on your screen. = Kontrolcü görüntüden hızlıdır. Çubuk ekrandaki gökyüzüyle birlikte parlayacak şekilde ayarla.

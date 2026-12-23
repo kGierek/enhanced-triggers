@@ -296,3 +296,5 @@ Adrenaline: colour = Adrenalin: szín
 Shown for as long as an adrenaline shot works. Off: nothing is shown. = Addig látszik, amíg az adrenalin hat. Ki: semmi sem látszik.
 Death: heartbeat colour = Halál: szívverés színe
 Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown. = Három utolsó szívdobbanás, amikor a karaktered meghal, mindegyik halványabb az előzőnél. Ki: semmi sem látszik.
+Lightning: delay = Villámlás: késleltetés
+The controller is faster than the picture. Set it so that the bar flashes together with the sky on your screen. = A kontroller gyorsabb a képnél. Állítsd úgy, hogy a sáv a képernyőn látható éggel együtt villanjon.

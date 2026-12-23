@@ -296,3 +296,5 @@ Adrenaline: colour = 肾上腺素:颜色
 Shown for as long as an adrenaline shot works. Off: nothing is shown. = 肾上腺素生效期间一直显示。关:不显示。
 Death: heartbeat colour = 死亡:心跳颜色
 Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown. = 角色死亡时最后三次心跳，一次比一次暗。关:不显示。
+Lightning: delay = 闪电:延迟
+The controller is faster than the picture. Set it so that the bar flashes together with the sky on your screen. = 手柄比画面更快。调整此项，让灯条与屏幕上的天空同时闪亮。
