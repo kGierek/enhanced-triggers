@@ -1161,7 +1161,7 @@ mod tests {
         assert_eq!(get(&plane, Options { levers: 0, ..o }), [Some(FREE); 2]);
         let takes_off = Now { launch: true, slow: true, ..plane };
         let [l2, r2] = get(&takes_off, o);
-        assert!(l2 == lever(1) && r2 == Some(t::encode(t::take_off(2))));
+        assert!(l2 == lever(1) && r2 == Some(t::encode(t::take_off(1))));
         assert_eq!(get(&takes_off, Options { plane_engine: 0, ..o }), [lever(1); 2]);
         // A helicopter's rotor, rougher. Wherever they play (a plane's from 70% of the pull, a
         // helicopter's from a quarter) each level is felt, and is another one than the next.
@@ -1176,7 +1176,7 @@ mod tests {
                 assert!(2 <= light && light < normal && normal < strong, "zone {zone}: {light} {normal} {strong}");
             }
         }
-        assert_eq!(get(&heli, o), [lever(1), Some(t::encode(t::rotor(2)))]);
+        assert_eq!(get(&heli, o), [lever(1), Some(t::encode(t::rotor(1)))]);
         assert_eq!(get(&heli, Options { plane_engine: 0, ..o }), [lever(1); 2]);
         let starts = Now { air_start: true, ..takes_off };
         assert_eq!(get(&starts, o), [lever(1), Some(t::encode(t::START_PLANE))]);

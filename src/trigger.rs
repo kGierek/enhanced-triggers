@@ -471,7 +471,7 @@ impl Default for Options {
             kayak: 1,
             inflatable: 1,
             landing: 2,
-            plane_engine: 2,
+            plane_engine: 1,
             air_start: true,
             gym: 2,
             kettlebell: true,

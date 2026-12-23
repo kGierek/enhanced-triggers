@@ -173,8 +173,10 @@ struct Lift {
     flew: bool,
 }
 
-/// That moment (ms).
-const LIFTS: u64 = 2500;
+/// Duration of that moment (ms): only until it is just off the ground.
+const LIFTS: u64 = 200;
+/// In the air for this long it has flown.
+const FLOWN: u64 = 2500;
 
 impl Lift {
     /// `heli`: as [`HELI`]; R2 pulled a quarter of its way counts, with a gap.
@@ -187,7 +189,7 @@ impl Lift {
                 self.pulls && !self.flew
             }
             2 => {
-                self.flew |= ms.saturating_sub(*self.up_at.get_or_insert(ms)) >= LIFTS;
+                self.flew |= ms.saturating_sub(*self.up_at.get_or_insert(ms)) >= FLOWN;
                 self.pulls && self.left_at.is_some_and(|at| ms.saturating_sub(at) < LIFTS)
             }
             _ => {
@@ -1051,13 +1053,13 @@ mod tests {
         let mut lift = Lift { left_at: None, up_at: None, pulls: false, flew: false };
         let mut run = |steps: &[(u64, u8, u8)]| steps.iter().map(|&(ms, heli, pull)| lift.step(ms, heli, pull)).collect::<Vec<_>>();
         assert_eq!(run(&[(0, 1, 0), (100, 1, 50), (200, 1, 70), (300, 1, 45), (400, 1, 30)]), [false, false, true, true, false], "R2 from a quarter on");
-        assert_eq!(run(&[(500, 1, 255), (1000, 2, 255), (2900, 2, 255), (3000, 2, 255), (9000, 2, 255)]), [true, true, true, false, false]);
+        assert_eq!(run(&[(500, 1, 255), (600, 2, 255), (690, 2, 255), (710, 2, 255), (9000, 2, 255)]), [true, true, true, false, false], "over as it is off the ground");
         assert_eq!(run(&[(20_000, 2, 200), (30_000, 1, 0), (31_000, 1, 200)]), [false, false, true], "again after a landing");
         assert_eq!(run(&[(40_000, 0, 255), (41_000, 2, 255)]), [false, false], "got into in the air, or not known");
         assert_eq!(run(&[(44_000, 2, 200), (45_000, 1, 200), (46_000, 1, 100), (47_000, 1, 0), (48_000, 1, 200)]), [false, false, false, false, true], "set down with R2 pulled");
-        assert_eq!(run(&[(49_000, 2, 200), (52_000, 2, 200), (53_000, 1, 200), (53_100, 2, 200)]), [true, false, false, false], "a roof touched");
-        assert_eq!(run(&[(60_000, 1, 0), (61_000, 1, 200), (61_500, 2, 200), (62_000, 1, 200), (62_500, 2, 200)]), [false, true, true, true, true], "a hop");
-        assert_eq!(run(&[(70_000, 0, 200), (71_000, 2, 200), (71_200, 1, 200), (72_000, 2, 200)]), [false, false, true, true], "just got into, R2 held, and it settles");
+        assert_eq!(run(&[(49_000, 2, 200), (52_000, 2, 200), (53_000, 1, 200), (53_100, 2, 200)]), [false; 4], "a roof touched");
+        assert_eq!(run(&[(60_000, 1, 0), (61_000, 1, 200), (61_500, 2, 200), (62_000, 1, 200), (62_500, 2, 200)]), [false, true, false, true, false], "a hop");
+        assert_eq!(run(&[(70_000, 0, 200), (71_000, 2, 200), (71_200, 1, 200), (71_300, 2, 200)]), [false, false, true, true], "just got into, R2 held, and it settles");
         assert_eq!(run(&[(80_000, 0, 200), (81_000, 2, 200), (84_000, 2, 200), (85_000, 1, 200)]), [false; 4], "got into in the air, set down with R2 pulled");
     }
 

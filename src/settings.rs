@@ -205,7 +205,7 @@ pub(crate) const CHOICES: [Choice; 113] = [
     choice("fishing_bite", "Bite: jolt", BUZZES, 2, "A light tremble: too early. A strong jolt: press R2."),
     choice("fishing_line_cut", "Cutting the line: two snips", SWITCH, 1, "When you cut the line with circle."),
     choice("plane_levers", "Plane: L2 and R2 resistance", &["off", "light", "medium"], 1, "R2 pushes the throttle forward, L2 back."),
-    choice("plane_engine_buzz", "Take-off: R2 buzz", BUZZES, 2, "Plane: the engine at full throttle, until you go fast. Helicopter: the rotor, until just after you lift off."),
+    choice("plane_engine_buzz", "Take-off: R2 buzz", BUZZES, 1, "Plane: the engine at full throttle, until you go fast. Helicopter: the rotor, until just after you lift off."),
     choice("plane_start", "Engine start: R2", SWITCH, 1, "Plane: a lever pushed forward. Helicopter: a switch that clicks."),
     choice("helicopter_up", "Helicopter: R2 resistance", &["off", "light", "medium", "firm"], 1, "The lever at the seat, pulled up to climb."),
     choice("helicopter_down", "Helicopter: L2 resistance", &["off", "light", "medium", "firm"], 1, "The same lever, lowered to descend."),
