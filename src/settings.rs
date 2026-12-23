@@ -126,6 +126,30 @@ pub(crate) const BOLT_DELAY: usize = 97;
 
 /// As `light::PALETTE`.
 const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "off"];
+/// Every 25 ms, about a frame, up to 5 s.
+const DELAYS: &[&str] = &[
+    "0 ms", "25 ms", "50 ms", "75 ms", "100 ms", "125 ms", "150 ms", "175 ms", "200 ms", "225 ms",
+    "250 ms", "275 ms", "300 ms", "325 ms", "350 ms", "375 ms", "400 ms", "425 ms", "450 ms", "475 ms",
+    "500 ms", "525 ms", "550 ms", "575 ms", "600 ms", "625 ms", "650 ms", "675 ms", "700 ms", "725 ms",
+    "750 ms", "775 ms", "800 ms", "825 ms", "850 ms", "875 ms", "900 ms", "925 ms", "950 ms", "975 ms",
+    "1000 ms", "1025 ms", "1050 ms", "1075 ms", "1100 ms", "1125 ms", "1150 ms", "1175 ms", "1200 ms", "1225 ms",
+    "1250 ms", "1275 ms", "1300 ms", "1325 ms", "1350 ms", "1375 ms", "1400 ms", "1425 ms", "1450 ms", "1475 ms",
+    "1500 ms", "1525 ms", "1550 ms", "1575 ms", "1600 ms", "1625 ms", "1650 ms", "1675 ms", "1700 ms", "1725 ms",
+    "1750 ms", "1775 ms", "1800 ms", "1825 ms", "1850 ms", "1875 ms", "1900 ms", "1925 ms", "1950 ms", "1975 ms",
+    "2000 ms", "2025 ms", "2050 ms", "2075 ms", "2100 ms", "2125 ms", "2150 ms", "2175 ms", "2200 ms", "2225 ms",
+    "2250 ms", "2275 ms", "2300 ms", "2325 ms", "2350 ms", "2375 ms", "2400 ms", "2425 ms", "2450 ms", "2475 ms",
+    "2500 ms", "2525 ms", "2550 ms", "2575 ms", "2600 ms", "2625 ms", "2650 ms", "2675 ms", "2700 ms", "2725 ms",
+    "2750 ms", "2775 ms", "2800 ms", "2825 ms", "2850 ms", "2875 ms", "2900 ms", "2925 ms", "2950 ms", "2975 ms",
+    "3000 ms", "3025 ms", "3050 ms", "3075 ms", "3100 ms", "3125 ms", "3150 ms", "3175 ms", "3200 ms", "3225 ms",
+    "3250 ms", "3275 ms", "3300 ms", "3325 ms", "3350 ms", "3375 ms", "3400 ms", "3425 ms", "3450 ms", "3475 ms",
+    "3500 ms", "3525 ms", "3550 ms", "3575 ms", "3600 ms", "3625 ms", "3650 ms", "3675 ms", "3700 ms", "3725 ms",
+    "3750 ms", "3775 ms", "3800 ms", "3825 ms", "3850 ms", "3875 ms", "3900 ms", "3925 ms", "3950 ms", "3975 ms",
+    "4000 ms", "4025 ms", "4050 ms", "4075 ms", "4100 ms", "4125 ms", "4150 ms", "4175 ms", "4200 ms", "4225 ms",
+    "4250 ms", "4275 ms", "4300 ms", "4325 ms", "4350 ms", "4375 ms", "4400 ms", "4425 ms", "4450 ms", "4475 ms",
+    "4500 ms", "4525 ms", "4550 ms", "4575 ms", "4600 ms", "4625 ms", "4650 ms", "4675 ms", "4700 ms", "4725 ms",
+    "4750 ms", "4775 ms", "4800 ms", "4825 ms", "4850 ms", "4875 ms", "4900 ms", "4925 ms", "4950 ms", "4975 ms",
+    "5000 ms",
+];
 /// The light bar's effects, in the order of light.rs' `EFFECTS`.
 const LIGHTS: &[&str] = &["low health", "police chase", "lightning", "adrenaline", "flashlight", "driving"];
 const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "off"];
@@ -235,7 +259,7 @@ pub(crate) const CHOICES: [Choice; 98] = [
     choice("lightning_colour", "Lightning: colour", COLOUR_NAMES, 12, "With each lightning in the sky the bar flashes and fades. Off: it does not."),
     choice("adrenaline_colour", "Adrenaline: colour", COLOUR_NAMES, 2, "Shown for as long as an adrenaline shot works. Off: nothing is shown."),
     choice("death_colour", "Death: heartbeat colour", COLOUR_NAMES, 0, "Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown."),
-    choice("lightning_delay", "Lightning: delay", &["0 ms", "50 ms", "100 ms", "150 ms", "200 ms", "250 ms", "300 ms", "350 ms", "400 ms"], 2, "The controller is faster than the picture. Set it so that the bar flashes together with the sky on your screen."),
+    choice("lightning_delay", "Lightning: delay", DELAYS, 4, "The controller is faster than the picture. Set it so that the bar flashes together with the sky on your screen."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -473,7 +497,7 @@ pub(crate) fn bolt_light() -> bool {
 
 /// How much later than the title tells of it a lightning is shown (ms).
 pub(crate) fn bolt_delay() -> u64 {
-    50 * u64::from(value(BOLT_DELAY))
+    DELAYS[usize::from(value(BOLT_DELAY)).min(DELAYS.len() - 1)].trim_end_matches(" ms").parse().unwrap_or(0)
 }
 
 /// While an adrenaline shot works.
@@ -893,6 +917,7 @@ mod tests {
         assert_eq!(order(), first, "one twice: the default");
         assert!(!any_light(), "the launcher's, by default");
         // One switch, and there is something to see.
+        assert_eq!(bolt_delay(), 100);
         VALUES[LIGHT_BAR].store(0, Relaxed);
         assert_eq!((weak_light(), torch_light(), rpm_light(), pedal_light(), police_light(), stars(), healed_light() && bolt_light() && adrenaline_light() && death_light()), (Some(20), true, 2, 0, true, true, true));
         reset();

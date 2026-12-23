@@ -78,13 +78,29 @@ static ADRENALINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 const IS_DEAD: u64 = 0x18AF_B445_82A4_E077;
 static DEAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Current brightness of the lightning in the sky, next to the value that `FORCE_LIGHTNING_FLASH`
-/// sets, in build 1.0.2.1 (in-game log): 0 without lightning; 2500 to 7400 immediately with a bolt,
-/// back to 0 after one second; 0.3 to 1.3 for some frames with a faint flash in the clouds.
-const BRIGHTNESS: usize = 0x9AA_CAF4;
-/// The last lightning: when (ms), and its number, twice, and 1 more where it is strong.
-static BOLT_AT: AtomicU64 = AtomicU64::new(0);
-static BOLT: AtomicU8 = AtomicU8::new(0);
+/// Lightning in the clouds, in build 1.0.2.1 (from a storm recorded in game, with a key press at
+/// each visible flash: the rule of [`flash`] detects 76 of 80). Up to eight contiguous groups of
+/// up to ten flashes. A group: its position, the seconds until it begins at +0x10 (below 0 from
+/// then on), the number of flashes still to come at +0x14. Then its flashes, 0x20 bytes each,
+/// shown one after another starting with the last: the position, the brightness at +0x1C, and
+/// at +0x18 the progress of the flash, 0 to 1 within about 0.1 s.
+const CLOUDS: usize = 0x9AA_BD00;
+const GROUPS: usize = 8;
+const GROUP: usize = 0x160 / 4;
+type Clouds = [u32; GROUPS * GROUP];
+/// Visibility thresholds of a flash, observed in game: brightness (divided by the square of the
+/// distance in kilometres), and angular offset from the camera direction (radians).
+const SEEN_FROM: f32 = 60.0;
+const BRIGHT_FROM: f32 = 120.0;
+const BESIDE: f32 = 0.9;
+/// Two a second at most.
+const BETWEEN: u64 = 500;
+const CAMERA: u64 = 0x13D4_BE90_ACAD_1FDA;
+/// In radians: the heading 0 to the north.
+const CAMERA_TURNED: u64 = 0x7A22_D935_9FD9_7A42;
+/// The last lightnings, the newest last: when (ms), its number, and whether it is strong.
+/// Several, as each is shown only after the delay.
+static BOLTS: Mutex<[(u64, u8, bool); 12]> = Mutex::new([(0, 0, false); 12]);
 
 /// Whether a lightning is shown, `since` the title told of it (ms). The picture of it comes
 /// to the screen some frames later, the report to the pad at once.
@@ -92,37 +108,60 @@ fn shows(since: u64, delay: u64) -> bool {
     since >= delay && since - delay < crate::light::BOLT.as_millis() as u64
 }
 
-/// Whether a lightning begins, and a strong one: from `was` to `now`, `since` the last (ms).
-/// Two a second at most.
-fn begins_bolt(was: f32, now: f32, since: u64) -> Option<bool> {
-    if !now.is_finite() || !was.is_finite() || since < 500 {
-        None
-    } else if (1000.0..1e6).contains(&now) && was < 1000.0 {
-        Some(true)
-    } else {
-        ((0.2..20.0).contains(&now) && (0.0..0.05).contains(&was)).then_some(false)
-    }
+/// The lightning to be shown at `at`: the newest whose time has come.
+fn due(bolts: &[(u64, u8, bool)], at: u64, delay: u64) -> Option<(u8, bool)> {
+    bolts.iter().rev().find(|b| b.0 != 0 && shows(at.saturating_sub(b.0), delay)).map(|b| (b.1, b.2))
 }
 
-/// From the script, each frame: a faint one is over after three of them.
+/// The flash each group shows now: its number from 1 on, 0 for none.
+fn lit(clouds: &Clouds) -> [u8; GROUPS] {
+    std::array::from_fn(|g| {
+        let group = &clouds[g * GROUP..][..GROUP];
+        let n = group[5] as usize;
+        let done = if (1..=10).contains(&n) { f32::from_bits(group[n * 8 + 6]) } else { 0.0 };
+        if done > 0.0 && done < 1.0 { n as u8 } else { 0 }
+    })
+}
+
+/// How bright that flash is from the camera, 0 where it does not look.
+fn flash(clouds: &Clouds, group: usize, n: u8, camera: [f32; 2], heading: f32) -> f32 {
+    let one = &clouds[group * GROUP + usize::from(n) * 8..][..8];
+    let [x, y] = [f32::from_bits(one[0]) - camera[0], f32::from_bits(one[1]) - camera[1]];
+    let far = x.hypot(y).max(100.0);
+    let ahead = (y * heading.cos() - x * heading.sin()) / far;
+    let bright = f32::from_bits(one[7]) / (far / 1000.0).powi(2);
+    if ahead >= BESIDE.cos() && bright.is_finite() { bright } else { 0.0 }
+}
+
+/// From the script, each frame: a flash lasts some of them.
 fn storm(api: &Api, at: u64) {
-    static WAS: Mutex<f32> = Mutex::new(0.0);
+    static WAS: Mutex<[u8; GROUPS]> = Mutex::new([0; GROUPS]);
     static KNOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if !*KNOWN.get_or_init(|| api.game_version() == crate::BUILD) {
         return;
     }
-    let Some(now) = crate::loader::peek::<f32>(api.game_base() + BRIGHTNESS) else { return };
-    let mut was = WAS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(strong) = begins_bolt(*was, now, at.saturating_sub(BOLT_AT.load(Relaxed))) {
-        BOLT.store((BOLT.load(Relaxed) & !1).wrapping_add(2) | u8::from(strong), Relaxed);
-        BOLT_AT.store(at, Relaxed);
+    let Some(clouds) = crate::loader::peek::<Clouds>(api.game_base() + CLOUDS) else { return };
+    let now = lit(&clouds);
+    let was = std::mem::replace(&mut *WAS.lock().unwrap_or_else(|e| e.into_inner()), now);
+    let mut bolts = BOLTS.lock().unwrap_or_else(|e| e.into_inner());
+    let (last, number, _) = bolts[11];
+    if now == was || at.saturating_sub(last) < BETWEEN {
+        return;
+    }
+    let [low, _] = api.ask(CAMERA, &[]);
+    let camera = [low as u32, (low >> 32) as u32].map(f32::from_bits);
+    let heading = f32::from_bits(api.ask(CAMERA_TURNED, &[2])[1] as u32);
+    let new = (0..GROUPS).filter(|&g| now[g] != 0 && now[g] != was[g]);
+    let bright = new.map(|g| flash(&clouds, g, now[g], camera, heading)).fold(0.0, f32::max);
+    if bright >= SEEN_FROM {
+        bolts.rotate_left(1);
+        bolts[11] = (at, number.wrapping_add(1), bright >= BRIGHT_FROM);
         static SAID: AtomicU8 = AtomicU8::new(0);
         if SAID.load(Relaxed) < 100 {
             SAID.fetch_add(1, Relaxed);
-            tracing::info!("light bar: a {} lightning ({now:.1})", if strong { "strong" } else { "faint" });
+            tracing::info!("light bar: a lightning ({bright:.0})");
         }
     }
-    *was = now;
 }
 
 /// How long the healing is shown (ms), and when it was done.
@@ -190,10 +229,7 @@ pub(crate) fn now() -> Seen {
         healed: settings::healed_light() && ticks().saturating_sub(HEALED_AT.load(Relaxed)) < HEALED,
         dead: seen.dead && settings::death_light(),
         adrenaline: seen.adrenaline && settings::adrenaline_light(),
-        bolt: (settings::bolt_light() && shows(ticks().saturating_sub(BOLT_AT.load(Relaxed)), settings::bolt_delay())).then(|| {
-            let bolt = BOLT.load(Relaxed);
-            (bolt >> 1, bolt & 1 != 0)
-        }),
+        bolt: if settings::bolt_light() { due(&BOLTS.lock().unwrap_or_else(|e| e.into_inner())[..], ticks(), settings::bolt_delay()) } else { None },
         stars: if settings::stars() { seen.stars } else { 0 },
         lost: seen.lost,
     }
@@ -315,24 +351,41 @@ mod tests {
 
     /// Brightness values from an in-game log: bolts, faint flashes, and the values that follow them.
     #[test]
-    fn a_lightning_is_told_once() {
-        let run = |values: &[f32]| {
-            let (mut was, mut at, mut last, mut all) = (0.0, 10_000u64, 0u64, Vec::new());
-            for &now in values {
-                if let Some(strong) = begins_bolt(was, now, at - last) {
-                    last = at;
-                    all.push(strong);
-                }
-                (was, at) = (now, at + 19);
-            }
-            all
-        };
-        assert_eq!(run(&[0.0, 0.0, 3710.8, 5701.3, 7399.2, 2898.3, 1196.8, 2363.3, 458.7, 1006.8, 33.6, 0.0]), [true], "one bolt, however it flickers");
-        assert_eq!(run(&[0.0, 0.742, 0.751, 0.0, 0.0, 1.261, 0.825, 0.0]), [false], "no more than two a second");
-        assert_eq!(run(&[0.0, 0.002, 0.002, 0.0, f32::NAN, 0.0, -5.0]), [], "nothing");
-        assert_eq!(run(&[0.0, 400.0, 2453.0]), [true]);
+    fn a_lightning_is_shown_after_the_delay() {
         assert_eq!([0, 99, 100, 819, 820].map(|since| shows(since, 100)), [false, false, true, true, false]);
         assert!(shows(0, 0) && !shows(720, 0));
+        // Two within a long delay: each at its own time.
+        let bolts = [(0, 0, false), (10_000, 1, true), (10_600, 2, false)];
+        assert_eq!([10_500, 11_000, 11_599, 11_600, 12_319, 12_320].map(|at| due(&bolts, at, 1000)), [None, Some((1, true)), Some((1, true)), Some((2, false)), Some((2, false)), None]);
+    }
+
+    #[test]
+    fn lightning_in_the_clouds_as_the_camera_sees_it() {
+        let mut clouds: Clouds = [0; GROUPS * GROUP];
+        assert_eq!(lit(&clouds), [0; GROUPS]);
+        // The third group of the recorded storm: four flashes, the last one first.
+        let at = 2 * GROUP;
+        clouds[at + 4] = 1.05f32.to_bits();
+        clouds[at + 5] = 4;
+        assert_eq!(lit(&clouds)[2], 0, "not begun");
+        let one = at + 4 * 8;
+        for (i, v) in [(0, 0.0f32), (1, 3000.0), (2, 302.0), (6, 0.37), (7, 1440.0)] {
+            clouds[one + i] = v.to_bits();
+        }
+        assert_eq!(lit(&clouds), [0, 0, 4, 0, 0, 0, 0, 0]);
+        let seen = |camera, heading| flash(&clouds, 2, 4, camera, heading);
+        assert_eq!(seen([0.0, 0.0], 0.0), 160.0, "3 km to the north");
+        assert!(seen([0.0, -3000.0], 0.0) < SEEN_FROM, "6 km");
+        assert_eq!(seen([0.0, 0.0], 1.5), 0.0, "beside");
+        assert_eq!(seen([0.0, 6000.0], 0.0), 0.0, "behind");
+        // West is a quarter to the left.
+        assert!(seen([3000.0, 3000.0], std::f32::consts::FRAC_PI_2) > 100.0 && seen([3000.0, 3000.0], -std::f32::consts::FRAC_PI_2) == 0.0);
+        clouds[one + 6] = 1.09f32.to_bits();
+        assert_eq!(lit(&clouds)[2], 0, "over");
+        clouds[at + 5] = 70_000;
+        assert_eq!(lit(&clouds)[2], 0, "not as known");
+        clouds[one + 7] = f32::NAN.to_bits();
+        assert_eq!(flash(&clouds, 2, 4, [0.0, 0.0], 0.0), 0.0);
     }
 
     #[test]
