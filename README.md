@@ -20,7 +20,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
   - **Engine speed:** colours from green to red; or a shift light near the redline while there is a gear to shift up to, or both. A plane, a helicopter or a boat without gears has nothing to shift, so there the shift light shines steadily near the redline
   - **Police:** red and blue in turn: a few quick ones as it begins, then slower, and slower still while they have lost you
   - **Wanted stars** on the five small lights under the touchpad: with six, the middle one blinks; all blink while the police have lost you
-  - **Lightning:** the bar flashes with each one in the sky, in the same moment, and fades
+  - **Lightning:** the bar flashes and fades with the lightning you see in the clouds; its delay can be set to match your screen
   - **Adrenaline:** yellow for as long as the shot works
   - **Flashlight:** white while yours is on. **Low health:** a slow red pulse under 20% (or 30, or 40), green for a moment as you are healed to half, and three last heartbeats as you die, each fainter
 

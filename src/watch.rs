@@ -5,8 +5,6 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed};
 
-use windows_sys::Win32::System::SystemInformation::GetTickCount64;
-
 use crate::ammo::PLAYER_PED_ID;
 use crate::settings;
 use crate::vh::Api;
@@ -204,9 +202,11 @@ fn unpack(bits: u8) -> Seen {
     Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, dead: DEAD.load(Relaxed), adrenaline: ADRENALINE.load(Relaxed), bolt: None, stars: bits >> 4, lost: police == Police::Search }
 }
 
+/// In ms, to the ms: GetTickCount64 goes on by 16 at once, too much for the lightning's
+/// delay. Far from 0, which is "never" here.
 fn ticks() -> u64 {
-    // SAFETY: a plain query.
-    unsafe { GetTickCount64() }
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    1_000_000_000 + START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
 }
 
 /// As last read; nothing where that is over a second ago (the script stands still:
