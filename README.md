@@ -17,21 +17,24 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Burnout and jumps:** R2 shakes while the wheels spin in place; after a jump in a car both triggers go free until the wheels touch down, then a short thump
 - **Optional engine effects:** a damaged engine that coughs on the gas, and a buzz when the car reaches its top speed (both off by default)
 - **Light bar:** on from the start, with one switch for all of it: the first option of its page, the third row of the menu. *On:* the effects below; *launcher's:* the mod leaves the bar to your launcher and to other mods; *off:* always dark. Out of the box it shows:
-  - **Engine speed:** colours from green to red, and a shift light near the redline while there is a gear to shift up to; or only one of the two. A plane or a boat without gears has nothing to shift, so there the shift light shines steadily near the redline. Bicycles, kayaks and inflatables have no revs or gears, and a helicopter's rotor always turns at full speed: there the bar is as on foot
+  - **Engine speed** in cars and on motorcycles: colours from green to red, and a shift light near the redline while there is a gear to shift up to (steady in an electric car, which has none); or only one of the two
   - **Police chase:** red and blue in turn: a few quick ones as it begins, then slower, and slower still while they have lost you
   - **Wanted stars** on the five small lights under the touchpad: with six, the middle one blinks; all blink while the police have lost you
   - **Low health:** a slow red pulse under 40% (or 30, or 20), green for a moment as you are healed to half, and three last heartbeats as you die, each fainter
   - **Adrenaline:** yellow for as long as the shot works
   - **Flashlight:** white while yours is on
+  - **Underwater:** cyan, or another blue, while you dive; if you like, also while you swim at the surface or sit in a boat
   - **Lightning:** the bar flashes and fades with the lightning you see in the clouds, while nothing else is shown
-  - **Nothing to show:** the bar is dark, or in a colour you choose, or in your launcher's
+  - **Nothing to show:** the bar is dark, or in a colour you choose, or in your launcher's. While there is lightning about, that colour goes dark too, so that the flashes stand out (on or off)
 
-  Or choose the blink at **full gas or brake** instead of the engine speed (the bar shows one of the two), dimmed or dark; in boats and planes not at all, three times or all the time, as you like.
+  Off until you choose them:
+  - **Full gas or brake:** the bar blinks, instead of showing the engine speed
+  - **Boats, planes and helicopters,** each on its own: green to red with the engine speed or with how fast you go, brighter the further you pull R2 or L2, or, in the air, a red beacon
 
-  Thirteen colours, or dark, for every effect and for the bar without one (for the lightning the four that suit it), and you choose which effect comes first. Only the lights' colour is changed, never where DualSense PS5 or DualSense+ has the light bar
+  You choose the brightness (0 to 100%), which effect comes first, and one of thirteen colours, or none, for nearly every effect (for the lightning the four that suit it, for the water three blues). However many effects come together, the bar never flashes more than three times a second. Only the lights' colour is changed, never where DualSense PS5 or DualSense+ has the light bar
 - **Motorcycles and bicycles:** a throttle spring on motorcycles, light pedals and a light brake lever on bicycles
 - **Refuelling:** at the pump, R2 buzzes while the petrol flows, and a full tank shuts off with a knock. Instead, R2 can push back like the nozzle's lever (off by default)
-- **Boats:** one light throttle lever on both triggers, ahead on R2 and astern on L2, free for the first half, and a deep engine buzz on R2 at full throttle until the boat is fast; the airboat's long lever gets firmer as you push it; jet skis have a motorcycle's throttle and brake (set on its page), with L2 as the gas when reversing; the kayak gets a gentle push from half on both triggers (the game's own with the boat lever off); in the inflatables R2 throbs while you hold it to paddle, and L2 stays the game's
+- **Boats:** one light throttle lever on both triggers, ahead on R2 and astern on L2, free for the first half; if you like, a deep engine buzz on R2 at full throttle until the boat is fast (off by default); the airboat's long lever gets firmer as you push it; jet skis have a motorcycle's throttle and brake (set on its page), with L2 as the gas when reversing; the kayak gets a gentle push from half on both triggers (the game's own with the boat lever off); in the inflatables R2 throbs while you hold it to paddle, and L2 stays the game's
 - **Planes and helicopters:** in planes L2 and R2 are the throttle lever, back and forward, and R2 buzzes with the engine at take-off; in helicopters they are the lever at the seat, R2 up and L2 down, heavier; the engine starts with a lever (planes) or a switch (helicopters and the Lazer)
 - **Gym:** weights feel heavier with the load and as your character gets tired; when the weight is too heavy for a rep (the cross-mashing QTE), both triggers shake from the moment it starts to creep up, unless you mash cross, and they jolt when you drop it; tired arms tremble when you hold a weight up or hang from a bar; kettlebells are heavy at the bottom and light at the top
 - **Fishing:** the rod pulls back harder the further you wind up, a light tremble is a nibble and a strong jolt is the bite, the fish jerks L2 when you hook it, and cutting the line gives two snips

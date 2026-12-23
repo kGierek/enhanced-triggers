@@ -34,6 +34,23 @@ pub(crate) enum Police {
     Search,
 }
 
+/// Where the player is in the water, swimming.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Water {
+    #[default]
+    None,
+    /// At the surface.
+    Swims,
+    Under,
+}
+
+const SWIMS: u64 = 0xED6A_4B3D_621C_D89C;
+const SWIMS_UNDER: u64 = 0xAC66_D0CB_3FDB_7965;
+/// Submersion level of the player in the water (0 to 1): for the log only.
+const SUBMERGED: u64 = 0xC026_17CE_B588_3C08;
+/// 0 none, 1 at the surface, 2 under it.
+static WATER: AtomicU8 = AtomicU8::new(0);
+
 /// What there is to show now.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Seen {
@@ -48,6 +65,9 @@ pub(crate) struct Seen {
     pub adrenaline: bool,
     /// A lightning, just now: which, and whether it is a strong one.
     pub bolt: Option<(u8, bool)>,
+    /// There is lightning about, seen or not, and the default colour goes dark with it.
+    pub storm: bool,
+    pub water: Water,
     /// The wanted stars (0 to 6), and whether the police search for the player.
     pub stars: u8,
     pub lost: bool,
@@ -110,6 +130,16 @@ fn fading(bolt: (u64, u8, bool), at: u64) -> Option<(u8, bool)> {
     (bolt.0 != 0 && at.saturating_sub(bolt.0) < crate::light::BOLT.as_millis() as u64).then_some((bolt.1, bolt.2))
 }
 
+/// A storm is over this long after the last flash (ms); in the storm recorded in game, two flashes
+/// were never more than a few seconds apart. Then the time of the last flash, anywhere in the sky.
+const OVER: u64 = 20_000;
+static FLASHED_AT: AtomicU64 = AtomicU64::new(0);
+
+/// Whether a group shows a flash that it did not show before.
+fn flashes(was: &[u8; GROUPS], now: &[u8; GROUPS]) -> bool {
+    was.iter().zip(now).any(|(was, now)| *now != 0 && now != was)
+}
+
 /// The flash each group shows now: its number from 1 on, 0 for none.
 fn lit(clouds: &Clouds) -> [u8; GROUPS] {
     std::array::from_fn(|g| {
@@ -148,6 +178,9 @@ fn storm(api: &Api, at: u64) {
     let Some(clouds) = crate::loader::peek::<Clouds>(api.game_base() + CLOUDS) else { return };
     let now = lit(&clouds);
     let was = std::mem::replace(&mut *WAS.lock().unwrap_or_else(|e| e.into_inner()), now);
+    if flashes(&was, &now) {
+        FLASHED_AT.store(at, Relaxed);
+    }
     let mut bolt = BOLT.lock().unwrap_or_else(|e| e.into_inner());
     let (last, number, _) = *bolt;
     if now == was || at.saturating_sub(last) < BETWEEN {
@@ -210,7 +243,7 @@ static READ_AT: AtomicU64 = AtomicU64::new(0);
 
 fn unpack(bits: u8) -> Seen {
     let police = match bits & 3 { 1 => Police::See, 2 => Police::Search, 3 => Police::Reported, _ => Police::None };
-    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, dead: DEAD.load(Relaxed), adrenaline: ADRENALINE.load(Relaxed), bolt: None, stars: bits >> 4, lost: police == Police::Search }
+    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, dead: DEAD.load(Relaxed), adrenaline: ADRENALINE.load(Relaxed), bolt: None, storm: false, water: match WATER.load(Relaxed) { 1 => Water::Swims, 2 => Water::Under, _ => Water::None }, stars: bits >> 4, lost: police == Police::Search }
 }
 
 fn ticks() -> u64 {
@@ -221,8 +254,10 @@ fn ticks() -> u64 {
 /// As last read; nothing where that is over a second ago (the script stands still:
 /// the pause menu, a loading screen), nor what is off in the menu.
 pub(crate) fn now() -> Seen {
+    // Not over because the script stands still: the pause menu would light the bar up.
+    let storm = settings::storm_dark() && ticks().saturating_sub(FLASHED_AT.load(Relaxed)) < OVER;
     if ticks().saturating_sub(READ_AT.load(Relaxed)) > 1000 {
-        return Seen::default();
+        return Seen { storm, ..Seen::default() };
     }
     let seen = unpack(SEEN.load(Relaxed));
     Seen {
@@ -238,24 +273,26 @@ pub(crate) fn now() -> Seen {
         healed: settings::healed_light() && ticks().saturating_sub(HEALED_AT.load(Relaxed)) < HEALED,
         dead: seen.dead && settings::death_light(),
         adrenaline: seen.adrenaline && settings::adrenaline_light(),
-        bolt: if settings::bolt_light() { fading(*BOLT.lock().unwrap_or_else(|e| e.into_inner()), ticks()) } else { None },
+        // From under the water there is no sky to be seen.
+        bolt: if settings::bolt_light() && seen.water != Water::Under { fading(*BOLT.lock().unwrap_or_else(|e| e.into_inner()), ticks()) } else { None },
+        storm,
+        water: if settings::wet_light() { seen.water } else { Water::None },
         stars: if settings::stars() { seen.stars } else { 0 },
         lost: seen.lost,
     }
 }
 
 /// The engine's speed off the road, for the log: nobody knows yet what the title tells of
-/// it in a boat and in a plane. Every 5 seconds, while the light bar goes by it.
+/// it in a plane. Every 5 seconds, while the light bar has something to show there.
 fn tell_engine(at: u64) {
     static TOLD: Mutex<(u64, u32)> = Mutex::new((0, 0));
     let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
-    if settings::rpm_light() == 0 || told.1 >= 100 || at.saturating_sub(told.0) < 5000 {
+    if told.1 >= 100 || at.saturating_sub(told.0) < 5000 {
         return;
     }
     told.0 = at;
     let now = crate::now();
-    use crate::ride::Kind::{Boat, Plane};
-    if now.in_vehicle && !now.paused && matches!(now.kind, Boat | Plane) {
+    if now.in_vehicle && !now.paused && settings::craft_light(&now).is_some() {
         told.1 += 1;
         match crate::telemetry::engine() {
             Some(e) => tracing::info!("engine: {:.0} rpm of {:.0}, idle {:.0}, gear {} of {}, R2 {} ({:?})", e.rpm, e.redline, e.idle, e.gear, e.top, now.pulls[1], now.kind),
@@ -272,13 +309,14 @@ pub(crate) fn poll(api: &Api) {
     let at = ticks();
     tell_engine(at);
     let (heals, shot, death) = (settings::healed_light(), settings::adrenaline_light(), settings::death_light());
-    if settings::bolt_light() {
+    let wet = settings::wet_light();
+    if settings::bolt_light() || settings::storm_dark() {
         storm(api, at);
-        if at.saturating_sub(READ_AT.load(Relaxed)) >= 100 && !(chase || torch || heals || shot || death || limit.is_some()) {
+        if at.saturating_sub(READ_AT.load(Relaxed)) >= 100 && !(chase || torch || heals || shot || death || wet || limit.is_some()) {
             READ_AT.store(at, Relaxed);
         }
     }
-    if !(chase || torch || heals || shot || death || limit.is_some()) || at.saturating_sub(READ_AT.load(Relaxed)) < 100 || !api.has(PLAYER_PED_ID) {
+    if !(chase || torch || heals || shot || death || wet || limit.is_some()) || at.saturating_sub(READ_AT.load(Relaxed)) < 100 || !api.has(PLAYER_PED_ID) {
         return;
     }
     let [a, b] = api.ask(PLAYER_PED_ID, &[]);
@@ -325,6 +363,14 @@ pub(crate) fn poll(api: &Api) {
     if dead != DEAD.swap(dead, Relaxed) {
         tracing::info!("light bar: the player is {}", if dead { "dead" } else { "back" });
     }
+    let yes = |id: u64| ask(id, &[a, b]).is_some_and(|v| v & 0xFF == 1);
+    let water = if !wet { 0 } else if yes(SWIMS_UNDER) { 2 } else { u8::from(yes(SWIMS)) };
+    static WET_SAID: AtomicU8 = AtomicU8::new(0);
+    if water != WATER.swap(water, Relaxed) && WET_SAID.load(Relaxed) < 100 {
+        WET_SAID.fetch_add(1, Relaxed);
+        let level = ask(SUBMERGED, &[a, b]).map_or(f32::NAN, |v| f32::from_bits(v as u32));
+        tracing::info!("light bar: {}, {level:.2} of him in the water", ["not swimming", "swimming", "under water"][usize::from(water)]);
+    }
     SEEN.store(bits, Relaxed);
     READ_AT.store(at, Relaxed);
     let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
@@ -364,6 +410,14 @@ mod tests {
         let bolt = (10_000, 3, true);
         assert_eq!([10_000, 10_719, 10_720].map(|at| fading(bolt, at)), [Some((3, true)), Some((3, true)), None]);
         assert_eq!((fading(bolt, 9_990), fading((0, 0, false), 5)), (Some((3, true)), None), "none yet");
+    }
+
+    #[test]
+    fn a_new_flash_keeps_the_storm_going() {
+        let none = [0; GROUPS];
+        let four = [0, 0, 4, 0, 0, 0, 0, 0];
+        assert!(flashes(&none, &four) && flashes(&four, &[0, 0, 3, 0, 0, 0, 0, 0]) && flashes(&four, &[7, 0, 4, 0, 0, 0, 0, 0]));
+        assert!(!flashes(&none, &none) && !flashes(&four, &four) && !flashes(&four, &none), "none, the same one, its end");
     }
 
     #[test]

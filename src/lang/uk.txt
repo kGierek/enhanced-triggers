@@ -202,7 +202,6 @@ A motorcycle's engine held at its redline with the gas down. = Двигун мо
 Inflatables: R2 paddling buzz = Надувні: вібрація R2 під час веслування
 In the inflatable flamingo and the towring, R2 held throbs gently as the water is pushed, like the petrol pump's. = У надувному фламінго та колі утримуваний R2 м'яко пульсує, коли відштовхуєш воду, як на заправці.
 Full gas or brake: light bar blinks = Повний газ/гальмо: світлова панель блимає
-At full gas or full brake the light bar blinks in your launcher's own colour, and gets it back as you let go. Light: it dims. Strong: it goes dark. = На повному газі або з гальмом до кінця світлова панель блимає кольором твого лаунчера й повертається до нього, коли відпустиш. Легко: тьмяніє. Сильно: гасне.
 Check for updates = Перевіряти оновлення
 At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game. = Під час запуску один раз питає GitHub, чи вийшла новіша версія, і коротко повідомляє про це в грі.
 Enhanced Triggers {} is available (installed {}) = Доступна версія Enhanced Triggers {} (встановлено: {})

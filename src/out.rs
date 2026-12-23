@@ -118,10 +118,12 @@ struct By {
     /// The engine's speed, for the light bar (`rpm_light`).
     rev: Option<light::Rev>,
     look: light::Look,
-    /// It has gears to shift (see [`light::geared`]).
-    geared: bool,
+    /// In a boat or in the air, by the throttle or as a beacon (its other choices are in `rev`).
+    craft: Option<light::Craft>,
     /// The police, the flashlight, low health.
     seen: crate::watch::Seen,
+    /// The light bar colour in water, if the player is in it, and whether the player is under water.
+    water: Option<([u8; 3], bool)>,
 }
 
 impl By {
@@ -129,8 +131,10 @@ impl By {
         let now = crate::now();
         let want = feel::wanted(&now, crate::settings::style(), crate::settings::options());
         let engine = crate::telemetry::engine();
-        let rev = light::rev(&now, engine, crate::settings::rpm_light());
-        By { at, now, want, level: crate::settings::pedal_light(), owner: owner(), fresh: crate::pad::pulls_fresh(500), rev, look: crate::settings::light_look(), geared: light::geared(&now, engine), seen: crate::watch::now() }
+        let (flown, craft) = light::craft(&now, engine, crate::ride::speed_share(), crate::settings::craft_light(&now));
+        let rev = light::rev(&now, engine, crate::settings::rpm_light()).or(flown);
+        let seen = crate::watch::now();
+        By { at, now, want, level: crate::settings::pedal_light(), owner: owner(), fresh: crate::pad::pulls_fresh(500), rev, look: crate::settings::light_look(), craft, seen, water: crate::settings::water_light(&now, seen.water) }
     }
 }
 
@@ -168,8 +172,13 @@ struct Out {
     tint: Option<(f32, Instant)>,
     /// The steady light near the redline of a vehicle without gears, and since when.
     flat: Option<(bool, Instant)>,
-    /// The pedal held full, and since when.
-    full: Option<(Pedal, Instant)>,
+    /// The pedal held full.
+    full: Option<Pedal>,
+    /// How far L2 and R2 are pulled for the light, and when; which of them is shown, and
+    /// since when. The beacon: since when, and its flashes.
+    throttle: ([f32; 2], Option<Instant>),
+    side: (usize, Option<Instant>),
+    beacon: Option<(Instant, u64)>,
     /// When the blink last changed the colour (see [`light::APART`]).
     changed: Option<Instant>,
     /// What is shown instead of the driving, since when, and whether in its second half.
@@ -183,8 +192,20 @@ struct Out {
     leds_theirs: u8,
     leds: Option<u8>,
     stars: Option<(u8, bool, Instant)>,
-    /// The colour last chosen for the bar.
+    /// The colour last chosen for the bar, and whether no effect had anything to show.
     chosen: Option<[u8; 3]>,
+    idle: bool,
+    /// The bar without an effect, now: the default colour, None where it is the layer's own.
+    bare: Option<[u8; 3]>,
+    /// How much of the default colour a storm leaves (see [`light::calm`]), and when.
+    calm: (f32, Option<Instant>),
+    /// How much of the water's colour there is, and which it is (see [`By::water`]).
+    wet: f32,
+    water: ([u8; 3], bool),
+    /// The last guard before the pad (see [`light::Turns`]), and when the bar was last to
+    /// have a colour of ours.
+    turns: light::Turns,
+    mine: Option<Instant>,
     /// The end's own report went to the pad.
     bye: bool,
 }
@@ -212,6 +233,9 @@ impl Out {
             tint: None,
             flat: None,
             full: None,
+            throttle: ([0.0; 2], None),
+            side: (1, None),
+            beacon: None,
             changed: None,
             alert: None,
             under: None,
@@ -220,6 +244,13 @@ impl Out {
             leds: None,
             stars: None,
             chosen: None,
+            idle: false,
+            bare: None,
+            calm: (1.0, None),
+            wet: 0.0,
+            water: ([0; 3], false),
+            turns: light::Turns::NEW,
+            mine: None,
             bye: false,
         }
     }
@@ -359,7 +390,7 @@ impl Out {
             self.note(rgb);
         }
         let blink = self.blinking(by);
-        self.light_in(r, c, blink);
+        self.light_in(r, c, blink, by.at);
         if r.len() >= c + 47 && r[c + 1] & LEDS != 0 {
             self.leds_theirs = r[c + 43];
             self.leds = self.starry(by);
@@ -401,15 +432,73 @@ impl Out {
     }
 
     /// The light bar's colour as `by` has it (None: the layer's own): that of the first
-    /// effect, in the player's order, that has something to show.
+    /// effect, in the player's order, that has something to show, as bright as is chosen.
     fn blinking(&mut self, by: &By) -> Option<[u8; 3]> {
-        let base = by.look.base.filter(|_| self.own != 0 && by.owner.is_none());
-        if base.is_some() && self.theirs.is_none() {
+        let ours = self.own != 0 && by.owner.is_none();
+        let base = self.base(by, ours);
+        self.bare = base;
+        if self.idle {
+            // What comes now begins from the default colour as it is by now: a lightning
+            // fades into the dark that the storm leaves, not into what was there before.
+            self.chosen = base;
+        }
+        let effect = self.choose(by);
+        self.idle = effect.is_none();
+        self.chosen = effect.or(base);
+        let dimmed = ours && by.look.bright < 100;
+        if dimmed && self.theirs.is_none() {
+            (self.theirs, self.assumed) = (Some(light::DEFAULT), true);
+        }
+        // Dimmed on the way out only: everything here goes by the colours as they are.
+        let out = match self.chosen.or(self.theirs.filter(|_| dimmed)) {
+            Some(rgb) if dimmed => Some(light::dim(rgb, by.look.bright)),
+            _ => self.chosen,
+        };
+        if !ours || self.mine.is_none_or(|t| by.at.saturating_duration_since(t) > Duration::from_secs(1)) {
+            // The layer's own colours are its own matter, however they flash.
+            self.turns = light::Turns::none(self.shown.or(self.theirs));
+            if !ours || out.is_none() {
+                return out;
+            }
+        }
+        self.mine = out.map(|_| by.at).or(self.mine);
+        // What would flash too fast waits, whatever is behind it.
+        match out.or(self.theirs) {
+            Some(rgb) if self.turns.then(rgb, by.at).is_none() => self.shown,
+            _ => out,
+        }
+    }
+
+    /// The pad gets this colour.
+    fn show(&mut self, rgb: [u8; 3], at: Instant) {
+        self.turns = self.turns.then(rgb, at).unwrap_or(self.turns);
+        self.shown = Some(rgb);
+    }
+
+    /// The light bar without an effect: the default colour, None where it is the layer's own; the water
+    /// colour while the player is in water. Both go dark during a storm, if that is enabled, and return
+    /// after it; a storm has no effect under water.
+    fn base(&mut self, by: &By, ours: bool) -> Option<[u8; 3]> {
+        let passed = self.calm.1.map_or(0.0, |t| by.at.saturating_duration_since(t).as_secs_f32());
+        let calm = light::calm(self.calm.0, passed, by.seen.storm, by.seen.bolt.is_some());
+        self.calm = (calm, Some(by.at));
+        self.wet = light::soaked(self.wet, passed, by.water.is_some());
+        self.water = by.water.unwrap_or(self.water);
+        let base = by.look.base.filter(|_| ours);
+        // In steps, as each is a report of our own.
+        let [calm, wet] = [calm, self.wet].map(|v| (v * 16.0).round() / 16.0);
+        let as_it_is = !ours || calm >= 1.0 && wet <= 0.0;
+        if (base.is_some() || !as_it_is) && self.theirs.is_none() {
             // For when it is off again, or the mod leaves.
             (self.theirs, self.assumed) = (Some(light::DEFAULT), true);
         }
-        self.chosen = self.choose(by).or(base);
-        self.chosen
+        if as_it_is {
+            return base;
+        }
+        let lit = |rgb: [u8; 3], share: f32| rgb.map(|v| f32::from(v) * share);
+        let land = lit(base.or(self.theirs).unwrap_or([0; 3]), calm);
+        let (rgb, under) = self.water;
+        Some(light::mix(land, lit(rgb, if under { 1.0 } else { calm }), wet))
     }
 
     fn choose(&mut self, by: &By) -> Option<[u8; 3]> {
@@ -447,7 +536,7 @@ impl Out {
     /// The colour of `a`, which is shown now.
     fn alarm(&mut self, by: &By, a: light::Alert) -> [u8; 3] {
         // The driving's is over; it begins anew after this.
-        (self.blink, self.tint) = (None, None);
+        (self.blink, self.tint, self.beacon) = (None, None, None);
         if self.theirs.is_none() {
             // For when it is over: what the bar goes back to.
             (self.theirs, self.assumed) = (Some(light::DEFAULT), true);
@@ -478,8 +567,42 @@ impl Out {
         a.colour(&by.look, second, by.at.saturating_duration_since(since), self.under.unwrap_or([0; 3]))
     }
 
+    /// In a boat and in the air: the throttle's colours over what the bar shows without it, or
+    /// the beacon.
+    fn craft(&mut self, by: &By, craft: light::Craft) -> Option<[u8; 3]> {
+        if self.theirs.is_none() {
+            (self.theirs, self.assumed) = (Some(light::DEFAULT), true);
+        }
+        let under = self.bare.or(self.theirs).unwrap_or([0; 3]);
+        if craft == light::Craft::Beacon {
+            let (since, flashes) = self.beacon.unwrap_or((by.at, 0));
+            let ms = by.at.saturating_duration_since(since).as_millis() as u64;
+            let now = ms / light::TURN + 1;
+            if now != flashes {
+                // What comes next leaves it its time.
+                self.changed = Some(by.at);
+            }
+            self.beacon = Some((since, now));
+            return Some(light::beacon(by.look.beacon, under, ms));
+        }
+        let pulls = if by.fresh { by.now.pulls } else { [0; 2] };
+        let (was, at) = self.throttle;
+        let pulled = light::pulled(was, pulls, at.map_or(0.0, |t| by.at.saturating_duration_since(t).as_secs_f32()));
+        self.throttle = (pulled, Some(by.at));
+        // The one pulled further; pulled in turn quickly, the colours do not flicker.
+        let side = usize::from(pulls[1] > pulls[0]);
+        if pulls[0] != pulls[1] && side != self.side.0 && self.side.1.is_none_or(|t| by.at.saturating_duration_since(t) >= light::SIDES) {
+            self.side = (side, Some(by.at));
+        }
+        light::throttle(pulled, self.side.0, by.look.throttle, under)
+    }
+
     /// The driving's: the blink's while there is one, else the engine speed's.
     fn driving(&mut self, by: &By) -> Option<[u8; 3]> {
+        if let Some(craft) = by.craft.filter(|_| self.own != 0 && by.owner.is_none()) {
+            return self.craft(by, craft);
+        }
+        (self.throttle, self.beacon) = (([0.0; 2], None), None);
         let rev = by.rev.filter(|_| self.own != 0 && by.owner.is_none());
         self.tint = rev.and_then(|r| r.t).map(|t| match self.tint {
             Some((was, at)) if (t - was).abs() < light::APART_T || by.at.saturating_duration_since(at) < light::STEP => (was, at),
@@ -515,18 +638,8 @@ impl Out {
             self.blink = None;
             return None;
         }
-        let p = if by.level == 0 || !by.fresh { None } else { light::pedal(&by.now, self.full.map(|f| f.0)) };
-        self.full = p.map(|p| match self.full {
-            Some((was, since)) if was == p => (was, since),
-            _ => (p, by.at),
-        });
-        // In a boat and in the air the throttle is full for most of the way.
-        let p = p.filter(|_| match by.look.air {
-            _ if !matches!(by.now.kind, crate::ride::Kind::Boat | crate::ride::Kind::Plane) || by.geared => true,
-            0 => false,
-            1 => self.full.is_none_or(|(_, since)| by.at.saturating_duration_since(since) < light::FEW),
-            _ => true,
-        });
+        let p = if by.level == 0 || !by.fresh { None } else { light::pedal(&by.now, self.full) };
+        self.full = p;
         // The engine's speed shown: full gas is no news beside it. The brake comes first.
         let p = p.filter(|p| *p != Pedal::Gas || rev.is_none());
         let shift = light::shift(rev, self.blink.is_some_and(|b| b.pedal == Pedal::Shift));
@@ -597,12 +710,13 @@ impl Out {
     }
 
     /// The layer's own report `r`: where it sets the light bar, the blink's colour in it.
-    fn light_in(&mut self, r: &mut [u8], c: usize, blink: Option<[u8; 3]>) {
+    fn light_in(&mut self, r: &mut [u8], c: usize, blink: Option<[u8; 3]>, at: Instant) {
         let Some(rgb) = light_of(r, c) else { return };
         if let Some(b) = blink.filter(|b| *b != rgb) {
             put_light(r, c, b);
         }
-        (self.shown, self.redo) = (Some(blink.unwrap_or(rgb)), false);
+        self.show(blink.unwrap_or(rgb), at);
+        self.redo = false;
     }
 
     /// The colour a report of our own must carry: the blink's, where the pad has
@@ -640,8 +754,10 @@ impl Out {
             return None;
         }
         self.late = None;
-        self.shown = light.or(self.shown);
-        self.redo &= light.is_none();
+        if let Some(rgb) = light {
+            self.show(rgb, by.at);
+            self.redo = false;
+        }
         COUNTS[1].fetch_add(1, Relaxed);
         let mut r = if triggers {
             self.has = to.map(Some);
@@ -1468,7 +1584,7 @@ mod tests {
             let mut r = lit(id, len, c);
             let was = r.clone();
             out.note(light_of(&r, c).unwrap());
-            out.light_in(&mut r, c, Some([0; 3]));
+            out.light_in(&mut r, c, Some([0; 3]), Instant::now());
             assert_eq!((out.theirs, out.shown, &r[c + 44..c + 47]), (Some([10, 20, 30]), Some([0; 3]), &[0u8; 3][..]), "{len}");
             for i in 0..len {
                 let ours = (c + 44..c + 47).contains(&i) || (c == 3 && (74..78).contains(&i));
@@ -1482,7 +1598,7 @@ mod tests {
             r[c + 1] = 0x10;
             seal(&mut r, c);
             let was = r.clone();
-            out.light_in(&mut r, c, Some([1, 2, 3]));
+            out.light_in(&mut r, c, Some([1, 2, 3]), Instant::now());
             assert_eq!((r, out.shown), (was, Some([0; 3])), "{len}");
         }
     }
@@ -1508,7 +1624,7 @@ mod tests {
     /// own triggers: `ms` after `T0`.
     fn full(ms: u64) -> By {
         let now = feel::Now { in_vehicle: true, rolls: crate::ride::Rolls::Forward, pulls: [0, 255], ..feel::Now::default() };
-        By { at: t0() + Duration::from_millis(ms), now, want: [None; 2], level: 2, owner: None, fresh: true, rev: None, look: light::Look::default(), geared: false, seen: Default::default() }
+        By { at: t0() + Duration::from_millis(ms), now, want: [None; 2], level: 2, owner: None, fresh: true, rev: None, look: light::Look::default(), craft: None, seen: Default::default(), water: None }
     }
 
     fn let_go(by: By) -> By {
@@ -1783,6 +1899,313 @@ mod tests {
         assert!(sent(&mut out, 1000, 2000, |ms| By { now: feel::Now { paused: true, ..full(0).now }, ..stars(ms, 3, false) }).is_empty());
     }
 
+    /// The brightness: on the layer's own colour, on every effect, and gone with the mod.
+    #[test]
+    fn the_brightness_is_on_whatever_the_bar_shows() {
+        use crate::watch::Seen;
+        let _one = serial();
+        let colours = |r: &[(u64, Vec<u8>)], c| r.iter().map(|(_, r)| light_of(r, c).unwrap()).collect::<Vec<_>>();
+        for (id, len, c) in SIZES {
+            let at = |bright, base| light::Look { bright, base, ..light::Look::default() };
+            let idle = |ms, look| By { look, ..let_go(full(ms)) };
+            let mut out = lit_pad(id, len, c);
+            // The layer's colour, (10, 20, 30): as it is, then with a quarter of its light, once.
+            assert!(sent(&mut out, 0, 500, |ms| idle(ms, at(100, None))).is_empty(), "{len}");
+            assert_eq!(colours(&sent(&mut out, 500, 1500, |ms| idle(ms, at(50, None))), c), [[3, 5, 8]], "{len}");
+            // Its next report, another colour in it: that one dimmed, and known as it is.
+            let mut r = lit(id, len, c);
+            r[c + 44..c + 47].copy_from_slice(&[200, 100, 0]);
+            out.take(&mut r, c, &idle(1500, at(50, None)));
+            assert_eq!((light_of(&r, c), out.theirs), (Some([50, 25, 0]), Some([200, 100, 0])), "{len}");
+            // The mod leaves: as bright as the layer has it.
+            assert_eq!(out.farewell().and_then(|r| light_of(&r, c)), Some([200, 100, 0]), "{len}");
+            // An effect, and the default colour after it; nothing is dimmed twice.
+            let red = |ms, look| By { seen: Seen { torch: true, ..Seen::default() }, ..idle(ms, light::Look { torch: [200; 3], ..look }) };
+            assert_eq!(colours(&sent(&mut out, 1600, 2600, |ms| red(ms, at(50, Some([0, 0, 200])))), c), [[50; 3]], "{len}");
+            assert_eq!(colours(&sent(&mut out, 2600, 3600, |ms| idle(ms, at(50, Some([0, 0, 200])))), c), [[0, 0, 50]], "{len}");
+            assert_eq!(colours(&sent(&mut out, 3600, 4600, |ms| idle(ms, at(0, None))), c), [[0; 3]], "{len}: 0%");
+            assert_eq!(colours(&sent(&mut out, 4600, 5600, |ms| idle(ms, at(100, None))), c), [[200, 100, 0]], "{len}: 100%, the layer's");
+            // Another mod's bar is not dimmed.
+            assert!(sent(&mut out, 5600, 6600, |ms| By { owner: Some("DualSense+"), ..idle(ms, at(20, None)) }).is_empty(), "{len}");
+        }
+        // A blink keeps its pace and its share: only the light is less.
+        let run = |bright| {
+            let mut out = lit_pad(2, 64, 1);
+            let look = light::Look { bright, gas: Some([200, 0, 0]), ..light::Look::default() };
+            sent(&mut out, 0, 3000, |ms| By { look, ..full(ms) }).iter().map(|(ms, r)| (*ms, light_of(r, 1).unwrap()[0])).collect::<Vec<_>>()
+        };
+        let (all, half) = (run(100), run(50));
+        assert!(all.len() > 8 && half == all.iter().map(|&(ms, v)| (ms, if v == 0 { 0 } else { 50 })).collect::<Vec<_>>(), "{half:?}");
+    }
+
+    /// A storm: the default colour goes dark, the flashes over it, and comes back after it.
+    #[test]
+    fn the_default_colour_goes_dark_with_a_storm() {
+        use crate::watch::Seen;
+        let _one = serial();
+        let colours = |r: &[(u64, Vec<u8>)], c| r.iter().map(|(_, r)| light_of(r, c).unwrap()).collect::<Vec<_>>();
+        for (id, len, c) in SIZES {
+            for (base, own) in [(None, [160, 80, 0]), (Some([0, 160, 0]), [0, 160, 0])] {
+                let look = light::Look { base, bolt: [200; 3], ..light::Look::default() };
+                let idle = |ms, storm, bolt| By { look, seen: Seen { storm, bolt, ..Seen::default() }, ..let_go(full(ms)) };
+                let mut out = lit_pad(id, len, c);
+                (out.theirs, out.shown) = (Some([160, 80, 0]), Some([160, 80, 0]));
+                let _ = sent(&mut out, 0, 500, |ms| idle(ms, false, None));
+                assert_eq!(out.shown, Some(own), "{len}");
+                // Lightning far off, not seen: it fades out within a second and stays dark.
+                let r = sent(&mut out, 1000, 9000, |ms| idle(ms, true, None));
+                let went = colours(&r, c);
+                assert!(r.len() <= 16 && r.last().unwrap().0 <= 2010 && went.last() == Some(&[0; 3]), "{len}: {went:?}");
+                assert!(went.windows(2).all(|w| (0..3).all(|i| w[1][i] <= w[0][i])), "{len}: {went:?}");
+                // One that is seen: white, fading into the dark, and nothing else.
+                let r = sent(&mut out, 9000, 12_000, |ms| idle(ms, true, (ms < 9720).then_some((1, true))));
+                let flash = colours(&r, c);
+                assert!(flash[0] == [200; 3] && flash.last() == Some(&[0; 3]) && flash.iter().all(|f| f[0] == f[1] && f[1] == f[2]), "{len}: {flash:?}");
+                // Over: back within three seconds, once, and then left alone.
+                let r = sent(&mut out, 40_000, 50_000, |ms| idle(ms, false, None));
+                let back = colours(&r, c);
+                assert!(r.len() <= 17 && back.last() == Some(&own), "{len}: {back:?}");
+                assert!(back.windows(2).all(|w| (0..3).all(|i| w[1][i] >= w[0][i])), "{len}: {back:?}");
+                // The first flash of a storm covers the change: the old colour is not seen after it.
+                let r = sent(&mut out, 60_000, 63_000, |ms| idle(ms, true, (ms < 60_720).then_some((2, true))));
+                let first = colours(&r, c);
+                assert!(first[0] == [200; 3] && first.last() == Some(&[0; 3]) && first.iter().all(|f| f[0] == f[1] && f[1] == f[2]), "{len}: {first:?}");
+                // An effect meanwhile is as ever, the dark after it.
+                let torch = |ms| By { seen: Seen { storm: true, torch: true, ..Seen::default() }, ..idle(ms, true, None) };
+                assert_eq!(colours(&sent(&mut out, 63_000, 64_000, torch), c), [light::PALETTE[12]], "{len}");
+                assert_eq!(colours(&sent(&mut out, 64_000, 65_000, |ms| idle(ms, true, None)), c), [[0; 3]], "{len}");
+                assert_eq!(out.farewell().and_then(|r| light_of(&r, c)), Some([160, 80, 0]), "{len}: the mod leaves");
+            }
+        }
+    }
+
+    /// Boats and what flies: the throttle's colours as far as it is pulled, the beacon.
+    #[test]
+    fn the_throttle_and_the_beacon_are_shown() {
+        use crate::light::Craft::{Beacon, Throttle};
+        let _one = serial();
+        let colours = |r: &[(u64, Vec<u8>)], c| r.iter().map(|(_, r)| light_of(r, c).unwrap()).collect::<Vec<_>>();
+        for (id, len, c) in SIZES {
+            let look = light::Look { base: Some([0; 3]), throttle: [[200, 0, 0], [0, 0, 200]], beacon: [240, 0, 0], ..light::Look::default() };
+            let fly = |ms, craft, pulls| By { look, craft, now: feel::Now { pulls, kind: crate::ride::Kind::Helicopter, ..full(0).now }, ..full(ms) };
+            let mut out = lit_pad(id, len, c);
+            // Off: dark as on foot, whatever is pulled.
+            assert_eq!(colours(&sent(&mut out, 0, 1000, |ms| fly(ms, None, [0, 255])), c), [[0; 3]], "{len}");
+            assert!(sent(&mut out, 1000, 2000, |ms| fly(ms, Some(Throttle), [0, 0])).is_empty(), "{len}: not pulled");
+            // R2 half, then full: brighter, never darker, and at rest no more reports.
+            let half = colours(&sent(&mut out, 2000, 3000, |ms| fly(ms, Some(Throttle), [0, 128])), c);
+            let whole = colours(&sent(&mut out, 3000, 4000, |ms| fly(ms, Some(Throttle), [0, 255])), c);
+            assert_eq!((half.last(), whole.last()), (Some(&[0, 0, 100]), Some(&[0, 0, 200])), "{len}: {half:?} {whole:?}");
+            assert!(half.iter().chain(&whole).collect::<Vec<_>>().windows(2).all(|w| w[0][2] < w[1][2]), "{len}");
+            assert!(sent(&mut out, 4000, 6000, |ms| fly(ms, Some(Throttle), [0, 255])).is_empty(), "{len}");
+            // L2 instead: its colour over the other within a moment. Let go: dark again.
+            assert_eq!(colours(&sent(&mut out, 6000, 6300, |ms| fly(ms, Some(Throttle), [255, 0])), c).last(), Some(&[200, 0, 0]), "{len}");
+            let r = colours(&sent(&mut out, 6300, 9000, |ms| fly(ms, Some(Throttle), [0, 0])), c);
+            assert!(r.last() == Some(&[0; 3]) && r.len() > 10, "{len}: {r:?}");
+            // The beacon: a flash every 1.2 seconds, dark in between.
+            let r = sent(&mut out, 10_000, 16_000, |ms| fly(ms, Some(Beacon), [0, 255]));
+            let rises: Vec<_> = r.iter().filter(|(_, r)| light_of(r, c) == Some([240, 0, 0])).map(|(ms, _)| *ms).collect();
+            assert!(rises.len() == 5 && rises.windows(2).all(|w| (1190..=1215).contains(&(w[1] - w[0]))), "{len}: {rises:?}");
+            // Another mod's bar.
+            assert!(sent(&mut lit_pad(id, len, c), 0, 3000, |ms| By { owner: Some("DualSense+"), ..fly(ms, Some(Beacon), [0, 255]) }).is_empty(), "{len}");
+        }
+    }
+
+    /// The water: its colour instead of the default one, softly; a storm does not reach under it.
+    #[test]
+    fn the_waters_colour_is_the_bars_ground() {
+        use crate::watch::Seen;
+        let _one = serial();
+        let colours = |r: &[(u64, Vec<u8>)], c| r.iter().map(|(_, r)| light_of(r, c).unwrap()).collect::<Vec<_>>();
+        let cyan = [0, 160, 160];
+        for (id, len, c) in SIZES {
+            for (base, own) in [(None, [10, 20, 30]), (Some([0; 3]), [0; 3])] {
+                let look = light::Look { base, bolt: [200; 3], ..light::Look::default() };
+                let at = |ms, water: Option<bool>, seen| By { look, water: water.map(|under| (cyan, under)), seen, ..let_go(full(ms)) };
+                let storm = Seen { storm: true, ..Seen::default() };
+                let mut out = lit_pad(id, len, c);
+                let _ = sent(&mut out, 0, 500, |ms| at(ms, None, Seen::default()));
+                assert_eq!(out.shown, Some(own), "{len}");
+                let r = sent(&mut out, 1000, 3000, |ms| at(ms, Some(true), Seen::default()));
+                let went = colours(&r, c);
+                assert!(r.len() <= 17 && r.last().unwrap().0 <= 1720 && went.last() == Some(&cyan), "{len}: {went:?}");
+                assert!(went.windows(2).all(|w| w[1][1] >= w[0][1]), "{len}: {went:?}");
+                // A storm above: nothing of it down there. At the surface it goes dark.
+                assert!(sent(&mut out, 3000, 5000, |ms| at(ms, Some(true), storm)).is_empty(), "{len}");
+                assert_eq!(colours(&sent(&mut out, 5000, 8000, |ms| at(ms, Some(false), storm)), c).last(), Some(&[0; 3]), "{len}");
+                assert_eq!(colours(&sent(&mut out, 8000, 13_000, |ms| at(ms, Some(false), Seen::default())), c).last(), Some(&cyan), "{len}");
+                // A lightning over it, and an effect: the water again after them.
+                let r = colours(&sent(&mut out, 13_000, 15_000, |ms| at(ms, Some(false), Seen { bolt: (ms < 13_720).then_some((1, true)), ..Seen::default() })), c);
+                assert!(r[0] == [200; 3] && r.last() == Some(&cyan), "{len}: {r:?}");
+                let r = colours(&sent(&mut out, 15_000, 17_000, |ms| at(ms, Some(false), Seen { torch: ms < 16_000, ..Seen::default() })), c);
+                assert_eq!(r, [light::PALETTE[12], cyan], "{len}");
+                // Out of it: what was there before, and nothing more.
+                let r = sent(&mut out, 17_000, 20_000, |ms| at(ms, None, Seen::default()));
+                assert_eq!(colours(&r, c).last(), Some(&own), "{len}");
+                assert!(sent(&mut out, 20_000, 22_000, |ms| at(ms, None, Seen::default())).is_empty(), "{len}");
+            }
+        }
+    }
+
+    /// Everything at once and at random, for as long as a day of play has storms: the bar
+    /// never flashes more than three times within a second (a flash: the light up and down
+    /// again, or down and up, by a tenth of the most there is).
+    #[test]
+    fn no_mix_of_effects_flashes_faster_than_is_safe() {
+        use crate::light::Craft;
+        use crate::watch::{Police, Seen};
+        let _one = serial();
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut dice = |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        let mut worst = (0, String::new());
+        for run in 0..std::env::var("RUNS").ok().and_then(|v| v.parse().ok()).unwrap_or(240) {
+            let white = light::PALETTE[12];
+            let some = |d: u64| light::PALETTE[d as usize % light::PALETTE.len()];
+            let mut order = light::EFFECTS;
+            for i in 0..6 {
+                order.swap(i, dice(6) as usize);
+            }
+            let bright = [100, 100, 60][dice(3) as usize];
+            let look = light::Look {
+                base: [None, Some([0; 3]), Some(white), Some(some(dice(14)))][dice(4) as usize],
+                gas: Some(white), brake: Some(some(dice(14))), throttle: [white, some(dice(14))], beacon: [white, light::RED][dice(2) as usize],
+                shift_level: 1 + dice(2) as u8, bright, order, ..light::Look::default()
+            };
+            let craft = [None, None, Some(Craft::Throttle), Some(Craft::Beacon)][dice(4) as usize];
+            let revs = craft.is_none() && dice(2) == 0;
+            let mut out = lit_pad(2, 64, 1);
+            (out.theirs, out.shown) = (Some([0, 0, 64]), Some([0, 0, 64]));
+            // Each input holds for a while of its own, short ones too.
+            let mut until = [0u64; 9];
+            let (mut police, mut torch, mut weak, mut adrenaline, mut water, mut pulls, mut t, mut healed_at) = (Police::None, false, false, false, None, [0u8; 2], 0.2f32, 0u64);
+            let (mut bolt_at, mut bolt_no, mut storm_at) = (0u64, 0u8, 0u64);
+            let light = |rgb| light::Turns::light(rgb)[0];
+            let mut lights = vec![(0u64, light([0, 0, 64]))];
+            for ms in (2000..32_000).step_by(5) {
+                for (i, end) in until.iter_mut().enumerate() {
+                    if ms < *end {
+                        continue;
+                    }
+                    *end = ms + [30, 90, 200, 400, 900, 2500][dice(6) as usize] + dice(100);
+                    match i {
+                        0 => police = [Police::None, Police::None, Police::Begins, Police::See, Police::Search][dice(5) as usize],
+                        1 => torch = dice(3) == 0,
+                        2 => weak = dice(3) == 0,
+                        3 => adrenaline = dice(3) == 0,
+                        4 => water = [None, Some((white, false)), Some((light::PALETTE[6], true))][dice(3) as usize],
+                        5 | 6 => pulls = [[0, 0], [0, 255], [255, 0], [0, 140]][dice(4) as usize],
+                        7 => t = (t + dice(100) as f32 / 100.0 - 0.5).clamp(0.0, 1.0),
+                        _ => if dice(6) == 0 { healed_at = ms },
+                    }
+                }
+                // As watch.rs tells them: two lightnings a second at most.
+                if ms - bolt_at >= 500 && dice(150) == 0 {
+                    (bolt_at, bolt_no, storm_at) = (ms, bolt_no.wrapping_add(1), ms);
+                }
+                let seen = Seen {
+                    police, torch, weak, adrenaline, healed: healed_at > 0 && ms - healed_at < 1500, storm: storm_at > 0 && ms - storm_at < 3000,
+                    bolt: (bolt_at > 0 && ms - bolt_at < 720).then_some((bolt_no, bolt_no % 2 == 0)), ..Seen::default()
+                };
+                let rev = revs.then_some(light::Rev { t: Some(t), near: Some(t), flat: None });
+                let by = By { look, craft, rev, water, seen, now: feel::Now { pulls, ..full(0).now }, ..full(ms) };
+                if let Some(rgb) = out.due(&by).and_then(|r| light_of(&r, 1)) {
+                    lights.push((ms, light(rgb)));
+                }
+            }
+            // Its turns, each when it is a tenth from the furthest it got.
+            let mut turns: Vec<(u64, f32)> = Vec::new();
+            let (mut up, mut peak) = (None, lights[0].1);
+            for &(ms, v) in &lights[1..] {
+                match up {
+                    Some(true) if v >= peak => peak = v,
+                    Some(false) if v <= peak => peak = v,
+                    _ if (v - peak).abs() >= 0.1 => {
+                        (up, peak) = (Some(v > peak), v);
+                        turns.push((ms, v));
+                    }
+                    _ => {}
+                }
+            }
+            for (i, first) in turns.iter().enumerate() {
+                let n = turns[i..].iter().take_while(|t| t.0 < first.0 + 1000).count();
+                if n > worst.0 {
+                    worst = (n, format!("run {run}, from {} ms, {craft:?}, revs {revs}, {look:?}: {:?}", first.0, &turns[i..(i + n)]));
+                }
+            }
+        }
+        // Three flashes are six turns.
+        assert!(worst.0 <= 6, "{} turns within a second: {}", worst.0, worst.1);
+    }
+
+    /// What the layer does with the bar is not the guard's matter: it goes to the pad as it
+    /// is, but for the second in which one of ours was on.
+    #[test]
+    fn the_layers_own_flashes_go_through() {
+        use crate::watch::Seen;
+        let _one = serial();
+        for (id, len, c) in SIZES {
+            let mut out = lit_pad(id, len, c);
+            let idle = |ms, torch| By { seen: Seen { torch, ..Seen::default() }, ..let_go(full(ms)) };
+            let mut run = |from: u64, torch: bool| {
+                (from..from + 3000).step_by(40).filter(|ms| {
+                    let mut r = lit(id, len, c);
+                    r[c + 44..c + 47].copy_from_slice(&if ms / 40 % 2 == 0 { [255; 3] } else { [0; 3] });
+                    seal(&mut r, c);
+                    let was = r.clone();
+                    out.take(&mut r, c, &idle(*ms, torch));
+                    r != was
+                }).count()
+            };
+            assert_eq!(run(0, false), 0, "{len}: nothing of ours");
+            assert!(run(3000, true) > 30, "{len}: the flashlight's over it");
+            assert!(run(6000, false) < 25, "{len}: a second at most");
+            assert_eq!(run(9000, false), 0, "{len}");
+        }
+    }
+
+    /// The guard against too many flashes is for what several effects do together: each on
+    /// its own is slow enough without it.
+    #[test]
+    fn one_effect_alone_is_never_held_back() {
+        use crate::watch::{Police, Seen};
+        let _one = serial();
+        let idle = |ms, seen| By { seen, ..let_go(full(ms)) };
+        let driving = |ms: u64, pulls, near| By { rev: Some(light::Rev { t: Some(0.95), near, flat: None }), now: feel::Now { pulls, ..full(0).now }, look: light::Look { shift_level: 2, ..light::Look::default() }, ..full(ms) };
+        let all: [(&str, &dyn Fn(u64) -> By); 12] = [
+            ("a chase", &|ms| idle(ms, Seen { police: if ms < 1360 { Police::Begins } else { Police::See }, ..Seen::default() })),
+            ("the search", &|ms| idle(ms, Seen { police: Police::Search, ..Seen::default() })),
+            ("lightning after lightning", &|ms| idle(ms, Seen { bolt: Some(((ms / 500) as u8, ms / 500 % 2 == 0)), ..Seen::default() })),
+            ("low health", &|ms| idle(ms, Seen { weak: true, ..Seen::default() })),
+            ("healed", &|ms| idle(ms, Seen { healed: ms % 3000 < 1500, ..Seen::default() })),
+            ("death", &|ms| idle(ms, Seen { dead: true, ..Seen::default() })),
+            ("adrenaline", &|ms| idle(ms, Seen { adrenaline: true, ..Seen::default() })),
+            ("full gas", &full),
+            ("full brake", &|ms| By { now: feel::Now { pulls: [255, 0], ..full(0).now }, ..full(ms) }),
+            ("the shift light", &|ms| driving(ms, [0, 200], Some(1.0))),
+            ("the beacon", &|ms| By { craft: Some(light::Craft::Beacon), ..idle(ms, Seen::default()) }),
+            ("the throttle", &|ms| By { craft: Some(light::Craft::Throttle), ..driving(ms, [[0, 255], [255, 0]][(ms / 400 % 2) as usize], None) }),
+        ];
+        for (name, by) in all {
+            let run = |guarded: bool| {
+                let mut out = lit_pad(2, 64, 1);
+                (0..10_000).step_by(5).filter_map(|ms| {
+                    if !guarded {
+                        out.turns = light::Turns::none(out.shown);
+                    }
+                    out.due(&by(ms)).and_then(|r| light_of(&r, 1)).map(|rgb| (ms, rgb))
+                }).collect::<Vec<_>>()
+            };
+            let as_meant = run(false);
+            assert!(!as_meant.is_empty(), "{name}");
+            assert_eq!(run(true), as_meant, "{name}");
+        }
+    }
+
     /// A steady colour is there again on a new handle, and after a report the pad did not
     /// take; a pad whose bar was never touched stays so.
     #[test]
@@ -1910,19 +2333,6 @@ mod tests {
             assert_eq!(colours(&r), [[10, 20, 30]], "{len}: theirs, once");
             all.extend(r);
             assert!(all.windows(2).all(|w| w[1].0 - w[0].0 >= 215), "{len}: {:?}", all.iter().map(|a| a.0).collect::<Vec<_>>());
-            // In a boat and in the air three times, then not again until let go; or not at all.
-            let mut out = lit_pad(id, len, c);
-            let look = light::Look { air: 1, ..look };
-            let fly = |ms| By { look, now: feel::Now { kind: crate::ride::Kind::Plane, ..full(0).now }, ..gas(ms) };
-            let few = [[0, 255, 0], [0; 3], [0, 255, 0], [0; 3], [0, 255, 0], [0; 3], [10, 20, 30]];
-            assert_eq!(colours(&sent(&mut out, 0, 5000, fly)), few, "{len}");
-            assert!(sent(&mut out, 5000, 6000, |ms| let_go(fly(ms))).is_empty());
-            assert_eq!(colours(&sent(&mut out, 6000, 9000, fly)), few, "{len}: again");
-            let mut out = lit_pad(id, len, c);
-            assert!(sent(&mut out, 0, 2000, |ms| By { look: light::Look { air: 0, ..look }, ..fly(ms) }).is_empty());
-            let mut boat = lit_pad(id, len, c);
-            assert!(sent(&mut boat, 0, 5000, |ms| By { look: light::Look { air: 0, ..look }, geared: true, ..fly(ms) }).len() > 15, "{len}: a boat with gears");
-            assert!(sent(&mut out, 2000, 7000, |ms| By { look: light::Look { air: 2, ..look }, ..fly(ms) }).len() > 15);
             // A bar the layer keeps black blinks too, and is black again.
             let mut out = lit_pad(id, len, c);
             out.note([0; 3]);

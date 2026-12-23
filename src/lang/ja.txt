@@ -202,7 +202,6 @@ A motorcycle's engine held at its redline with the gas down. = アクセルを�
 Inflatables: R2 paddling buzz = フロート:漕ぐときのR2の振動
 In the inflatable flamingo and the towring, R2 held throbs gently as the water is pushed, like the petrol pump's. = フラミンゴのフロートと浮き輪では、R2を押している間、水を押すたびに給油機のようにやさしく振動。
 Full gas or brake: light bar blinks = アクセル全開・フルブレーキ:ライトバーが点滅
-At full gas or full brake the light bar blinks in your launcher's own colour, and gets it back as you let go. Light: it dims. Strong: it goes dark. = アクセル全開時やブレーキを奥まで踏んだとき、ライトバーがランチャー自身の色で点滅し、離すと元に戻ります。軽め:暗くなる。強:消える。
 Check for updates = アップデートを確認
 At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game. = 起動時に一度だけ GitHub に新しいバージョンがあるか問い合わせ、ゲーム内で短く知らせます。
 Enhanced Triggers {} is available (installed {}) = Enhanced Triggers {} が公開されています（インストール済み {}）

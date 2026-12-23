@@ -202,7 +202,6 @@ A motorcycle's engine held at its redline with the gas down. = गैस दब�
 Inflatables: R2 paddling buzz = फ़्लोट: चप्पू चलाते समय R2 कंपन
 In the inflatable flamingo and the towring, R2 held throbs gently as the water is pushed, like the petrol pump's. = फुलाने वाले फ़्लेमिंगो और रिंग में, R2 दबाए रखने पर पानी धकेलते समय पेट्रोल पंप जैसा हल्का कंपन।
 Full gas or brake: light bar blinks = पूरी गैस या पूरा ब्रेक: लाइट बार झपकता है
-At full gas or full brake the light bar blinks in your launcher's own colour, and gets it back as you let go. Light: it dims. Strong: it goes dark. = पूरी गैस या पूरे ब्रेक पर लाइट बार आपके लॉन्चर के अपने रंग में झपकता है, और छोड़ने पर वही रंग लौट आता है। हल्का: मद्धम होता है। तेज़: बुझ जाता है।
 Check for updates = अपडेट जाँचें
 At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game. = शुरू होने पर एक बार GitHub से पूछता है कि नया संस्करण आया है या नहीं, और गेम में छोटी सूचना दिखाता है।
 Enhanced Triggers {} is available (installed {}) = Enhanced Triggers {} उपलब्ध है (इंस्टॉल: {})

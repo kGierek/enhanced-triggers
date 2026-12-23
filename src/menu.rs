@@ -64,7 +64,7 @@ impl Page {
 const MAIN_ROWS: [Row; 10] =
     [Row::Choice(s::STYLE), Row::Open(Page::Part(0)), Row::Open(Page::Part(7)), Row::Open(Page::Part(1)), Row::Open(Page::Part(2)), Row::Open(Page::Part(3)), Row::Open(Page::Part(4)), Row::Open(Page::Part(5)), Row::Open(Page::Part(6)), Row::Open(Page::Menu)];
 /// A page each, by its name.
-const PARTS: [(&str, &[Row]); 14] = [
+const PARTS: [(&str, &[Row]); 17] = [
     ("Weapons", &[
         Row::Choice(s::WEAPON_STRENGTH),
         Row::Choice(s::PULL),
@@ -119,14 +119,30 @@ const PARTS: [(&str, &[Row]); 14] = [
     ("Planes and helicopters", &[Row::Choice(s::AIR_START), Row::Choice(s::LEVERS), Row::Choice(s::PLANE_ENGINE), Row::Choice(s::HELI_UP), Row::Choice(s::HELI_DOWN)]),
     ("Gym", &[Row::Choice(s::GYM_STRENGTH), Row::Choice(s::GYM), Row::Choice(s::GYM_BUZZ), Row::Choice(s::GYM_HIT), Row::Choice(s::GYM_LEGS), Row::Choice(s::KETTLEBELL)]),
     ("Fishing", &[Row::Choice(s::ROD), Row::Choice(s::BITE), Row::Choice(s::LINE_CUT)]),
-    ("Light bar", &[Row::Choice(s::LIGHT_BAR), Row::Choice(s::LIGHT_BASE), Row::Open(Page::Part(8)), Row::Open(Page::Part(9)), Row::Open(Page::Part(10)), Row::Open(Page::Part(11)), Row::Open(Page::Part(12)), Row::Choice(s::BOLT), Row::Open(Page::Part(13))]),
+    ("Light bar", &[
+        Row::Choice(s::LIGHT_BAR),
+        Row::Open(Page::Part(13)),
+        Row::Choice(s::LIGHT_BASE),
+        Row::Choice(s::LIGHT_LEVEL),
+        Row::Open(Page::Part(8)),
+        Row::Open(Page::Part(9)),
+        Row::Open(Page::Part(15)),
+        Row::Open(Page::Part(10)),
+        Row::Open(Page::Part(11)),
+        Row::Open(Page::Part(12)),
+        Row::Open(Page::Part(16)),
+        Row::Open(Page::Part(14)),
+    ]),
     // The light bar's pages (see [`Page::up`]).
-    ("Full gas or brake", &[Row::Choice(s::PEDAL_LIGHT), Row::Choice(s::AIR_LIGHT), Row::Choice(s::LIGHT_GAS), Row::Choice(s::LIGHT_BRAKE)]),
+    ("Full gas or brake", &[Row::Choice(s::PEDAL_LIGHT), Row::Choice(s::LIGHT_GAS), Row::Choice(s::LIGHT_BRAKE)]),
     ("Engine speed", &[Row::Choice(s::RPM_LIGHT), Row::Choice(s::SHIFT_BLINK), Row::Choice(s::LIGHT_SHIFT), Row::Choice(s::LIGHT_LOW), Row::Choice(s::LIGHT_MIDDLE), Row::Choice(s::LIGHT_HIGH)]),
     ("Police chase", &[Row::Choice(s::POLICE_LIGHT), Row::Choice(s::POLICE_FIRST), Row::Choice(s::POLICE_SECOND), Row::Choice(s::STARS)]),
     ("Health", &[Row::Choice(s::WEAK_LIGHT), Row::Choice(s::WEAK_COLOUR), Row::Choice(s::HEALED), Row::Choice(s::ADRENALINE), Row::Choice(s::DEATH)]),
     ("Flashlight", &[Row::Choice(s::TORCH_LIGHT), Row::Choice(s::TORCH_COLOUR)]),
     ("Priority", &[Row::Choice(s::PLACE_1), Row::Choice(s::PLACE_2), Row::Choice(s::PLACE_3), Row::Choice(s::PLACE_4), Row::Choice(s::PLACE_5), Row::Choice(s::PLACE_6)]),
+    ("Weather", &[Row::Choice(s::BOLT), Row::Choice(s::STORM_DARK)]),
+    ("Boats, planes, helicopters", &[Row::Choice(s::BOAT_LIGHT), Row::Choice(s::PLANE_LIGHT), Row::Choice(s::HELI_LIGHT), Row::Choice(s::THROTTLE_R2), Row::Choice(s::THROTTLE_L2), Row::Choice(s::BEACON)]),
+    ("Underwater", &[Row::Choice(s::WATER_LIGHT), Row::Choice(s::WATER_COLOUR), Row::Choice(s::WATER_SWIM), Row::Choice(s::WATER_BOAT)]),
 ];
 const MENU_ROWS: [Row; 9] = [
     Row::Choice(s::LANGUAGE),
@@ -303,7 +319,7 @@ impl Menu {
                     if settings::step(i, by) {
                         self.said = one_of_two(rows[self.sel]);
                     }
-                    let light = i == s::LIGHT_BASE || i == s::BOLT || matches!(self.page, Page::Part(8..));
+                    let light = i == s::LIGHT_BASE || i == s::LIGHT_LEVEL || matches!(self.page, Page::Part(8..));
                     if light && settings::value(s::LIGHT_BAR) != 0 {
                         self.said = NOT_LIT;
                     }
@@ -884,7 +900,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 23), (Page::Part(2), 12), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 9), (Page::Part(8), 4), (Page::Part(9), 6), (Page::Part(10), 4), (Page::Part(11), 5), (Page::Part(12), 2), (Page::Part(13), 6), (Page::Menu, 9)] {
+            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 23), (Page::Part(2), 12), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 12), (Page::Part(8), 3), (Page::Part(9), 6), (Page::Part(10), 4), (Page::Part(11), 5), (Page::Part(12), 2), (Page::Part(13), 6), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Menu, 9)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();
@@ -928,7 +944,7 @@ mod tests {
         settings::step(s::RPM_LIGHT, 1);
         { let mut m = MENU.lock().unwrap(); m.sel = 2; }
         press(&[VK_RETURN]);
-        for (sel, part) in [(2, 8), (3, 9)] {
+        for (sel, part) in [(4, 8), (5, 9)] {
             { let mut m = MENU.lock().unwrap(); assert_eq!(m.page, Page::Part(7)); m.sel = sel; }
             press(&[VK_RETURN]);
             assert_eq!(MENU.lock().unwrap().page, Page::Part(part));
@@ -1044,7 +1060,7 @@ mod tests {
         // From 0.2.4: the pages with something new, and the new and changed options.
         afresh(Some("throttle = off\r\n"));
         assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, new, None, None, None, new]);
-        assert_eq!(marks(PARTS[3].1), [changed, None, new]);
+        assert_eq!(marks(PARTS[3].1), [changed, changed, new]);
         assert_eq!(marks(&MENU_ROWS).iter().filter(|m| m.is_some()).count(), 1);
         assert_eq!(shot().matches(" 0 NEW\n").count(), 5, "Weapons, Light bar, Cars, Motorcycles, Boats");
         assert!(shot().contains("More options below: 2") && shot().contains("New options below: 1"), "the menu settings");
@@ -1062,13 +1078,14 @@ mod tests {
         let all = shot();
         assert!(all.contains("New default: light, from half") && all.lines().filter(|l| l.ends_with(" NEW")).count() == 1, "{all}");
         assert!(all.lines().any(|l| l.ends_with(" CHANGED")), "{all}");
-        assert_eq!(marks(PARTS[3].1), [changed, None, new]);
+        assert_eq!(marks(PARTS[3].1), [changed, changed, new]);
         press(&[VK_DOWN, VK_DOWN]);
-        assert_eq!(marks(PARTS[3].1), [changed, None, new], "only passed by");
+        assert_eq!(marks(PARTS[3].1), [changed, changed, new], "only passed by");
         press(&[VK_UP, VK_UP]);
         read();
         press(&[VK_DOWN]);
-        assert_eq!(marks(PARTS[3].1), [None, None, new], "looked at and left");
+        assert_eq!(marks(PARTS[3].1), [None, changed, new], "looked at and left");
+        read();
         press(&[VK_DOWN]);
         assert!(shot().lines().any(|l| l.ends_with(" NEW")), "selected: still there to be read");
         read();
@@ -1089,10 +1106,10 @@ mod tests {
         }
         // Changed at once: seen without the wait, also as the menu closes.
         afresh(Some("throttle = off\r\n"));
-        assert_eq!((marks(PARTS[7].1), marks(&MAIN_ROWS)[2]), (vec![new; 9], new), "the light bar's pages, and their page");
+        assert_eq!((marks(PARTS[7].1), marks(&MAIN_ROWS)[2]), (vec![new; 12], new), "the light bar's pages, and their page");
         at(Page::Main, 2, 0);
         press(&[VK_RETURN]);
-        assert_eq!((marks(PARTS[7].1), marks(&MAIN_ROWS)[2]), (vec![new; 9], None));
+        assert_eq!((marks(PARTS[7].1), marks(&MAIN_ROWS)[2]), (vec![new; 12], None));
         at(Page::Part(8), 0, 0);
         press(&[VK_RIGHT]);
         assert_eq!(settings::mark(s::PEDAL_LIGHT), new);

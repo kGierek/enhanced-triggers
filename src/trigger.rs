@@ -415,7 +415,8 @@ impl Default for Options {
             slow_throttle: false,
             // Light from half of the travel, same as the car's gas pedal: lighter resistance for boats.
             boat_throttle: 2,
-            boat_engine: 2,
+            // Off by default since 0.2.5.
+            boat_engine: 0,
             levers: 1,
             heli: [2; 2],
             notch: 0,

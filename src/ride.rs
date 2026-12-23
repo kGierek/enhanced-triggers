@@ -203,6 +203,12 @@ impl Cough {
     }
 }
 
+/// How fast it goes against its top speed (0 to 1), as the title has both.
+pub(crate) fn speed_share() -> Option<f32> {
+    let [speed, top] = [SPEED_NOW.load(Relaxed), TOP.load(Relaxed)].map(f32::from_bits);
+    (speed.is_finite() && top.is_finite() && top > 1.0).then(|| (speed / top).clamp(0.0, 1.0))
+}
+
 /// Full gas with the speed no longer rising, near the top speed given by the title: the engine is
 /// at its limit. Measured in game on level ground: a car levels off at 91-93% of that top speed.
 #[derive(Default)]

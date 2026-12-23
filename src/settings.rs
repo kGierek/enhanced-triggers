@@ -115,24 +115,42 @@ pub(crate) const LIGHT_BASE: usize = 86;
 pub(crate) const LIGHT_BAR: usize = 87;
 pub(crate) const STARS: usize = 88;
 pub(crate) const STICKY: usize = 89;
-pub(crate) const AIR_LIGHT: usize = 90;
+pub(crate) const BOAT_LIGHT: usize = 90;
 pub(crate) const HEALED: usize = 91;
 pub(crate) const PLACE_5: usize = 92;
 pub(crate) const PLACE_6: usize = 93;
 pub(crate) const BOLT: usize = 94;
 pub(crate) const ADRENALINE: usize = 95;
 pub(crate) const DEATH: usize = 96;
+pub(crate) const LIGHT_LEVEL: usize = 97;
+pub(crate) const STORM_DARK: usize = 98;
+pub(crate) const PLANE_LIGHT: usize = 99;
+pub(crate) const HELI_LIGHT: usize = 100;
+pub(crate) const THROTTLE_R2: usize = 101;
+pub(crate) const THROTTLE_L2: usize = 102;
+pub(crate) const BEACON: usize = 103;
+pub(crate) const WATER_LIGHT: usize = 104;
+pub(crate) const WATER_COLOUR: usize = 105;
+pub(crate) const WATER_SWIM: usize = 106;
+pub(crate) const WATER_BOAT: usize = 107;
 
 /// As `light::PALETTE`.
 const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "off"];
+/// The light bar's brightness, every 5%.
+const LEVELS: &[&str] = &[
+    "0%", "5%", "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%", "50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%",
+];
 /// The lightning colours (limited to colours that lightning has), and their positions in `light::PALETTE`.
 const BOLT_NAMES: &[&str] = &["white", "sky blue", "blue", "purple", "off"];
 const BOLT_COLOURS: [usize; BOLT_NAMES.len()] = [12, 7, 8, 9, 13];
+/// The water colours: the available shades of blue, and their positions in `light::PALETTE`.
+const WATER_NAMES: &[&str] = &["cyan", "sky blue", "blue"];
+const WATER_COLOURS: [usize; WATER_NAMES.len()] = [6, 7, 8];
 /// The light bar's effects, in the order of light.rs' `EFFECTS`.
 const LIGHTS: &[&str] = &["low health", "police chase", "lightning", "adrenaline", "flashlight", "driving"];
 const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "off"];
 
-pub(crate) const CHOICES: [Choice; 97] = [
+pub(crate) const CHOICES: [Choice; 108] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -162,7 +180,7 @@ pub(crate) const CHOICES: [Choice; 97] = [
     choice("motorcycle_brake", "Brake: L2 resistance", &["off", "light", "medium", "firm"], 2, "Grows the further you press, like a pedal."),
     choice("motorcycle_brake_buzz", "Brake at the end: L2 buzz", BUZZES, 2, "L2 buzzes gently once it is pressed all the way."),
     choice("boat_throttle", "Throttle lever: R2 and L2 resistance", &["off", "light", "light, from half", "medium"], 2, "The spring of the throttle lever: ahead on R2, astern on L2. From half: the first half of the pull free."),
-    choice("boat_engine_buzz", "Engine: R2 buzz", BUZZES, 2, "The engine at full throttle, until the boat is fast."),
+    choice("boat_engine_buzz", "Engine: R2 buzz", BUZZES, 0, "The engine at full throttle, until the boat is fast."),
     choice("gym_strength", "Resistance strength", &["light weight baby", "medium", "yeah buddy"], 2, STRENGTH_HELP),
     choice("gym_weights", "Weights: L2 and R2", &["off", "unchanged", "growing"], 2, "Growing: the slower the weight goes up, the harder the next one."),
     choice("gym_kettlebell", "Kettlebell: L2 and R2", SWITCH, 1, "The game itself gives nothing here."),
@@ -203,7 +221,7 @@ pub(crate) const CHOICES: [Choice; 97] = [
         "A motorcycle's engine held at its redline with the gas down."),
     choice("inflatable_buzz", "Inflatables: R2 paddling buzz", &["off", "normal", "strong"], 1, "In the inflatable flamingo and the towring, R2 held throbs gently as the water is pushed, like the petrol pump's."),
     choice("full_pedal_light", "Full gas or brake: light bar blinks", &["off", "light", "strong"], 0,
-        "At full gas or full brake the light bar blinks in your launcher's own colour, and gets it back as you let go. Light: it dims. Strong: it goes dark."),
+        "At full gas or full brake the light bar blinks, each in its colour below. Light: it dims in between. Strong: it goes dark."),
     choice("check_updates", "Check for updates", SWITCH, 1,
         "At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game."),
     choice("rpm_light", "Engine speed: light bar", &["off", "shift light", "colours", "both"], 3,
@@ -230,13 +248,24 @@ pub(crate) const CHOICES: [Choice; 97] = [
     choice("light_bar", "Light bar", &["on", "launcher's", "off"], 0, "On: the effects below. Launcher's: this mod leaves the bar alone. Off: always dark. The last two whatever is chosen below."),
     choice("wanted_stars", "Wanted stars: small lights", SWITCH, 1, "The five small white lights under the touchpad show the stars; with six, the middle one blinks. All blink while the police have lost you."),
     choice("sticky_bomb_button", "Sticky bomb: R2 button", SWITCH, 1, "Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring."),
-    choice("boats_aircraft_light", "Boats and planes: blink", &["off", "short", "constant"], 0, "At full throttle in boats and planes. Short: it blinks three times, then not again until you let go."),
+    choice("boat_light", "Boats: light bar", &["off", "engine speed", "speed", "throttle"], 0, "Engine speed, speed: green to red as it rises. Throttle: the further you pull, the brighter. Off: as on foot."),
     choice("healed_colour", "Healed to half: colour", COLOUR_NAMES, 4, "Shown for a moment when your health is back at 50% after it was under 40%. Off: nothing is shown."),
     choice("light_priority_5", "5th place", LIGHTS, 5, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
     choice("light_priority_6", "6th place", LIGHTS, 2, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
     choice("lightning_colour", "Lightning: colour", BOLT_NAMES, 0, "With each lightning in the sky the bar flashes and fades. Off: it does not."),
     choice("adrenaline_colour", "Adrenaline: colour", COLOUR_NAMES, 2, "Shown for as long as an adrenaline shot works. Off: nothing is shown."),
     choice("death_colour", "Death: heartbeat colour", COLOUR_NAMES, 0, "Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown."),
+    choice("light_bar_brightness", "Brightness", LEVELS, 20, "How bright the light bar is, with an effect or without one. 0%: always dark."),
+    choice("storm_dark", "Storm: bar goes dark", SWITCH, 1, "While there is lightning in the sky the default colour goes dark, so that the flashes stand out. It comes back 20 seconds after the last one."),
+    choice("plane_light", "Planes: light bar", &["off", "engine speed", "speed", "throttle", "beacon"], 0, "Engine speed, speed: green to red as it rises. Throttle: the further you pull, the brighter. Beacon: a flash about once a second."),
+    choice("helicopter_light", "Helicopters: light bar", &["off", "speed", "throttle", "beacon"], 0, "Speed: green to red as it rises. Throttle: the further you pull, the brighter. Beacon: a flash about once a second."),
+    choice("throttle_r2_colour", "Throttle: R2 colour", COLOUR_NAMES, 7, "While R2 is pulled: ahead, or up in a helicopter."),
+    choice("throttle_l2_colour", "Throttle: L2 colour", COLOUR_NAMES, 1, "While L2 is pulled: back, or down in a helicopter."),
+    choice("beacon_colour", "Beacon: colour", COLOUR_NAMES, 0, "The colour of its flash. On real aircraft it is red."),
+    choice("underwater_light", "Underwater: light bar", SWITCH, 1, "Under the water the bar shines in its colour, instead of the default one."),
+    choice("underwater_colour", "Underwater: colour", WATER_NAMES, 0, "The colour of the water."),
+    choice("underwater_swimming", "Also while swimming", SWITCH, 0, "At the surface too."),
+    choice("underwater_boat", "Also in a boat", SWITCH, 0, "In boats, on jet skis and in whatever you paddle too."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -418,6 +447,22 @@ pub(crate) fn rpm_light() -> u8 {
     if lights() { value(RPM_LIGHT) } else { 0 }
 }
 
+/// What the light bar follows in the boat or aircraft the player is in; None: nothing, or the player
+/// is in neither. A jet ski counts as a boat here: its engine speed stays at the maximum, as a boat's does.
+pub(crate) fn craft_light(now: &crate::feel::Now) -> Option<crate::light::Craft> {
+    use crate::light::Craft::{self, Beacon, Engine, Speed, Throttle};
+    use crate::ride::Kind;
+    let (i, of): (usize, &[Craft]) = match now.kind {
+        Kind::Boat => (BOAT_LIGHT, &[Engine, Speed, Throttle]),
+        _ if now.jetski => (BOAT_LIGHT, &[Engine, Speed, Throttle]),
+        Kind::Plane => (PLANE_LIGHT, &[Engine, Speed, Throttle, Beacon]),
+        Kind::Helicopter => (HELI_LIGHT, &[Speed, Throttle, Beacon]),
+        _ => return None,
+    };
+    let v = usize::from(value(i)).checked_sub(1).filter(|_| lights())?;
+    of.get(v).copied()
+}
+
 /// The colours of the light bar's options.
 pub(crate) fn light_look() -> crate::light::Look {
     let of = |i: usize| crate::light::PALETTE[usize::from(value(i)).min(13)];
@@ -425,7 +470,8 @@ pub(crate) fn light_look() -> crate::light::Look {
     crate::light::Look {
         gas: or_theirs(LIGHT_GAS),
         brake: or_theirs(LIGHT_BRAKE),
-        air: value(AIR_LIGHT),
+        throttle: [of(THROTTLE_L2), of(THROTTLE_R2)],
+        beacon: of(BEACON),
         shift: of(LIGHT_SHIFT),
         shift_level: value(SHIFT_BLINK) + 1,
         revs: [of(LIGHT_LOW), of(LIGHT_MIDDLE), of(LIGHT_HIGH)],
@@ -437,8 +483,38 @@ pub(crate) fn light_look() -> crate::light::Look {
         police: [of(POLICE_FIRST), of(POLICE_SECOND)],
         torch: of(TORCH_COLOUR),
         base: light_base(),
+        bright: light_level(),
         order: PLACES.map(|p| crate::light::EFFECTS[usize::from(value(p)).min(5)]),
     }
+}
+
+/// The light bar's brightness in percent; where the bar is not the mod's, as it is.
+fn light_level() -> u8 {
+    if lights() { value(LIGHT_LEVEL).min(20) * 5 } else { 100 }
+}
+
+/// The default colour goes dark while there is lightning, the water's too.
+pub(crate) fn storm_dark() -> bool {
+    lights() && value(STORM_DARK) != 0
+}
+
+/// Whether the bar goes by the water.
+pub(crate) fn wet_light() -> bool {
+    lights() && value(WATER_LIGHT) != 0
+}
+
+/// The light bar colour in the water, and whether the player is submerged; None: the player is not
+/// in the water, or the light bar effect is not selected for it.
+pub(crate) fn water_light(now: &crate::feel::Now, water: crate::watch::Water) -> Option<([u8; 3], bool)> {
+    use crate::watch::Water;
+    let afloat = now.in_vehicle && (now.kind == crate::ride::Kind::Boat || now.jetski || now.kayak || now.inflatable);
+    let on = wet_light() && !now.paused && match water {
+        Water::Under => true,
+        Water::Swims => value(WATER_SWIM) != 0,
+        Water::None => afloat && value(WATER_BOAT) != 0,
+    };
+    let colour = WATER_COLOURS[usize::from(value(WATER_COLOUR)).min(WATER_COLOURS.len() - 1)];
+    on.then(|| (crate::light::PALETTE[colour], water == Water::Under))
 }
 
 /// The bar while nothing else is shown; None: the launcher's own.
@@ -497,7 +573,7 @@ fn has_colour(i: usize) -> bool {
 
 /// Whether the mod does anything with the light bar.
 pub(crate) fn any_light() -> bool {
-    pedal_light() != 0 || rpm_light() != 0 || police_light() || torch_light() || stars() || weak_light().is_some() || healed_light() || bolt_light() || adrenaline_light() || death_light() || light_base().is_some()
+    pedal_light() != 0 || rpm_light() != 0 || lights() && [BOAT_LIGHT, PLANE_LIGHT, HELI_LIGHT].iter().any(|&i| value(i) != 0) || police_light() || torch_light() || stars() || weak_light().is_some() || healed_light() || bolt_light() || adrenaline_light() || death_light() || light_base().is_some() || light_level() < 100 || storm_dark() || wet_light()
 }
 
 /// Whether to ask GitHub for a newer version at start-up (update.rs).
@@ -518,9 +594,10 @@ pub(crate) enum Mark {
 /// What each release added or changed against the one before (0.2.5 against
 /// 0.2.4), oldest first. An ini written by an older version than the release
 /// shows the mark; a first start shows none.
-const MARKS: [(usize, Mark, &str); 37] = [
+const MARKS: [(usize, Mark, &str); 49] = [
     (GAS, Mark::Changed, "0.2.5"),
     (BOAT_GAS, Mark::Changed, "0.2.5"),
+    (BOAT_ENGINE, Mark::Changed, "0.2.5"),
     (REV_LIMIT, Mark::New, "0.2.5"),
     (BIKE_REV_LIMIT, Mark::New, "0.2.5"),
     (PADDLE, Mark::New, "0.2.5"),
@@ -549,13 +626,24 @@ const MARKS: [(usize, Mark, &str); 37] = [
     (LIGHT_BAR, Mark::New, "0.2.5"),
     (STARS, Mark::New, "0.2.5"),
     (STICKY, Mark::New, "0.2.5"),
-    (AIR_LIGHT, Mark::New, "0.2.5"),
+    (BOAT_LIGHT, Mark::New, "0.2.5"),
     (HEALED, Mark::New, "0.2.5"),
     (PLACE_5, Mark::New, "0.2.5"),
     (PLACE_6, Mark::New, "0.2.5"),
     (BOLT, Mark::New, "0.2.5"),
     (ADRENALINE, Mark::New, "0.2.5"),
     (DEATH, Mark::New, "0.2.5"),
+    (LIGHT_LEVEL, Mark::New, "0.2.5"),
+    (STORM_DARK, Mark::New, "0.2.5"),
+    (PLANE_LIGHT, Mark::New, "0.2.5"),
+    (HELI_LIGHT, Mark::New, "0.2.5"),
+    (THROTTLE_R2, Mark::New, "0.2.5"),
+    (THROTTLE_L2, Mark::New, "0.2.5"),
+    (BEACON, Mark::New, "0.2.5"),
+    (WATER_LIGHT, Mark::New, "0.2.5"),
+    (WATER_COLOUR, Mark::New, "0.2.5"),
+    (WATER_SWIM, Mark::New, "0.2.5"),
+    (WATER_BOAT, Mark::New, "0.2.5"),
 ];
 
 /// Marked and not looked at in the menu yet: the ini's `unseen`.
@@ -850,7 +938,7 @@ mod tests {
     /// The light bar on, none of its effects, and the launcher's colours.
     fn lit() {
         reset();
-        for i in [LIGHT_BAR, LIGHT_BASE, LIGHT_GAS, LIGHT_BRAKE, RPM_LIGHT, WEAK_LIGHT, TORCH_LIGHT, POLICE_LIGHT, STARS] {
+        for i in [LIGHT_BAR, LIGHT_BASE, LIGHT_GAS, LIGHT_BRAKE, RPM_LIGHT, WEAK_LIGHT, TORCH_LIGHT, POLICE_LIGHT, STARS, STORM_DARK, WATER_LIGHT] {
             VALUES[i].store(0, Relaxed);
         }
         [HEALED, BOLT, ADRENALINE, DEATH].iter().for_each(|&i| VALUES[i].store(CHOICES[i].choices.len() as u8 - 1, Relaxed));
@@ -861,8 +949,8 @@ mod tests {
     fn the_light_bars_colours_are_the_ones_chosen() {
         use crate::light::{Look, PALETTE};
         assert_eq!(COLOUR_NAMES.len(), PALETTE.len());
-        for (name, at) in BOLT_NAMES.iter().zip(BOLT_COLOURS) {
-            assert_eq!(COLOUR_NAMES[at], *name, "a lightning's are some of them");
+        for (name, at) in BOLT_NAMES.iter().zip(BOLT_COLOURS).chain(WATER_NAMES.iter().zip(WATER_COLOURS)) {
+            assert_eq!(COLOUR_NAMES[at], *name, "a lightning's and the water's are some of them");
         }
         lit();
         // The blink of the shift light only dims by default.
@@ -874,8 +962,8 @@ mod tests {
         assert_eq!(light_look().bolt, PALETTE[9], "no colour of a lightning: left as it is");
         read("light_bar_colour = off\r\npolice_second_colour = off\r\n");
         assert_eq!((light_look().base, light_look().police[1]), (Some([0; 3]), [0; 3]));
-        read("shift_light_blink = strong\r\nboats_aircraft_light = constant\r\n");
-        assert_eq!((light_look().shift_level, light_look().air), (2, 2));
+        read("shift_light_blink = strong\r\nthrottle_l2_colour = white\r\nbeacon_colour = blue\r\n");
+        assert_eq!((light_look().shift_level, light_look().throttle, light_look().beacon), (2, [PALETTE[12], PALETTE[7]], PALETTE[8]));
         reset();
     }
 
@@ -917,10 +1005,11 @@ mod tests {
             "full_pedal_light = off", "rpm_light = both", "gas_light_colour = red", "brake_light_colour = orange", "shift_light_colour = red",
             "revs_low_colour = green", "revs_middle_colour = yellow", "revs_high_colour = red", "shift_light_blink = light",
             "low_health_light = under 40%", "low_health_colour = red", "police_light = on", "police_first_colour = red", "police_second_colour = blue",
-            "flashlight_light = on", "flashlight_colour = white", "light_bar_colour = off", "wanted_stars = on", "boats_aircraft_light = off",
+            "flashlight_light = on", "flashlight_colour = white", "light_bar_colour = off", "wanted_stars = on", "boat_light = off", "plane_light = off", "helicopter_light = off",
             "healed_colour = green", "lightning_colour = white", "adrenaline_colour = yellow", "death_colour = red",
             "light_priority_1 = low health", "light_priority_2 = police chase", "light_priority_3 = flashlight", "light_priority_4 = adrenaline",
-            "light_priority_5 = driving", "light_priority_6 = lightning",
+            "light_priority_5 = driving", "light_priority_6 = lightning", "light_bar_brightness = 100%", "storm_dark = on",
+            "underwater_light = on", "underwater_colour = cyan", "underwater_swimming = off", "underwater_boat = off",
             // Its page is the third row of the menu, so that whoever does not want it finds the switch.
             "light_bar = on",
         ] {
@@ -951,6 +1040,79 @@ mod tests {
     }
 
     #[test]
+    fn the_water_has_its_colour_where_that_is_chosen() {
+        use crate::feel::Now;
+        use crate::light::PALETTE;
+        use crate::ride::Kind;
+        use crate::watch::Water;
+        reset();
+        let foot = Now::default();
+        let boat = Now { kind: Kind::Boat, in_vehicle: true, ..foot };
+        let all = || [(foot, Water::Under), (foot, Water::Swims), (foot, Water::None), (boat, Water::None)].map(|(now, water)| water_light(&now, water));
+        assert_eq!(all(), [Some((PALETTE[6], true)), None, None, None], "under the water only, by default");
+        read("underwater_swimming = on\r\nunderwater_boat = on\r\nunderwater_colour = blue\r\n");
+        assert_eq!(all(), [Some((PALETTE[8], true)), Some((PALETTE[8], false)), None, Some((PALETTE[8], false))]);
+        for now in [Now { kind: Kind::Motorcycle, jetski: true, ..boat }, Now { kayak: true, ..boat }, Now { kind: Kind::Other, inflatable: true, ..boat }] {
+            assert!(water_light(&now, Water::None).is_some());
+        }
+        for now in [Now { kind: Kind::Other, ..boat }, Now { in_vehicle: false, ..boat }, Now { paused: true, ..boat }] {
+            assert!(water_light(&now, Water::None).is_none());
+        }
+        read("underwater_light = off\r\n");
+        assert_eq!((all(), wet_light()), ([None; 4], false), "one switch for all of it");
+        read("underwater_light = on\r\nlight_bar = launcher's\r\n");
+        assert_eq!((all(), wet_light()), ([None; 4], false));
+        reset();
+    }
+
+    #[test]
+    fn boats_and_what_flies_have_their_own_choice() {
+        use crate::feel::Now;
+        use crate::light::Craft::{Beacon, Engine, Speed, Throttle};
+        use crate::ride::Kind;
+        lit();
+        let on = |kind| craft_light(&Now { kind, in_vehicle: true, ..Now::default() });
+        let all = || [Kind::Boat, Kind::Plane, Kind::Helicopter, Kind::Other, Kind::Motorcycle, Kind::Bicycle].map(on);
+        assert_eq!((all(), any_light()), ([None; 6], false), "off by default");
+        read("boat_light = throttle\r\nplane_light = engine speed\r\nhelicopter_light = beacon\r\n");
+        assert_eq!((all(), any_light()), ([Some(Throttle), Some(Engine), Some(Beacon), None, None, None], true));
+        assert_eq!(craft_light(&Now { kind: Kind::Motorcycle, jetski: true, ..Now::default() }), Some(Throttle), "a jet ski");
+        read("boat_light = speed\r\nplane_light = beacon\r\nhelicopter_light = speed\r\n");
+        assert_eq!(all()[..3], [Some(Speed), Some(Beacon), Some(Speed)]);
+        // Each choice is what it is called.
+        for (i, kind) in [(BOAT_LIGHT, Kind::Boat), (PLANE_LIGHT, Kind::Plane), (HELI_LIGHT, Kind::Helicopter)] {
+            for (v, name) in CHOICES[i].choices.iter().enumerate() {
+                VALUES[i].store(v as u8, Relaxed);
+                let is = on(kind).map_or("off", |c| match c { Engine => "engine speed", Speed => "speed", Throttle => "throttle", Beacon => "beacon" });
+                assert_eq!(is, *name);
+            }
+        }
+        step(LIGHT_BAR, 1);
+        assert_eq!((all(), any_light()), ([None; 6], false), "the launcher's");
+        reset();
+    }
+
+    #[test]
+    fn the_light_bars_brightness_and_the_storm() {
+        lit();
+        let now = || (light_look().bright, storm_dark(), any_light());
+        assert_eq!(now(), (100, false, false));
+        read("light_bar_brightness = 35%\r\n");
+        assert_eq!(now(), (35, false, true));
+        assert!(text().contains("\r\nlight_bar_brightness = 35%\r\n"));
+        // Every step there is, and what it is called.
+        for (i, name) in LEVELS.iter().enumerate() {
+            VALUES[LIGHT_LEVEL].store(i as u8, Relaxed);
+            assert_eq!(format!("{}%", light_look().bright), *name);
+        }
+        read("storm_dark = on\r\n");
+        assert_eq!(now(), (100, true, true), "the launcher's colour goes dark with it");
+        read("light_bar_colour = blue\r\nlight_bar_brightness = 0%\r\nlight_bar = launcher's\r\n");
+        assert_eq!(now(), (100, false, false), "the bar is not the mod's");
+        reset();
+    }
+
+    #[test]
     fn the_light_bar_shows_one_at_a_time() {
         lit();
         assert!(!step(PEDAL_LIGHT, 1));
@@ -973,7 +1135,7 @@ mod tests {
     #[test]
     fn new_and_changed_wait_until_seen() {
         let now = || (0..CHOICES.len()).filter(|&i| mark(i).is_some()).collect::<Vec<_>>();
-        let all = vec![GAS, BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, AIR_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH];
+        let all = vec![GAS, BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT];
         let sorted = |mut v: Vec<usize>| { v.sort(); v };
         // A first start: nothing is marked, and the file says what wrote it.
         as_if_loaded(None);
@@ -991,9 +1153,9 @@ mod tests {
         // Seen ones stay seen after saving; the others stay marked, the version now 0.2.5.
         assert!(see(GAS) && !see(GAS) && see(PEDAL_LIGHT));
         let kept = text();
-        assert!(kept.contains("\r\nunseen = boat_throttle, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button, boats_aircraft_light, healed_colour, light_priority_5, light_priority_6, lightning_colour, adrenaline_colour, death_colour\r\n"), "{kept}");
+        assert!(kept.contains("\r\nunseen = boat_throttle, boat_engine_buzz, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button, boat_light, healed_colour, light_priority_5, light_priority_6, lightning_colour, adrenaline_colour, death_colour, light_bar_brightness, storm_dark, plane_light, helicopter_light, throttle_r2_colour, throttle_l2_colour, beacon_colour, underwater_light, underwater_colour, underwater_swimming, underwater_boat\r\n"), "{kept}");
         as_if_saved_and_loaded();
-        assert_eq!(now(), sorted(vec![BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, AIR_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH]));
+        assert_eq!(now(), sorted(vec![BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT]));
         assert_eq!(marked(GAS), Some(Mark::Changed), "seen, still what it is");
         // Written by this version: only what it lists; unknown and unmarked keys are nothing.
         as_if_loaded(Some("version = 0.2.5\r\nunseen = throttle, brake, nonsense\r\n"));

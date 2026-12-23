@@ -1,7 +1,7 @@
-//! The light bar at full gas or full brake (issue #5): it blinks in the launcher's own
-//! colour, and gets it back as you let go. Only its colour is changed, never its setup.
+//! What the light bar shows: the engine, the police, health, the weather and the rest; at first
+//! only a blink at full gas or brake (issue #5). Only its colour is changed, never its setup.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::feel::Now;
 use crate::ride::{Kind, Rolls};
@@ -21,22 +21,34 @@ pub(crate) enum Pedal {
 const FULL: u8 = 235;
 const LET_GO: u8 = 217;
 
-/// Whether the driven vehicle has an engine speed or gears to display. A bicycle, a kayak and an
-/// inflatable have neither; a helicopter's rotor turns at its redline for as long as it flies
-/// (from an in-game log: 458 of 458 rpm, the bar constantly red). There the bar is as on foot.
-fn engined(now: &Now) -> bool {
-    now.in_vehicle && !now.paused && !now.kayak && !now.inflatable && !matches!(now.kind, Kind::Bicycle | Kind::Helicopter)
+/// Whether the vehicle is driven on the road: a car or a motorcycle. Boats and aircraft have an
+/// option of their own (see [`Craft`]): their revs are near the redline all the time (from an
+/// in-game log: a helicopter at 458 of 458 rpm, the bar constantly red; the same for boats). A
+/// bicycle, a kayak and an inflatable have nothing to display.
+fn road(now: &Now) -> bool {
+    now.in_vehicle && !now.paused && !now.kayak && !now.inflatable && !now.jetski && matches!(now.kind, Kind::Other | Kind::Motorcycle)
+}
+
+/// What the light bar goes by in a boat, a plane or a helicopter, where one is chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Craft {
+    /// The engine's speed, in the colours it has in a car.
+    Engine,
+    /// How fast it goes against its top speed, in the same colours.
+    Speed,
+    /// How far L2 and R2 are pulled.
+    Throttle,
+    /// A flash about once a second, as the red light on an aircraft.
+    Beacon,
 }
 
 /// The pedal held full now; `was`: the one before, for the hysteresis.
 pub(crate) fn pedal(now: &Now, was: Option<Pedal>) -> Option<Pedal> {
-    if !engined(now) || now.held_up || now.starting.is_some() || now.air_start {
+    if !road(now) || now.held_up || now.starting.is_some() {
         return None;
     }
-    // What L2 does: the throttle back in the air, astern in a boat, the gas reversing; nothing on two wheels pushed back.
-    let l2 = if now.jetski && now.rolls != Rolls::Forward || now.kind == Kind::Boat {
-        Some(Pedal::Gas)
-    } else if now.kind == Kind::Motorcycle && now.rolls == Rolls::Back {
+    // What L2 does: the gas reversing; nothing on two wheels pushed back.
+    let l2 = if now.kind == Kind::Motorcycle && now.rolls == Rolls::Back {
         None
     } else if now.kind == Kind::Other && !now.titles[0].is_some_and(t::is_vehicle_brake) {
         Some(Pedal::Gas)
@@ -61,8 +73,8 @@ pub(crate) struct Rev {
     /// How near the redline it is, while the shift light is chosen and there is a gear to
     /// shift up to; None else (in the top gear it would blink for as long as you drive).
     pub near: Option<f32>,
-    /// How near the redline a vehicle without gears to shift is, while the shift light is
-    /// chosen: there it shines steadily (it would blink for as long as you go flat out).
+    /// How near the redline a car with one gear is, while the shift light is chosen: there it
+    /// shines steadily (it would blink for as long as you go flat out).
     pub flat: Option<f32>,
 }
 
@@ -221,8 +233,9 @@ pub(crate) struct Look {
     /// At full gas and full brake; None: the launcher's own.
     pub gas: Option<[u8; 3]>,
     pub brake: Option<[u8; 3]>,
-    /// Full throttle in boats and in the air: 0 nothing, 1 a few blinks, 2 on and on.
-    pub air: u8,
+    /// Boats and what flies: L2's and R2's while they are pulled, and the beacon's.
+    pub throttle: [[u8; 3]; 2],
+    pub beacon: [u8; 3],
     pub shift: [u8; 3],
     /// The shift light between its flashes, as [`shade`]'s: 1 dimmed, 2 dark.
     pub shift_level: u8,
@@ -238,13 +251,15 @@ pub(crate) struct Look {
     pub torch: [u8; 3],
     /// While nothing else is shown; None: the launcher's own.
     pub base: Option<[u8; 3]>,
+    /// The bar's brightness in percent, whatever it shows (see [`dim`]).
+    pub bright: u8,
     /// What comes first.
     pub order: [Effect; 6],
 }
 
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, air: 0, shift: RED, shift_level: 2, revs: [PALETTE[4], PALETTE[2], RED], weak: RED, healed: PALETTE[4], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, order: EFFECTS }
+        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [PALETTE[4], PALETTE[2], RED], weak: RED, healed: PALETTE[4], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: EFFECTS }
     }
 }
 
@@ -266,29 +281,74 @@ const SHIFTED: f32 = 0.87;
 pub(crate) const APART_T: f32 = 0.04;
 pub(crate) const STEP: Duration = Duration::from_millis(60);
 
-/// Whether it has gears to shift: not in the air, whatever the title counts there, and
-/// a boat only where it has more than one.
-pub(crate) fn geared(now: &Now, engine: Option<Engine>) -> bool {
-    let top = engine.map_or(0, |e| e.top);
-    match now.kind {
-        Kind::Plane | Kind::Helicopter => false,
-        Kind::Boat => top > 1,
-        _ if now.jetski => top > 1,
-        _ => top != 1,
-    }
-}
-
 /// `mode`: 0 off, 1 the shift light, 2 the colours, 3 both.
 pub(crate) fn rev(now: &Now, engine: Option<Engine>, mode: u8) -> Option<Rev> {
-    let e = engine.filter(|e| mode != 0 && engined(now) && e.rpm > 0.0 && e.redline > e.idle && e.redline > 0.0)?;
-    let geared = geared(now, engine);
+    let e = engine.filter(|e| mode != 0 && road(now) && turns(e))?;
+    let geared = e.top != 1;
     let up = geared && (1..e.top).contains(&e.gear);
     let share = e.rpm / e.redline;
     Some(Rev {
-        t: (mode >= 2).then(|| ((e.rpm - e.idle) / (e.redline - e.idle)).clamp(0.0, 1.0)),
+        t: (mode >= 2).then(|| revs(&e)),
         near: (mode != 2 && up).then_some(share),
         flat: (mode != 2 && !geared).then_some(share),
     })
+}
+
+/// The engine runs, and its numbers make sense.
+fn turns(e: &Engine) -> bool {
+    e.rpm > 0.0 && e.redline > e.idle && e.redline > 0.0
+}
+
+/// From idle (0) to the redline (1).
+fn revs(e: &Engine) -> f32 {
+    ((e.rpm - e.idle) / (e.redline - e.idle)).clamp(0.0, 1.0)
+}
+
+/// `by`, the option selected for the boat or aircraft the player is in, as it is displayed now: by
+/// engine speed or by the craft's own speed (`share` of its top speed) in the colours of a car's
+/// [`Rev`]; otherwise unchanged. Nothing before the engine is started.
+pub(crate) fn craft(now: &Now, engine: Option<Engine>, share: Option<f32>, by: Option<Craft>) -> (Option<Rev>, Option<Craft>) {
+    let by = by.filter(|_| now.in_vehicle && !now.paused && !now.air_start && !now.kayak && !now.inflatable);
+    let t = match by {
+        Some(Craft::Engine) => engine.filter(turns).map(|e| revs(&e)),
+        Some(Craft::Speed) => share,
+        _ => None,
+    };
+    (t.map(|t| Rev { t: Some(t), near: None, flat: None }), by.filter(|by| matches!(by, Craft::Throttle | Craft::Beacon)))
+}
+
+/// How far L2 and R2 are pulled, for the light (0 to 1), `passed` seconds after `was`: up at
+/// once, down within about a second, so that a trigger pumped fast does not make it flicker.
+pub(crate) fn pulled(was: [f32; 2], pulls: [u8; 2], passed: f32) -> [f32; 2] {
+    const UP: f32 = 0.15;
+    const DOWN: f32 = 1.2;
+    std::array::from_fn(|i| {
+        let to = (f32::from(pulls[i].saturating_sub(10)) / 235.0).min(1.0);
+        if to > was[i] { to.min(was[i] + passed / UP) } else { to.max(was[i] - passed / DOWN) }
+    })
+}
+
+/// L2's colour and R2's take turns no faster than this.
+pub(crate) const SIDES: Duration = Duration::from_millis(350);
+
+/// `under` giving way to L2's and R2's colours as far as they are pulled, in steps, that of
+/// `top` (0 or 1) over the other; None: neither is pulled.
+pub(crate) fn throttle(pulled: [f32; 2], top: usize, colours: [[u8; 3]; 2], under: [u8; 3]) -> Option<[u8; 3]> {
+    const STEPS: f32 = 24.0;
+    let share = pulled.map(|p| (p * STEPS).round() / STEPS);
+    let mut rgb = under.map(f32::from);
+    for i in [1 - top.min(1), top.min(1)] {
+        rgb = std::array::from_fn(|c| rgb[c] + (f32::from(colours[i][c]) - rgb[c]) * share[i]);
+    }
+    (share != [0.0; 2]).then(|| rgb.map(|v| v.round() as u8))
+}
+
+/// From one flash of the beacon to the next (ms): fifty a minute, as on an aircraft.
+pub(crate) const TURN: u64 = 1200;
+
+/// The beacon `ms` after it was turned on, over what the bar shows without it.
+pub(crate) fn beacon(rgb: [u8; 3], under: [u8; 3], ms: u64) -> [u8; 3] {
+    fade(rgb, under, true, Duration::from_millis(ms % TURN))
 }
 
 /// Whether the shift light is on; `was`: it is already.
@@ -324,9 +384,6 @@ pub(crate) fn stars(stars: u8, lost: bool, since: Duration) -> u8 {
     }
 }
 
-/// Three blinks (their halves 250 or 225 ms), for [`Look::air`].
-pub(crate) const FEW: Duration = Duration::from_millis(1480);
-
 /// How long each half of the blink lasts: 2 a second at full gas, 2.2 at full brake.
 pub(crate) fn half(p: Pedal) -> Duration {
     Duration::from_millis(if p == Pedal::Gas { 250 } else { 225 })
@@ -336,6 +393,55 @@ pub(crate) fn half(p: Pedal) -> Duration {
 /// a flip, the end, gas and brake in turn): flashes 3 a second and over can harm, so
 /// there are 2.2 at most.
 pub(crate) const APART: Duration = Duration::from_millis(225);
+
+/// Keeps the bar from flashing too fast, whatever its effects do together: its light, or the
+/// red in it, may turn (from rising to falling or back, by a tenth of the most there is) six
+/// times within a second. That is three flashes.
+#[derive(Clone, Copy)]
+pub(crate) struct Turns {
+    /// Of the light, and of its red: whether it rises, and how far it got. None: no colour yet.
+    way: Option<[(Option<bool>, f32); 2]>,
+    /// The last six, the oldest first.
+    at: [Option<Instant>; 6],
+}
+
+impl Turns {
+    pub const NEW: Turns = Turns { way: None, at: [None; 6] };
+
+    /// None yet, and `rgb` on the pad (None: nobody knows).
+    pub fn none(rgb: Option<[u8; 3]>) -> Turns {
+        Turns { way: rgb.map(|rgb| Turns::light(rgb).map(|v| (None, v))), ..Turns::NEW }
+    }
+
+    /// How bright `rgb` looks, and how red it is (0 to 1).
+    pub fn light(rgb: [u8; 3]) -> [f32; 2] {
+        let [r, g, b] = rgb.map(|v| f32::from(v) / 255.0);
+        [0.2126 * r + 0.7152 * g + 0.0722 * b, (r - g - b).max(0.0)]
+    }
+
+    /// As it is once the pad has `rgb`, at `at`; None: it is too soon for that colour.
+    pub fn then(mut self, rgb: [u8; 3], at: Instant) -> Option<Turns> {
+        let now = Turns::light(rgb);
+        let mut turns = false;
+        let way = self.way.get_or_insert(now.map(|v| (None, v)));
+        for (way, v) in way.iter_mut().zip(now) {
+            match *way {
+                (Some(true), peak) if v >= peak => way.1 = v,
+                (Some(false), peak) if v <= peak => way.1 = v,
+                (_, peak) if (v - peak).abs() >= 0.1 => (*way, turns) = ((Some(v > peak), v), true),
+                _ => {}
+            }
+        }
+        if turns {
+            if self.at[0].is_some_and(|t| at.saturating_duration_since(t) < Duration::from_secs(1)) {
+                return None;
+            }
+            self.at.rotate_left(1);
+            self.at[5] = Some(at);
+        }
+        Some(self)
+    }
+}
 
 /// The colour to show: theirs, or in the dark half a quarter of it (1) or none (2). A dim
 /// colour (the default blue) keeps more: a quarter of it looked as dark as none.
@@ -349,6 +455,40 @@ pub(crate) fn shade(theirs: [u8; 3], level: u8, dark: bool) -> [u8; 3] {
         }
         _ => [0; 3],
     }
+}
+
+/// `rgb` at `percent` of its brightness, as the eye has it: half looks half as bright with a
+/// quarter of the light.
+pub(crate) fn dim(rgb: [u8; 3], percent: u8) -> [u8; 3] {
+    let share = (f32::from(percent.min(100)) / 100.0).powi(2);
+    rgb.map(|v| (f32::from(v) * share).round() as u8)
+}
+
+/// How long the bar's default colour takes to go dark with a storm, and to come back (s).
+const GONE: f32 = 1.0;
+const BACK: f32 = 3.0;
+
+/// How much of the default colour there is (0 to 1), `passed` seconds after it was `was`.
+/// With a lightning that is seen it goes at once, under the flash.
+pub(crate) fn calm(was: f32, passed: f32, storm: bool, flash: bool) -> f32 {
+    match (storm, flash) {
+        (true, true) => 0.0,
+        (true, false) => (was - passed / GONE).max(0.0),
+        (false, _) => (was + passed / BACK).min(1.0),
+    }
+}
+
+/// Fade-in and fade-out time of the water colour (s): waves over the player's head cause no flashes.
+const SOAK: f32 = 0.7;
+
+/// How much of the water's colour there is (0 to 1), `passed` seconds after it was `was`.
+pub(crate) fn soaked(was: f32, passed: f32, water: bool) -> f32 {
+    if water { (was + passed / SOAK).min(1.0) } else { (was - passed / SOAK).max(0.0) }
+}
+
+/// `share` (0 to 1) of `b`, the rest of `a`.
+pub(crate) fn mix(a: [f32; 3], b: [f32; 3], share: f32) -> [u8; 3] {
+    std::array::from_fn(|i| (a[i] + (b[i] - a[i]) * share).round() as u8)
 }
 
 /// The other mod that has the light bar, if any: DualSense PS5 (its own answer,
@@ -385,16 +525,9 @@ mod tests {
         assert_eq!(pedal(&car([0, 220]), Some(Pedal::Brake)), None);
         assert_eq!(pedal(&car([220, 0]), Some(Pedal::Brake)), Some(Pedal::Brake));
         assert_eq!(pedal(&car([0, 216]), Some(Pedal::Gas)), None);
-        // L2 as the gas: reversing, a boat astern, a jet ski backwards.
+        // L2 as the gas: reversing.
         let back = Now { titles: [Some(Trigger::Off), None], ..car([240, 0]) };
         assert_eq!(pedal(&back, None), Some(Pedal::Gas));
-        assert_eq!(pedal(&Now { kind: Kind::Boat, ..car([240, 0]) }, None), Some(Pedal::Gas));
-        let jetski = Now { kind: Kind::Motorcycle, jetski: true, ..car([240, 0]) };
-        assert_eq!(pedal(&Now { rolls: Rolls::Unknown, ..jetski }, None), Some(Pedal::Gas));
-        assert_eq!(pedal(&jetski, None), Some(Pedal::Brake));
-        // In a plane: the throttle forward, and back.
-        let air = |pulls| Now { kind: Kind::Plane, titles: [Some(Trigger::Off); 2], ..car(pulls) };
-        assert_eq!((pedal(&air([0, 240]), None), pedal(&air([240, 0]), None)), (Some(Pedal::Gas), Some(Pedal::Brake)));
         // A motorcycle pushed back: L2 is nothing, R2 still the gas.
         let bike = Now { kind: Kind::Motorcycle, rolls: Rolls::Back, ..car([240, 0]) };
         assert_eq!(pedal(&bike, None), None);
@@ -410,10 +543,12 @@ mod tests {
             Now { paused: true, ..full },
             Now { held_up: true, ..full },
             Now { starting: Some(crate::feel::Start::Bike), ..full },
-            Now { air_start: true, ..full },
             Now { kayak: true, ..full },
             Now { inflatable: true, ..full },
+            Now { kind: Kind::Motorcycle, jetski: true, ..full },
             Now { kind: Kind::Bicycle, ..full },
+            Now { kind: Kind::Boat, ..full },
+            Now { kind: Kind::Plane, ..full },
             Now { kind: Kind::Helicopter, ..full },
         ] {
             assert_eq!(pedal(&now, Some(Pedal::Brake)), None, "{now:?}");
@@ -448,22 +583,91 @@ mod tests {
         assert!(!near(6300.0, 2, 1, false) && near(6500.0, 2, 1, false) && near(6300.0, 2, 3, true) && !near(6000.0, 2, 3, true));
         assert!(!near(7000.0, 5, 1, false), "the top gear: nothing to shift to");
         assert!(!near(7000.0, -1, 3, false) && !near(7000.0, 2, 2, false));
-        for n in [Now { paused: true, ..now }, Now { in_vehicle: false, ..now }, Now { kayak: true, ..now }, Now { inflatable: true, ..now }, Now { kind: Kind::Bicycle, ..now }, Now { kind: Kind::Helicopter, ..now }] {
+        for n in [
+            Now { paused: true, ..now }, Now { in_vehicle: false, ..now }, Now { kayak: true, ..now }, Now { inflatable: true, ..now }, Now { jetski: true, ..now },
+            Now { kind: Kind::Bicycle, ..now }, Now { kind: Kind::Boat, ..now }, Now { kind: Kind::Plane, ..now }, Now { kind: Kind::Helicopter, ..now },
+        ] {
             assert_eq!(rev(&n, e(4000.0, 2), 3), None);
         }
-        // A boat has one gear: the colours, never the shift light.
-        let boat = rev(&Now { kind: Kind::Boat, ..now }, Some(Engine { rpm: 7900.0, redline: 8000.0, idle: 500.0, gear: 1, top: 1 }), 3).unwrap();
-        assert!(boat.t.unwrap() > 0.9 && boat.near.is_none() && boat.flat.unwrap() > 0.9, "{boat:?}");
-        // One with gears is as a car.
-        let boat = rev(&Now { kind: Kind::Boat, ..now }, e(6800.0, 1), 1).unwrap();
-        assert!(boat.near.is_some() && boat.flat.is_none());
-        // A plane's gears are nothing to shift; a car in its top gear has some.
-        assert!(rev(&Now { kind: Kind::Plane, ..now }, e(6800.0, 1), 1).unwrap().near.is_none());
+        // An electric car has one gear: the colours, and the shift light steady.
+        let one = rev(&now, Some(Engine { rpm: 7900.0, redline: 8000.0, idle: 500.0, gear: 1, top: 1 }), 3).unwrap();
+        assert!(one.t.unwrap() > 0.9 && one.near.is_none() && one.flat.unwrap() > 0.9, "{one:?}");
+        // A car in its top gear has some, and nothing to shift up to.
         assert!(rev(&now, e(6800.0, 5), 1).unwrap().flat.is_none());
         let of = |t| tint(t, Look::default().revs);
         assert_eq!((of(0.0), of(0.45), of(0.72), of(0.92), of(1.0)), ([0, 60, 0], [0, 200, 0], [220, 150, 0], RED, RED));
         let other = [PALETTE[8], PALETTE[9], PALETTE[12]];
         assert_eq!((tint(0.0, other), tint(0.72, other), tint(1.0, other)), ([0, 0, 60], PALETTE[9], PALETTE[12]));
+    }
+
+    #[test]
+    fn nothing_turns_more_than_six_times_a_second() {
+        let t0 = Instant::now();
+        let run = |every: u64, colours: [[u8; 3]; 2]| {
+            let mut turns = Turns::NEW;
+            let mut shown: Vec<(u64, [u8; 3])> = Vec::new();
+            for ms in 0..5000 {
+                let c = colours[(ms / every % 2) as usize];
+                if shown.last().is_none_or(|l| l.1 != c) {
+                    if let Some(t) = turns.then(c, t0 + Duration::from_millis(ms)) {
+                        turns = t;
+                        shown.push((ms, c));
+                    }
+                }
+            }
+            shown
+        };
+        // The quickest there is of the mod's own, a chase that begins: as it is.
+        let chase = run(QUICK, [RED, PALETTE[8]]);
+        assert!(chase.len() == 30 && chase.windows(2).all(|w| w[1].0 - w[0].0 == QUICK), "{chase:?}");
+        // Faster: held back to that. Red and another colour as bright are a flash too.
+        for colours in [[RED, [0; 3]], [PALETTE[12], [0; 3]], [RED, [0, 76, 0]]] {
+            let shown = run(40, colours);
+            assert!(shown.len() > 25 && shown.windows(7).all(|w| w[6].0 - w[0].0 >= 1000 || w[0].0 == 0), "{shown:?}");
+        }
+        // Small steps are no flash, however many.
+        assert_eq!(run(10, [[100; 3], [110; 3]]).len(), 500);
+    }
+
+    #[test]
+    fn the_waters_colour_comes_and_goes_slowly() {
+        assert!((soaked(0.0, 0.35, true) - 0.5).abs() < 0.001 && soaked(0.0, 9.0, true) == 1.0);
+        assert!((soaked(1.0, 0.35, false) - 0.5).abs() < 0.001 && soaked(1.0, 9.0, false) == 0.0);
+        assert_eq!(mix([0.0, 100.0, 200.0], [100.0, 100.0, 0.0], 0.25), [25, 100, 150]);
+    }
+
+    #[test]
+    fn a_boat_and_what_flies_go_by_what_is_chosen() {
+        let e = Some(Engine { rpm: 4250.0, redline: 8000.0, idle: 500.0, gear: 0, top: 0 });
+        let heli = Now { kind: Kind::Helicopter, ..car([0, 200]) };
+        let t = |by| craft(&heli, e, Some(0.25), by).0.and_then(|r| r.t);
+        assert_eq!((t(None), t(Some(Craft::Engine)), t(Some(Craft::Speed))), (None, Some(0.5), Some(0.25)));
+        assert_eq!(craft(&heli, None, None, Some(Craft::Speed)), (None, None), "not told");
+        for by in [Craft::Throttle, Craft::Beacon] {
+            assert_eq!(craft(&heli, e, Some(0.25), Some(by)), (None, Some(by)));
+            for n in [Now { paused: true, ..heli }, Now { in_vehicle: false, ..heli }, Now { air_start: true, ..heli }, Now { kayak: true, ..heli }, Now { inflatable: true, ..heli }] {
+                assert_eq!(craft(&n, e, Some(0.25), Some(by)), (None, None));
+            }
+        }
+    }
+
+    #[test]
+    fn the_throttle_lights_up_as_far_as_it_is_pulled() {
+        let near = |a: [f32; 2], b: [f32; 2]| (0..2).all(|i| (a[i] - b[i]).abs() < 0.001);
+        assert!(near(pulled([0.0; 2], [0, 255], 0.075), [0.0, 0.5]) && near(pulled([0.0; 2], [9, 245], 1.0), [0.0, 1.0]));
+        assert!(near(pulled([0.0, 1.0], [0, 0], 0.6), [0.0, 0.5]) && near(pulled([0.0, 1.0], [0, 0], 9.0), [0.0, 0.0]), "down slower");
+        let of = |pulled, top| throttle(pulled, top, [[240, 0, 0], [0, 0, 240]], [0; 3]);
+        assert_eq!((of([0.0; 2], 1), of([0.0, 0.5], 1), of([1.0, 0.0], 0)), (None, Some([0, 0, 120]), Some([240, 0, 0])));
+        assert_eq!((of([1.0, 1.0], 0), of([1.0, 1.0], 1)), (Some([240, 0, 0]), Some([0, 0, 240])), "the last one pulled");
+        assert_eq!(throttle([0.0, 0.5], 1, [[0; 3], [200; 3]], [100; 3]), Some([150; 3]), "over what there is");
+    }
+
+    #[test]
+    fn the_beacon_flashes_fifty_times_a_minute() {
+        let at = |ms| beacon([200, 0, 0], [0; 3], ms)[0];
+        let rises: Vec<_> = (0..12_000).step_by(20).filter(|&ms| at(ms) == 200 && (ms == 0 || at(ms - 20) == 0)).collect();
+        assert_eq!(rises, (0..10).map(|i| i * 1200).collect::<Vec<_>>());
+        assert_eq!((at(500), at(1100)), (0, 0));
     }
 
     #[test]
@@ -484,6 +688,22 @@ mod tests {
         assert_eq!([540, 600, 719, 720, 5000].map(|ms| at(true, ms)), [[60, 0, 0], [120, 0, 0], [180, 0, 0], [240, 0, 0], [240, 0, 0]]);
         // Never between the two colours.
         assert!((0..900).all(|ms| { let [r, g, b] = at(ms % 2 == 0, ms); g == b && (g == r || g == 0) }));
+    }
+
+    #[test]
+    fn brightness_goes_as_the_eye_has_it() {
+        assert_eq!(dim([255, 70, 1], 100), [255, 70, 1], "as it is");
+        assert_eq!((dim([255, 70, 0], 50), dim([255; 3], 0), dim([220; 3], 200)), ([64, 18, 0], [0; 3], [220; 3]));
+        let all: Vec<_> = (0..=20).map(|i| dim([255; 3], i * 5)[0]).collect();
+        assert!(all.windows(2).all(|w| w[0] < w[1]), "every step is another: {all:?}");
+    }
+
+    #[test]
+    fn a_storm_takes_the_default_colour_and_gives_it_back() {
+        assert_eq!((calm(1.0, 0.25, true, false), calm(0.2, 5.0, true, false)), (0.75, 0.0));
+        assert_eq!(calm(1.0, 0.0, true, true), 0.0, "at once under a flash");
+        assert_eq!((calm(0.0, 1.5, false, false), calm(0.9, 5.0, false, false)), (0.5, 1.0));
+        assert_eq!(calm(1.0, 0.0, false, true), 1.0, "not where it is to stay");
     }
 
     #[test]

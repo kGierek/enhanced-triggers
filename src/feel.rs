@@ -935,7 +935,8 @@ mod tests {
     fn boats_have_a_lever_and_no_brake() {
         let boat = Now { titles: [Some(BRAKE), Some(NOTCH)], in_vehicle: true, kind: Kind::Boat, brake_at_end: true, ..Now::default() };
         let get = |now: &Now, o| wanted(now, Style::Enhanced, o);
-        let o = Options { throttle: 1, slow_throttle: true, ..Options::default() };
+        assert_eq!(Options::default().boat_engine, 0, "off since 0.2.5");
+        let o = Options { throttle: 1, slow_throttle: true, boat_engine: 2, ..Options::default() };
         let lever = Some(t::encode(Trigger::Feedback { position: 5, strength: 1 }));
         assert_eq!(t::boat_lever(1), Some(Trigger::Feedback { position: 1, strength: 1 }), "light");
         assert_eq!(t::boat_lever(3), Some(Trigger::Feedback { position: 1, strength: 2 }), "medium");
