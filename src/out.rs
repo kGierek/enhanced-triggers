@@ -539,6 +539,7 @@ fn run() {
     // the same number) is tried again.
     let mut last_own = 0;
     let mut unread_at: Option<Instant> = None;
+    let mut own_since = Instant::now();
     let mut said_unread = false;
     while !ENDED.load(Acquire) && !event.is_null() {
         // The layer has had time to show its pad; else every 5 s.
@@ -558,6 +559,7 @@ fn run() {
             };
             if own != last_own {
                 last_own = own;
+                own_since = Instant::now();
                 unread = 0;
             }
             // A pad that stopped answering (Bluetooth gone, a handle swapped twice in
@@ -568,7 +570,9 @@ fn run() {
             if reader.as_ref().is_some_and(|r| r.of != own) {
                 reader = None;
             }
-            if reader.is_none() && own != 0 && own != unread && !crate::pad::layer_reads(2000) {
+            // 2 s with this handle and no read of the layer's: not at the start, before the
+            // layer has read at all.
+            if reader.is_none() && own != 0 && own != unread && own_since.elapsed() >= Duration::from_secs(2) && !crate::pad::layer_reads(2000) {
                 reader = Reader::open(own, pid);
                 if reader.is_some() {
                     tracing::info!("pad: its triggers and buttons read by the mod too");

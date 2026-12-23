@@ -19,10 +19,11 @@ pub(crate) const BICYCLES: [u64; 12] = [
 /// Seashark Sedna): treated as motorcycles.
 pub(crate) const JETSKIS: [u64; 3] = [0x22E9AE3CD4DC5EFF, 0x56A1339AB42CC155, 0x5C11A6E01395A464];
 
-/// The kayak (Crest Kayak): the game has triggers of its own there, kept.
+/// The kayak (Crest Kayak): a gentle push from half on both (the game's own with the
+/// boats' lever off).
 pub(crate) const KAYAKS: [u64; 1] = [0x590417B30B283C70];
 /// The inflatables (Inflatable Flamingo, Inflatable Towring): paddled by hand while R2
-/// is held; the game's own triggers kept, as in the kayak.
+/// is held, which throbs; L2 the game's.
 pub(crate) const INFLATABLES: [u64; 2] = [0x3B2B126772B99471, 0xB65A13C589DAA389];
 /// The airboat (Airgator Airboat 09): one long lever.
 pub(crate) const AIRBOATS: [u64; 1] = [0x10880FEC5B245C35];

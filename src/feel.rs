@@ -122,10 +122,10 @@ pub(crate) struct Now {
     pub revs: bool,
     /// An automatic weapon the title sends no burst for fires now (the K17).
     pub fires: bool,
-    /// In the kayak (the game's own triggers kept), in the airboat (one long lever).
+    /// In the kayak (a gentle push from half), in the airboat (one long lever).
     pub kayak: bool,
     pub airboat: bool,
-    /// An inflatable, paddled by hand: the game's own triggers, as in the kayak.
+    /// An inflatable, paddled by hand: R2 held throbs, L2 the game's.
     pub inflatable: bool,
     /// A jet ski, ridden as a motorcycle: backwards (or standing) L2 is its throttle.
     pub jetski: bool,
@@ -138,9 +138,21 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         Style::Off => return [Some(FREE); 2],
         Style::Enhanced => {}
     }
-    // The kayak and the inflatables, paddled by hand: left as the game sets them.
-    if now.in_vehicle && (now.kayak || now.inflatable) {
-        return [None; 2];
+    // Craft paddled by hand. The kayak: a light resistance from half travel on both triggers (the
+    // game's own effect with the lever option for boats off). The inflatables: R2 pulses while held,
+    // as the water is pushed; L2 keeps the game's effect.
+    // Not with a weapon in hand or in the pause menu (the triggers are free there).
+    let paddled = now.in_vehicle && !now.paused && !matches!(now.titles[1], Some(Trigger::Weapon { .. } | Trigger::Vibration { .. }));
+    if paddled && now.kayak {
+        return if options.boat_throttle > 0 { [t::boat_lever(2).map(t::encode); 2] } else { [None; 2] };
+    }
+    if paddled && now.inflatable {
+        let r2 = match options.paddle {
+            0 => None,
+            level if now.pulls[1] > 20 => Some(t::encode(t::buzz(t::PADDLE, level))),
+            _ => Some(FREE),
+        };
+        return [None, r2];
     }
     // The title has let go of both there. With an effect of its own it only hangs for a
     // moment: no change then.
@@ -844,9 +856,20 @@ mod tests {
     }
 
     #[test]
-    fn the_kayak_keeps_the_games_and_the_airboat_has_a_long_lever() {
+    fn the_kayak_and_the_inflatables_are_paddled_and_the_airboat_has_a_long_lever() {
         let boat = Now { titles: [Some(BRAKE), Some(NOTCH)], in_vehicle: true, kind: Kind::Boat, ..Now::default() };
-        assert_eq!(enhanced(Now { kayak: true, ..boat }), [None; 2]);
+        let half = Some(t::encode(Trigger::Feedback { position: 5, strength: 1 }));
+        assert_eq!(enhanced(Now { kayak: true, ..boat }), [half; 2]);
+        assert_eq!(wanted(&Now { kayak: true, ..boat }, Style::Enhanced, Options { boat_throttle: 0, ..made() }), [None; 2]);
+        // An inflatable: R2 held throbs, let go it is free; L2 the game's.
+        let float = Now { inflatable: true, ..boat };
+        assert_eq!(enhanced(Now { pulls: [0, 200], ..float }), [None, Some(t::encode(t::buzz(t::PADDLE, 2)))]);
+        // A weapon there: as in any boat.
+        let gun = Trigger::Weapon { start: 2, end: 6, strength: 3 };
+        assert_ne!(enhanced(Now { titles: [Some(AIM), Some(gun)], pulls: [0, 200], ..float })[1], Some(t::encode(t::buzz(t::PADDLE, 2))));
+        assert_ne!(enhanced(Now { titles: [Some(AIM), Some(gun)], kayak: true, ..boat })[1], half);
+        assert_eq!(enhanced(float), [None, Some(FREE)]);
+        assert_eq!(wanted(&float, Style::Enhanced, Options { paddle: 0, ..made() }), [None; 2]);
         let o = made();
         let r2 = wanted(&Now { airboat: true, ..boat }, Style::Enhanced, o)[1];
         assert_eq!(r2, Some(t::encode(t::long_lever(o.boat_throttle).unwrap())));
@@ -869,8 +892,8 @@ mod tests {
         }
         let off = Options { boat_throttle: 0, boat_engine: 0, ..o };
         assert_eq!(get(&Now { launch: true, ..boat }, off), [Some(FREE); 2]);
-        // An inflatable: the game's own.
-        assert_eq!(get(&Now { inflatable: true, launch: true, ..boat }, o), [None; 2]);
+        // An inflatable: L2 the game's, R2 its paddle.
+        assert_eq!(get(&Now { inflatable: true, launch: true, ..boat }, o)[0], None);
         let go = Now { launch: true, ..boat };
         assert_eq!(get(&go, Options { launch: 0, ..o })[1], Some(t::encode(t::BOAT_ENGINE)), "not the car's option");
         assert_eq!(get(&go, Options { boat_engine: 0, ..o })[1], lever);

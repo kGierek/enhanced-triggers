@@ -363,6 +363,8 @@ pub(crate) struct Options {
     /// motorcycles, 0 off, 1-3 as [`buzz`].
     pub rev_limit: u8,
     pub bike_rev_limit: u8,
+    /// The inflatables paddled with R2 held: its throb, 0 off, 2-3 as [`buzz`] (as the pump's).
+    pub paddle: u8,
     pub landing: u8,
     pub plane_engine: u8,
     pub air_start: bool,
@@ -436,6 +438,7 @@ impl Default for Options {
             limit: 0,
             rev_limit: 2,
             bike_rev_limit: 2,
+            paddle: 2,
             landing: 2,
             plane_engine: 2,
             air_start: true,
@@ -513,6 +516,13 @@ pub(crate) fn lever(level: u8) -> Trigger {
 pub(crate) fn shut_off(level: u8) -> Trigger {
     Trigger::MultiVibration { frequency: 10, amplitudes: [[0, 4, 6, 8][usize::from(level.min(3))]; 10] }
 }
+
+/// Paddling an inflatable by hand: a softer and slower pulsing vibration than the pump's, active
+/// while the water is pushed.
+pub(crate) const PADDLE: Trigger = Trigger::MultiVibration {
+    frequency: 14,
+    amplitudes: [2; 10],
+};
 
 /// A petrol pump running: a slow, even throb through the pull.
 pub(crate) const PUMP: Trigger = Trigger::MultiVibration {

@@ -10,20 +10,20 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Weapons:** pistols, rifles and shotguns each have their own R2 pull, and heavier weapons are felt earlier on L2. Automatic weapons shake R2 while they fire, the automatic K17 pistol included, and grenades end in a small click
 - **No ammo:** R2 goes free while the weapon loads, as in the game; with no rounds left at all, a small click at the very end (on or off)
 - **Starting vehicles:** two light clicks for a car, like a key in the ignition; a lever that gets heavier and ends in a click for a motorcycle
-- **Driving:** the gas pedal is free for the first half and light after it; the brake gets firmer the further you press and buzzes gently at the end; trucks, buses and other heavy vehicles brake firmer
-- **Rev limiter:** R2 buzzes while the engine is held at its redline, read from the engine itself: spinning wheels, a steep hill (not in the top gear); on L2 when you reverse with it; cars and motorcycles
+- **Driving:** the gas pedal is free for the first half and light after it; the brake gets firmer the further you press and buzzes gently at the end; when L2 drives backwards it feels like the gas; trucks, buses and other heavy vehicles brake firmer
+- **Rev limiter:** R2 buzzes while the engine is held at its redline, read from the engine itself: spinning wheels, a steep hill; not in the top gear. In a car reversing, on L2. On by default for cars and motorcycles
 - **Gear changes:** R2 lets go for a moment, snaps back and buzzes when the car changes gear on the gas, like a shift lever's gate; the same on L2 while braking (off by default). Motorcycles have their own, like a quickshifter's cut
-- **Speed limiter notch:** a PS5-style bump in R2's pull, at 30 to 90%, with a tap when you push through it (kickdown); also on L2 when reversing and on a motorcycle's grip. In VODKA builds with the PS5 limiter, R2 held at the notch keeps the speed limit
+- **Speed limiter notch:** a PS5-style bump in R2's pull, at 30 to 90%, with a tap when you push through it (kickdown), both off by default; also on L2 when reversing and on a motorcycle's grip. In VODKA builds with the PS5 limiter, R2 held at the notch keeps the speed limit
 - **Burnout and jumps:** R2 shakes while the wheels spin in place; after a jump both triggers go free until the wheels touch down, then a short thump
 - **Optional engine effects:** a damaged engine that coughs on the gas, and a buzz when the car reaches its top speed (both off by default)
-- **Motorcycles and bicycles:** a throttle spring on motorcycles, light pedals on bicycles; jet skis ride as motorcycles
+- **Motorcycles and bicycles:** a throttle spring on motorcycles, light pedals and a light brake lever on bicycles
 - **Refuelling:** at the pump, R2 buzzes while the petrol flows, and a full tank shuts off with a knock. Instead, R2 can push back like the nozzle's lever (off by default)
-- **Boats:** one light throttle lever, ahead on R2 and astern on L2, and a deep engine buzz; the airboat's long lever gets firmer as you push it; jet skis ride as motorcycles; the kayak and the inflatables keep the game's own triggers
-- **Planes and helicopters:** L2 and R2 are the throttle lever, back and forward, heavier in helicopters, R2 buzzes with the engine as a plane takes off, and the engine starts with a lever (plane) or a switch (helicopter)
+- **Boats:** one light throttle lever on both triggers, ahead on R2 and astern on L2, free for the first half, and a deep engine buzz at full throttle; the airboat's long lever gets firmer as you push it; jet skis ride as motorcycles, with L2 as the gas when reversing; the kayak gets a gentle push from half on both triggers (the game's own with the boat lever off); in the inflatables R2 throbs while you hold it to paddle, and L2 stays the game's
+- **Planes and helicopters:** L2 and R2 are the throttle lever, back and forward, heavier in helicopters, R2 buzzes with the engine as a plane takes off, and the engine starts with a lever (planes) or a switch (helicopters and the Lazer)
 - **Gym:** weights feel heavier with the load and as your character gets tired; when the weight is too heavy for a rep (the cross-mashing QTE), both triggers shake from the moment it starts to creep up, unless you mash cross, and they jolt when you drop it; tired arms tremble when you hold a weight up or hang from a bar; kettlebells are heavy at the bottom and light at the top
 - **Fishing:** the rod pulls back harder the further you wind up, a light tremble is a nibble and a strong jolt is the bite, the fish jerks L2 when you hook it, and cutting the line gives two snips
-- **Free when it should be:** no resistance in the weapon wheel or in the petrol station's menu, and the car-starting minigame keeps the game's own triggers
-- **Everything is optional:** each effect can be switched off; weapons, cars and motorcycles each have their own strength, and so does every vibration
+- **Free when it should be:** no resistance in the weapon wheel, the pause menu's map or the petrol station's menu, and the car-starting minigame keeps the game's own triggers
+- **Everything is optional:** each effect can be switched off; weapons, cars, motorcycles and the gym each have their own strength, and so does every vibration
 - **Menu for keyboard and controller:** 5 colour themes, adjustable size, position and background; long pages tell you there are more options below
 - **17 languages:** English, Spanish, Portuguese (Brazil), French, German, Italian, Polish, Czech, Hungarian, Ukrainian, Russian, Turkish, Arabic, Simplified Chinese, Japanese, Korean and Hindi
 
@@ -74,7 +74,7 @@ The menu follows the language of Windows; change it in Menu settings. Each langu
 
 ## Reporting bugs
 
-Open an issue and attach `EnhancedTriggers.log` and `EnhancedTriggers.ini` from the `mods` folder.
+Open an issue and attach `EnhancedTriggers.log` and `EnhancedTriggers.ini` from the folder the mod is in (`mods`, or `plugins` with VISE).
 Copy the log **before starting the game again**: each start overwrites it.
 
 ## Credits
@@ -85,6 +85,7 @@ Copy the log **before starting the game again**: each start overwrites it.
 - **ViceHook** and **ViceMenu** (Ethan Aldrich): the plugin loader and the vehicle list
 - **YFTX04** ([YF04 fork](https://github.com/YFTX04/enhanced-triggers_zh-CN)): reading the engine's revolutions for the rev limiter, and the K17 as an automatic pistol
 - **Kerosene** (ACDevkit): the engine's component chain the rev limiter reads
+- **mitschud** (VODKA pull request #3695): reading the car's gear, and the timing of the gear-change click
 
 Based on my trigger effects from VODKA pull request
 [#2443](https://github.com/skuza-oss/vodka/pull/2443), rebuilt as a ViceHook plugin.

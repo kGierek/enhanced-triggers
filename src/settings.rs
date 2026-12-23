@@ -88,8 +88,9 @@ pub(crate) const BIKE_GEAR_SHIFT: usize = 60;
 pub(crate) const BIKE_GEAR_BRAKE: usize = 61;
 pub(crate) const REV_LIMIT: usize = 62;
 pub(crate) const BIKE_REV_LIMIT: usize = 63;
+pub(crate) const PADDLE: usize = 64;
 
-pub(crate) const CHOICES: [Choice; 64] = [
+pub(crate) const CHOICES: [Choice; 65] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -158,6 +159,7 @@ pub(crate) const CHOICES: [Choice; 64] = [
         "The engine held at its redline with the gas down: spinning wheels, a steep hill; not in the top gear. Reversing, on L2 when it is the gas. Read from the engine itself, in this game version only."),
     choice("motorcycle_rev_limiter_buzz", "Rev limiter: R2 buzz", BUZZES, 2,
         "A motorcycle's engine held at its redline with the gas down. Read from the engine itself, in this game version only."),
+    choice("inflatable_buzz", "Inflatables: R2 paddling buzz", &["off", "normal", "strong"], 1, "In the inflatable flamingo and the towring, R2 held throbs gently as the water is pushed, like the petrol pump's."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -292,6 +294,8 @@ pub(crate) fn options() -> Options {
         limit: value(LIMIT),
         rev_limit: value(REV_LIMIT),
         bike_rev_limit: value(BIKE_REV_LIMIT),
+        // As the pump's: normal the first step on, no light.
+        paddle: [0, 2, 3][usize::from(value(PADDLE)).min(2)],
     }
 }
 
