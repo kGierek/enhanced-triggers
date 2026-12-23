@@ -110,12 +110,33 @@ pub(crate) fn now() -> Seen {
     }
 }
 
+/// The engine's speed off the road, for the log: nobody knows yet what the title tells of
+/// it in the air. Every 5 seconds, while the light bar goes by it.
+fn tell_engine(at: u64) {
+    static TOLD: Mutex<(u64, u32)> = Mutex::new((0, 0));
+    let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
+    if settings::rpm_light() == 0 || told.1 >= 100 || at.saturating_sub(told.0) < 5000 {
+        return;
+    }
+    told.0 = at;
+    let now = crate::now();
+    use crate::ride::Kind::{Boat, Helicopter, Plane};
+    if now.in_vehicle && !now.paused && matches!(now.kind, Boat | Plane | Helicopter) {
+        told.1 += 1;
+        match crate::telemetry::engine() {
+            Some(e) => tracing::info!("engine: {:.0} rpm of {:.0}, idle {:.0}, gear {} of {}, R2 {} ({:?})", e.rpm, e.redline, e.idle, e.gear, e.top, now.pulls[1], now.kind),
+            None => tracing::info!("engine: not told ({:?})", now.kind),
+        }
+    }
+}
+
 /// From the script, each frame.
 pub(crate) fn poll(api: &Api) {
     /// Lines said.
     static SAID: Mutex<u32> = Mutex::new(0);
     let (chase, torch, limit) = (settings::police_light() || settings::stars(), settings::torch_light(), settings::weak_light());
     let at = ticks();
+    tell_engine(at);
     if !(chase || torch || limit.is_some()) || at.saturating_sub(READ_AT.load(Relaxed)) < 100 || !api.has(PLAYER_PED_ID) {
         return;
     }
