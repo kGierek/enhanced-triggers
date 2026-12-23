@@ -281,3 +281,6 @@ New options below = 下に新規オプション
 New options above = 上に新規オプション
 Sticky bomb: R2 button = 粘着爆弾:R2のボタン
 Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = 軽く引けて、一番奥で爆弾を起動するクリック。その後は離すときにR2がボタンのばねのように押し返します。
+The light bar is not on: turn it on at the top of its page. = ライトバーがオンになっていません。ページの一番上でオンにしてください。
+In the air: blink = 空中:点滅
+At full throttle in planes and helicopters. Short: it blinks three times, then not again until you let go. = 飛行機とヘリの全開時。短く:3回点滅し、離すまでは再び点滅しません。

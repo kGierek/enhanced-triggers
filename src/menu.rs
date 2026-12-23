@@ -18,6 +18,8 @@ use crate::{inputs, pad, settings as s};
 const ONE_AT_THE_PUMP: &str = "R2 plays one refuelling effect at a time: the other one is off now.";
 /// The same of the light bar's two.
 const ONE_ON_THE_BAR: &str = "The light bar shows one effect at a time: the other one is off now.";
+/// An effect of the light bar was changed while the bar is not on.
+const NOT_LIT: &str = "The light bar is not on: turn it on at the top of its page.";
 /// Under the help of a choice marked as changed, while it is looked at.
 const NEW_DEFAULT: &str = "New default: {}";
 
@@ -117,7 +119,7 @@ const PARTS: [(&str, &[Row]); 14] = [
     ("Fishing", &[Row::Choice(s::ROD), Row::Choice(s::BITE), Row::Choice(s::LINE_CUT)]),
     ("Light bar", &[Row::Choice(s::LIGHT_BAR), Row::Choice(s::LIGHT_BASE), Row::Open(Page::Part(8)), Row::Open(Page::Part(9)), Row::Open(Page::Part(10)), Row::Open(Page::Part(11)), Row::Open(Page::Part(12)), Row::Open(Page::Part(13))]),
     // The light bar's pages (see [`Page::up`]).
-    ("Full gas or brake", &[Row::Choice(s::PEDAL_LIGHT), Row::Choice(s::LIGHT_GAS), Row::Choice(s::LIGHT_BRAKE)]),
+    ("Full gas or brake", &[Row::Choice(s::PEDAL_LIGHT), Row::Choice(s::AIR_LIGHT), Row::Choice(s::LIGHT_GAS), Row::Choice(s::LIGHT_BRAKE)]),
     ("Engine speed", &[Row::Choice(s::RPM_LIGHT), Row::Choice(s::SHIFT_BLINK), Row::Choice(s::LIGHT_SHIFT), Row::Choice(s::LIGHT_LOW), Row::Choice(s::LIGHT_MIDDLE), Row::Choice(s::LIGHT_HIGH)]),
     ("Police chase", &[Row::Choice(s::POLICE_LIGHT), Row::Choice(s::POLICE_FIRST), Row::Choice(s::POLICE_SECOND), Row::Choice(s::STARS)]),
     ("Low health", &[Row::Choice(s::WEAK_LIGHT), Row::Choice(s::WEAK_COLOUR)]),
@@ -279,6 +281,10 @@ impl Menu {
                 Row::Choice(i) => {
                     if settings::step(i, by) {
                         self.said = one_of_two(rows[self.sel]);
+                    }
+                    let light = i == s::LIGHT_BASE || matches!(self.page, Page::Part(8..));
+                    if light && settings::value(s::LIGHT_BAR) != 0 {
+                        self.said = NOT_LIT;
                     }
                     self.dirty = true;
                     self.touched();
@@ -854,7 +860,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 23), (Page::Part(2), 12), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 8), (Page::Part(8), 3), (Page::Part(9), 6), (Page::Part(10), 4), (Page::Part(11), 2), (Page::Part(12), 2), (Page::Part(13), 4), (Page::Menu, 9)] {
+            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 23), (Page::Part(2), 12), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 8), (Page::Part(8), 4), (Page::Part(9), 6), (Page::Part(10), 4), (Page::Part(11), 2), (Page::Part(12), 2), (Page::Part(13), 4), (Page::Menu, 9)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();
@@ -862,7 +868,7 @@ mod tests {
                 }
             }
             settings::CHOICES.iter().flat_map(|c| c.choices).for_each(|c| { tr(c); });
-            for said in [ONE_AT_THE_PUMP, ONE_ON_THE_BAR, "Back to the default.", "Everything is as on the first start.", "Press again to reset all settings of this mod."] {
+            for said in [ONE_AT_THE_PUMP, ONE_ON_THE_BAR, NOT_LIT, "Back to the default.", "Everything is as on the first start.", "Press again to reset all settings of this mod."] {
                 tr(said);
             }
             lang::fill(crate::update::NOTICE, &["v1.0.0", "v0.1.0"]);
@@ -893,7 +899,10 @@ mod tests {
             let m = MENU.lock().unwrap();
             assert_eq!((m.page, m.sel), (Page::Main, part + 1));
         }
-        // The light bar's pages, and back by the way they were opened.
+        // The light bar's pages, and back by the way they were opened; the bar on, the
+        // engine's speed off.
+        settings::step(s::LIGHT_BAR, -1);
+        settings::step(s::RPM_LIGHT, 2);
         { let mut m = MENU.lock().unwrap(); m.sel = 8; }
         press(&[VK_RETURN]);
         for (sel, part) in [(2, 8), (3, 9)] {
@@ -907,7 +916,10 @@ mod tests {
             let m = MENU.lock().unwrap();
             assert_eq!((m.page, m.sel), (Page::Part(7), sel));
         }
-        press(&[VK_BACK]);
+        settings::to_default(s::LIGHT_BAR);
+        press(&[VK_RETURN, VK_RIGHT]);
+        assert_eq!(MENU.lock().unwrap().said, NOT_LIT);
+        press(&[VK_BACK, VK_BACK]);
         settings::to_default(s::RPM_LIGHT);
         { let m = MENU.lock().unwrap(); assert_eq!((m.page, m.sel), (Page::Main, 8)); }
         // Every choice is on some page, once.
@@ -956,7 +968,7 @@ mod tests {
         let press = |keys: &[u32]| keys.iter().for_each(|&k| { key(k, false, false); key(k, true, true) });
         let at = |page: Page, sel: usize, top: usize| {
             let mut m = MENU.lock().unwrap();
-            (m.page, m.sel, m.top) = (page, sel, top);
+            (m.page, m.sel, m.top, m.said) = (page, sel, top, "");
         };
         let afresh = |text: Option<&str>| {
             settings::as_if_loaded(text);

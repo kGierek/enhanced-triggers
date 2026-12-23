@@ -281,3 +281,6 @@ New options below = Нові опції нижче
 New options above = Нові опції вище
 Sticky bomb: R2 button = Бомба-липучка: кнопка на R2
 Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = Вільно, а в самому кінці клацання, коли бомба зводиться; потім R2 під час відпускання штовхає палець назад, як пружина кнопки.
+The light bar is not on: turn it on at the top of its page. = Світлова панель не ввімкнена: ввімкни її вгорі її сторінки.
+In the air: blink = У повітрі: блимання
+At full throttle in planes and helicopters. Short: it blinks three times, then not again until you let go. = На повному газі в літаках і гелікоптерах. Коротко: блимає тричі й більше не блимає, доки не відпустиш.

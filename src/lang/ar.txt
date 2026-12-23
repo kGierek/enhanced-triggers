@@ -281,3 +281,6 @@ New options below = خيارات جديدة بالأسفل
 New options above = خيارات جديدة بالأعلى
 Sticky bomb: R2 button = القنبلة اللاصقة: زر على R2
 Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = حر، ثم نقرة في النهاية تماماً عند تفعيل القنبلة؛ بعدها يدفع R2 إصبعك أثناء الإفلات، مثل نابض زر.
+The light bar is not on: turn it on at the top of its page. = شريط الإضاءة غير مشغّل: شغّله من أعلى صفحته.
+In the air: blink = في الجو: الوميض
+At full throttle in planes and helicopters. Short: it blinks three times, then not again until you let go. = بأقصى دفع في الطائرات والمروحيات. قصير: يومض ثلاث مرات، ثم لا يومض مجددًا حتى تترك.

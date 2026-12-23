@@ -165,6 +165,8 @@ struct Out {
     tint: Option<(f32, Instant)>,
     /// The steady light near the redline of a vehicle without gears, and since when.
     flat: Option<(bool, Instant)>,
+    /// The pedal held full, and since when.
+    full: Option<(Pedal, Instant)>,
     /// When the blink last changed the colour (see [`light::APART`]).
     changed: Option<Instant>,
     /// What is shown instead of the driving, since when, and whether in its second half.
@@ -204,6 +206,7 @@ impl Out {
             blink: None,
             tint: None,
             flat: None,
+            full: None,
             changed: None,
             alert: None,
             waits: false,
@@ -498,7 +501,18 @@ impl Out {
             self.blink = None;
             return None;
         }
-        let p = if by.level == 0 || !by.fresh { None } else { light::pedal(&by.now, self.blink.map(|b| b.pedal)) };
+        let p = if by.level == 0 || !by.fresh { None } else { light::pedal(&by.now, self.full.map(|f| f.0)) };
+        self.full = p.map(|p| match self.full {
+            Some((was, since)) if was == p => (was, since),
+            _ => (p, by.at),
+        });
+        // In the air the throttle is full for most of the way.
+        let p = p.filter(|_| match by.look.air {
+            _ if !matches!(by.now.kind, crate::ride::Kind::Plane | crate::ride::Kind::Helicopter) => true,
+            0 => false,
+            1 => self.full.is_none_or(|(_, since)| by.at.saturating_duration_since(since) < light::FEW),
+            _ => true,
+        });
         // The engine's speed shown: full gas is no news beside it. The brake comes first.
         let p = p.filter(|p| *p != Pedal::Gas || rev.is_none());
         let shift = light::shift(rev, self.blink.is_some_and(|b| b.pedal == Pedal::Shift));
@@ -1862,6 +1876,16 @@ mod tests {
             assert_eq!(colours(&r), [[10, 20, 30]], "{len}: theirs, once");
             all.extend(r);
             assert!(all.windows(2).all(|w| w[1].0 - w[0].0 >= 215), "{len}: {:?}", all.iter().map(|a| a.0).collect::<Vec<_>>());
+            // In the air three times, then not again until let go; or not at all.
+            let mut out = lit_pad(id, len, c);
+            let fly = |ms| By { now: feel::Now { kind: crate::ride::Kind::Plane, ..full(0).now }, ..gas(ms) };
+            let few = [[0, 255, 0], [0; 3], [0, 255, 0], [0; 3], [0, 255, 0], [0; 3], [10, 20, 30]];
+            assert_eq!(colours(&sent(&mut out, 0, 5000, fly)), few, "{len}");
+            assert!(sent(&mut out, 5000, 6000, |ms| let_go(fly(ms))).is_empty());
+            assert_eq!(colours(&sent(&mut out, 6000, 9000, fly)), few, "{len}: again");
+            let mut out = lit_pad(id, len, c);
+            assert!(sent(&mut out, 0, 2000, |ms| By { look: light::Look { air: 0, ..look }, ..fly(ms) }).is_empty());
+            assert!(sent(&mut out, 2000, 7000, |ms| By { look: light::Look { air: 2, ..look }, ..fly(ms) }).len() > 15);
             // A bar the layer keeps black blinks too, and is black again.
             let mut out = lit_pad(id, len, c);
             out.note([0; 3]);

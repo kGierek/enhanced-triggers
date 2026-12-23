@@ -115,6 +115,7 @@ pub(crate) const LIGHT_BASE: usize = 86;
 pub(crate) const LIGHT_BAR: usize = 87;
 pub(crate) const STARS: usize = 88;
 pub(crate) const STICKY: usize = 89;
+pub(crate) const AIR_LIGHT: usize = 90;
 
 /// As `light::PALETTE`.
 const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "off"];
@@ -122,7 +123,7 @@ const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "lime", "green", "min
 const LIGHTS: &[&str] = &["low health", "police chase", "flashlight", "driving"];
 const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "off"];
 
-pub(crate) const CHOICES: [Choice; 90] = [
+pub(crate) const CHOICES: [Choice; 91] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -196,7 +197,7 @@ pub(crate) const CHOICES: [Choice; 90] = [
         "At full gas or full brake the light bar blinks in your launcher's own colour, and gets it back as you let go. Light: it dims. Strong: it goes dark."),
     choice("check_updates", "Check for updates", SWITCH, 1,
         "At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game."),
-    choice("rpm_light", "Engine speed: light bar", &["off", "shift light", "colours", "both"], 0,
+    choice("rpm_light", "Engine speed: light bar", &["off", "shift light", "colours", "both"], 2,
         "By the engine's speed. Shift light: it blinks red near the redline, while there is a gear to shift up to. Colours: from green to red. Both: the two together."),
     choice("gas_light_colour", "Full gas: colour", WITH_LAUNCHER, 0, "The colour it blinks in. Launcher's: the one your launcher shows."),
     choice("brake_light_colour", "Full brake: colour", WITH_LAUNCHER, 0, "The colour it blinks in. Launcher's: the one your launcher shows."),
@@ -204,22 +205,23 @@ pub(crate) const CHOICES: [Choice; 90] = [
     choice("revs_low_colour", "Low revs: colour", COLOUR_NAMES, 4, "The bar goes from the first of these three colours by the second to the third as the engine speeds up."),
     choice("revs_middle_colour", "Middle revs: colour", COLOUR_NAMES, 2, "The bar goes from the first of these three colours by the second to the third as the engine speeds up."),
     choice("revs_high_colour", "Near the redline: colour", COLOUR_NAMES, 0, "The bar goes from the first of these three colours by the second to the third as the engine speeds up."),
-    choice("shift_light_blink", "Shift light: blink", &["light", "strong"], 1, "Light: it dims between the flashes. Strong: it goes dark."),
-    choice("low_health_light", "Low health: light bar pulses", &["off", "under 20%", "under 30%", "under 40%"], 0, "The bar pulses slowly while your health is under this share of its full amount. On its own it heals to about 50%."),
+    choice("shift_light_blink", "Shift light: blink", &["light", "strong"], 0, "Light: it dims between the flashes. Strong: it goes dark."),
+    choice("low_health_light", "Low health: light bar pulses", &["off", "under 20%", "under 30%", "under 40%"], 1, "The bar pulses slowly while your health is under this share of its full amount. On its own it heals to about 50%."),
     choice("low_health_colour", "Low health: colour", COLOUR_NAMES, 0, "The colour it pulses in."),
     choice("police_light", "Police chase: light bar", SWITCH, 0, "Two colours in turn, like their lights: a few quick ones as it begins, then slower, and slower still while they have lost you."),
     choice("police_first_colour", "First colour", COLOUR_NAMES, 0, "The two colours in turn while the police are after you."),
     choice("police_second_colour", "Second colour", COLOUR_NAMES, 8, "The two colours in turn while the police are after you."),
-    choice("flashlight_light", "Flashlight: light bar", SWITCH, 0, "The bar shines steadily while your flashlight is on."),
+    choice("flashlight_light", "Flashlight: light bar", SWITCH, 1, "The bar shines steadily while your flashlight is on."),
     choice("flashlight_colour", "Flashlight: colour", COLOUR_NAMES, 12, "The colour while your flashlight is on."),
     choice("light_priority_1", "1st place", LIGHTS, 0, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
     choice("light_priority_2", "2nd place", LIGHTS, 1, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
     choice("light_priority_3", "3rd place", LIGHTS, 2, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
     choice("light_priority_4", "4th place", LIGHTS, 3, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
     choice("light_bar_colour", "Default colour", WITH_LAUNCHER, 0, "What the bar shows while no effect does. Launcher's: the one your launcher shows."),
-    choice("light_bar", "Light bar", &["on", "launcher's", "off"], 0, "On: the effects below. Launcher's: this mod leaves the bar alone. Off: always dark. The last two whatever is chosen below."),
+    choice("light_bar", "Light bar", &["on", "launcher's", "off"], 1, "On: the effects below. Launcher's: this mod leaves the bar alone. Off: always dark. The last two whatever is chosen below."),
     choice("wanted_stars", "Wanted stars: small lights", SWITCH, 0, "The five small white lights under the touchpad show the stars; with six, the middle one blinks. All blink while the police have lost you."),
     choice("sticky_bomb_button", "Sticky bomb: R2 button", SWITCH, 1, "Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring."),
+    choice("full_throttle_light_air", "In the air: blink", &["off", "short", "constant"], 1, "At full throttle in planes and helicopters. Short: it blinks three times, then not again until you let go."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -400,6 +402,7 @@ pub(crate) fn light_look() -> crate::light::Look {
     crate::light::Look {
         gas: or_theirs(LIGHT_GAS),
         brake: or_theirs(LIGHT_BRAKE),
+        air: value(AIR_LIGHT),
         shift: of(LIGHT_SHIFT),
         shift_level: value(SHIFT_BLINK) + 1,
         revs: [of(LIGHT_LOW), of(LIGHT_MIDDLE), of(LIGHT_HIGH)],
@@ -463,7 +466,7 @@ pub(crate) enum Mark {
 /// What each release added or changed against the one before (0.2.5 against
 /// 0.2.4), oldest first. An ini written by an older version than the release
 /// shows the mark; a first start shows none.
-const MARKS: [(usize, Mark, &str); 30] = [
+const MARKS: [(usize, Mark, &str); 31] = [
     (GAS, Mark::Changed, "0.2.5"),
     (BOAT_GAS, Mark::Changed, "0.2.5"),
     (REV_LIMIT, Mark::New, "0.2.5"),
@@ -494,6 +497,7 @@ const MARKS: [(usize, Mark, &str); 30] = [
     (LIGHT_BAR, Mark::New, "0.2.5"),
     (STARS, Mark::New, "0.2.5"),
     (STICKY, Mark::New, "0.2.5"),
+    (AIR_LIGHT, Mark::New, "0.2.5"),
 ];
 
 /// Marked and not looked at in the menu yet: the ini's `unseen`.
@@ -763,6 +767,7 @@ mod tests {
         assert_eq!((options().brake, style()), (3, Style::Game));
         reset();
         // The light bar's blink: off by default, and kept.
+        lit();
         assert_eq!(pedal_light(), 0);
         step(PEDAL_LIGHT, -1);
         let kept = text();
@@ -784,18 +789,28 @@ mod tests {
         }
     }
 
+    /// The light bar on, and none of its effects.
+    fn lit() {
+        reset();
+        for i in [LIGHT_BAR, RPM_LIGHT, WEAK_LIGHT, TORCH_LIGHT] {
+            VALUES[i].store(0, Relaxed);
+        }
+    }
+
     #[test]
     fn the_light_bars_colours_are_the_ones_chosen() {
         use crate::light::{Look, PALETTE};
         assert_eq!(COLOUR_NAMES.len(), PALETTE.len());
         reset();
-        assert_eq!(light_look(), Look::default());
+        lit();
+        // The blink of the shift light only dims by default.
+        assert_eq!(light_look(), Look { shift_level: 1, ..Look::default() });
         read("gas_light_colour = green\r\nbrake_light_colour = white\r\nshift_light_colour = blue\r\nrevs_low_colour = purple\r\nrevs_high_colour = pink\r\n");
-        assert_eq!(light_look(), Look { gas: Some(PALETTE[4]), brake: Some(PALETTE[12]), shift: PALETTE[8], shift_level: 2, revs: [PALETTE[9], PALETTE[2], PALETTE[11]], ..Look::default() });
+        assert_eq!(light_look(), Look { gas: Some(PALETTE[4]), brake: Some(PALETTE[12]), shift: PALETTE[8], shift_level: 1, revs: [PALETTE[9], PALETTE[2], PALETTE[11]], ..Look::default() });
         read("light_bar_colour = off\r\npolice_second_colour = off\r\n");
         assert_eq!((light_look().base, light_look().police[1]), (Some([0; 3]), [0; 3]));
-        read("shift_light_blink = light\r\n");
-        assert_eq!(light_look().shift_level, 1);
+        read("shift_light_blink = strong\r\nfull_throttle_light_air = constant\r\n");
+        assert_eq!((light_look().shift_level, light_look().air), (2, 2));
         reset();
     }
 
@@ -818,15 +833,16 @@ mod tests {
         assert_eq!(order(), [Drive, Police, Torch, Weak]);
         read("light_priority_1 = flashlight\r\n");
         assert_eq!(order(), [Weak, Police, Torch, Drive], "one twice: the default");
-        assert!(!any_light());
-        step(WEAK_LIGHT, 1);
-        assert_eq!((weak_light(), any_light()), (Some(20), true));
+        assert!(!any_light(), "the launcher's, by default");
+        // One switch, and there is something to see.
+        VALUES[LIGHT_BAR].store(0, Relaxed);
+        assert_eq!((weak_light(), torch_light(), rpm_light(), pedal_light(), police_light()), (Some(20), true, 2, 0, false));
         reset();
     }
 
     #[test]
     fn the_whole_light_bar_off_or_the_launchers() {
-        reset();
+        lit();
         for i in [PEDAL_LIGHT, POLICE_LIGHT, TORCH_LIGHT, WEAK_LIGHT, LIGHT_BASE] {
             step(i, 1);
         }
@@ -843,7 +859,7 @@ mod tests {
 
     #[test]
     fn the_light_bar_shows_one_at_a_time() {
-        reset();
+        lit();
         assert!(!step(PEDAL_LIGHT, 1));
         assert!(step(RPM_LIGHT, 1), "the engine's speed on turns the blink off");
         assert_eq!((pedal_light(), rpm_light()), (0, 1));
@@ -864,7 +880,7 @@ mod tests {
     #[test]
     fn new_and_changed_wait_until_seen() {
         let now = || (0..CHOICES.len()).filter(|&i| mark(i).is_some()).collect::<Vec<_>>();
-        let all = vec![GAS, BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY];
+        let all = vec![GAS, BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, AIR_LIGHT];
         let sorted = |mut v: Vec<usize>| { v.sort(); v };
         // A first start: nothing is marked, and the file says what wrote it.
         as_if_loaded(None);
@@ -882,9 +898,9 @@ mod tests {
         // Seen ones stay seen after saving; the others stay marked, the version now 0.2.5.
         assert!(see(GAS) && !see(GAS) && see(PEDAL_LIGHT));
         let kept = text();
-        assert!(kept.contains("\r\nunseen = boat_throttle, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button\r\n"), "{kept}");
+        assert!(kept.contains("\r\nunseen = boat_throttle, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button, full_throttle_light_air\r\n"), "{kept}");
         as_if_saved_and_loaded();
-        assert_eq!(now(), sorted(vec![BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY]));
+        assert_eq!(now(), sorted(vec![BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, AIR_LIGHT]));
         assert_eq!(marked(GAS), Some(Mark::Changed), "seen, still what it is");
         // Written by this version: only what it lists; unknown and unmarked keys are nothing.
         as_if_loaded(Some("version = 0.2.5\r\nunseen = throttle, brake, nonsense\r\n"));

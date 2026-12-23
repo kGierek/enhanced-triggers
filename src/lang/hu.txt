@@ -281,3 +281,6 @@ New options below = Új opciók lent
 New options above = Új opciók fent
 Sticky bomb: R2 button = Tapadóbomba: gomb az R2-n
 Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = Szabad, majd a legvégén kattan, amikor a bomba élesedik; utána az R2 elengedéskor visszanyom, mint egy gomb rugója.
+The light bar is not on: turn it on at the top of its page. = A fénysáv nincs bekapcsolva: kapcsold be az oldala tetején.
+In the air: blink = A levegőben: villogás
+At full throttle in planes and helicopters. Short: it blinks three times, then not again until you let go. = Teljes gázon repülőben és helikopterben. Rövid: háromszor villan, aztán csak akkor újra, ha elengeded.

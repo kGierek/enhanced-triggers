@@ -16,12 +16,16 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Speed limiter notch:** a PS5-style bump in R2's pull, at 30 to 90%, with a tap when you push through it (kickdown), both off by default; also on L2 when reversing and on a motorcycle's grip. In VODKA builds with the PS5 limiter, R2 held at the notch keeps the speed limit
 - **Burnout and jumps:** R2 shakes while the wheels spin in place; after a jump in a car both triggers go free until the wheels touch down, then a short thump
 - **Optional engine effects:** a damaged engine that coughs on the gas, and a buzz when the car reaches its top speed (both off by default)
-- **Light bar at full gas or brake:** it blinks in your launcher's own colour, dimmed or dark, and gets it back as you let go (off by default, on the Light bar page of the menu; only its colour changes; not in the kayak or the inflatables, nor where DualSense PS5 or DualSense+ has the light bar; blue where the launcher sets no colour)
-- **Engine speed on the light bar:** a shift light that blinks red near the redline while there is a gear to shift up to, colours from green to red, or both (off by default, on the Light bar page; wherever the game tells the engine's speed; a boat, a plane or a helicopter has nothing to shift, so there the shift light shines steadily near the redline). The bar shows either this or the blink at full gas or brake: turning one on turns the other off
-- **Police on the light bar:** red and blue in turn: a few quick ones as it begins, then slower, and slower still while they have lost you (off by default)
-- **Wanted stars on the five small lights under the touchpad:** with six, the middle one blinks; all blink while the police have lost you (off by default)
-- **Flashlight and low health on the light bar:** white while your flashlight is on; a slow red pulse under 20, 30 or 40% health (both off by default)
-- **Your own light bar:** thirteen colours, or dark, to choose from for every effect and for the bar without one (by default your launcher's), the order in which the effects come first, and one switch for all of it: on, your launcher's, or always dark
+- **Light bar:** left to your launcher until you turn it on: one switch at the top of its page. Then, out of the box:
+  - **Engine speed:** colours from green to red; or a shift light near the redline while there is a gear to shift up to, or both. A boat, a plane or a helicopter has nothing to shift, so there the shift light shines steadily near the redline
+  - **Flashlight:** white while yours is on. **Low health:** a slow red pulse under 20% (or 30, or 40)
+
+  And off until you choose them:
+  - **Police:** red and blue in turn: a few quick ones as it begins, then slower, and slower still while they have lost you
+  - **Wanted stars** on the five small lights under the touchpad: with six, the middle one blinks; all blink while the police have lost you
+  - **Full gas or brake:** the bar blinks, dimmed or dark; in the air only three times. It takes the place of the engine speed: the bar shows one of the two
+
+  Thirteen colours, or dark, for every effect and for the bar without one, and you choose which effect comes first. Only the lights' colour is changed, never where DualSense PS5 or DualSense+ has the light bar
 - **Motorcycles and bicycles:** a throttle spring on motorcycles, light pedals and a light brake lever on bicycles
 - **Refuelling:** at the pump, R2 buzzes while the petrol flows, and a full tank shuts off with a knock. Instead, R2 can push back like the nozzle's lever (off by default)
 - **Boats:** one light throttle lever on both triggers, ahead on R2 and astern on L2, free for the first half, and a deep engine buzz on R2 at full throttle until the boat is fast; the airboat's long lever gets firmer as you push it; jet skis have a motorcycle's throttle and brake (set on its page), with L2 as the gas when reversing; the kayak gets a gentle push from half on both triggers (the game's own with the boat lever off); in the inflatables R2 throbs while you hold it to paddle, and L2 stays the game's
@@ -34,7 +38,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Update check:** a short notice in the game when a newer version is out (one request to GitHub at start-up; can be turned off)
 - **17 languages:** English, Spanish, Portuguese (Brazil), French, German, Italian, Polish, Czech, Hungarian, Ukrainian, Russian, Turkish, Arabic, Simplified Chinese, Japanese, Korean and Hindi
 
-The mod changes only the triggers, not the vibration motors or the controller's speaker; the light bar and the small lights under the touchpad only when you turn on one of their options.
+The mod changes only the triggers, not the vibration motors or the controller's speaker; the light bar and the small lights under the touchpad only when you turn them on.
 
 ## Install
 

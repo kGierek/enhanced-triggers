@@ -281,3 +281,6 @@ New options below = Nouvelles options en bas
 New options above = Nouvelles options en haut
 Sticky bomb: R2 button = Bombe collante : bouton sur R2
 Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = Libre, puis un clic tout au bout quand la bombe s'arme ; ensuite R2 repousse le doigt quand vous relâchez, comme le ressort d'un bouton.
+The light bar is not on: turn it on at the top of its page. = La barre lumineuse n'est pas activée : activez-la en haut de sa page.
+In the air: blink = En vol : clignotement
+At full throttle in planes and helicopters. Short: it blinks three times, then not again until you let go. = À pleins gaz en avion et en hélicoptère. Courte : elle clignote trois fois, puis plus rien avant que vous relâchiez.
