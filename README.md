@@ -18,7 +18,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Optional engine effects:** a damaged engine that coughs on the gas, and a buzz when the car reaches its top speed (both off by default)
 - **Light bar at full gas or brake:** it blinks in your launcher's own colour, dimmed or dark, and gets it back as you let go (off by default, on the Light bar page of the menu; only its colour changes; not in planes, helicopters, the kayak or the inflatables, nor where DualSense PS5 or DualSense+ has the light bar; blue where the launcher sets no colour)
 - **Engine speed on the light bar:** a shift light that blinks red near the redline while there is a gear to shift up to, colours from green to red, or both (off by default, on the Light bar page; cars and motorcycles). The bar shows either this or the blink at full gas or brake: turning one on turns the other off
-- **Police on the light bar:** red and blue in turn while they see you, only red, blinking slower, while you are wanted but out of their sight (off by default)
+- **Police on the light bar:** red and blue in turn while they see you, only red, blinking slower, while they search for you, and two red flashes as you become wanted (off by default)
 - **Flashlight and low health on the light bar:** white while your flashlight is on; a slow red pulse under 20, 30 or 40% health (both off by default)
 - **Your own light bar:** nine colours to choose from for every effect and for the bar without one (by default your launcher's), and the order in which the effects come first
 - **Motorcycles and bicycles:** a throttle spring on motorcycles, light pedals and a light brake lever on bicycles

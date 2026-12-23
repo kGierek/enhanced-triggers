@@ -248,7 +248,7 @@ The bar pulses slowly while your health is under this share of its full amount. 
 Low health: colour = Mało zdrowia: kolor
 The colour it pulses in. = Kolor, w którym pulsuje.
 Police chase: light bar = Pościg: pasek świetlny
-While the police see you, two colours in turn, like their lights. Wanted but out of their sight: one colour, blinking slower. = Gdy policja cię widzi: dwa kolory na zmianę, jak kogut. Gdy cię szuka, ale nie widzi: jeden kolor, miga wolniej.
+The police see you: two colours in turn, like their lights. They search for you: one colour, blinking slower. It flashes twice as you become wanted. = Policja cię widzi: dwa kolory na zmianę, jak kogut. Szuka cię: jeden kolor, miga wolniej. Gdy zaczynają cię szukać, dwa krótkie błyski.
 Seen: first colour = Widzą cię: pierwszy kolor
 Seen: second colour = Widzą cię: drugi kolor
 The two colours in turn while the police see you. = Dwa kolory na zmianę, gdy policja cię widzi.

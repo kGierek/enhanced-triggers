@@ -83,6 +83,8 @@ pub(crate) const EFFECTS: [Effect; 4] = [Effect::Weak, Effect::Police, Effect::T
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Alert {
     Weak,
+    /// Wanted from now on: two flashes.
+    Reported,
     /// The police see the player.
     Chase,
     /// The police are searching for the player.
@@ -97,6 +99,7 @@ impl Alert {
             Effect::Weak => seen.weak.then_some(Alert::Weak),
             Effect::Police => match seen.police {
                 Police::None => None,
+                Police::Reported => Some(Alert::Reported),
                 Police::See => Some(Alert::Chase),
                 Police::Search => Some(Alert::Search),
             },
@@ -108,7 +111,7 @@ impl Alert {
     /// How long each half lasts; None: it has no halves. Never under [`APART`].
     pub fn half(self) -> Option<Duration> {
         match self {
-            Alert::Chase => Some(Duration::from_millis(250)),
+            Alert::Chase | Alert::Reported => Some(Duration::from_millis(250)),
             Alert::Search => Some(Duration::from_millis(500)),
             Alert::Weak | Alert::Torch => None,
         }
@@ -118,8 +121,8 @@ impl Alert {
     pub fn colour(self, look: &Look, second: bool, since: Duration) -> [u8; 3] {
         match self {
             Alert::Chase => look.police[usize::from(second)],
-            Alert::Search if second => [0; 3],
-            Alert::Search => look.search,
+            Alert::Search | Alert::Reported if second => [0; 3],
+            Alert::Search | Alert::Reported => look.search,
             Alert::Torch => look.torch,
             Alert::Weak => pulse(look.weak, since),
         }
@@ -306,7 +309,7 @@ mod tests {
         for p in [Pedal::Gas, Pedal::Brake, Pedal::Shift] {
             assert!(half(p) >= APART);
         }
-        for a in [Alert::Chase, Alert::Search] {
+        for a in [Alert::Chase, Alert::Search, Alert::Reported] {
             assert!(a.half().unwrap() >= APART);
         }
         // A flash is two changes: dark and back.

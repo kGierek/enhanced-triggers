@@ -1594,6 +1594,10 @@ mod tests {
             let r = sent(&mut out, 2600, 4000, idle);
             assert_eq!(colours(&r), [[10, 20, 30]], "{len}: theirs, once");
             assert!(all.windows(2).all(|w| w[1].0 - w[0].0 >= 215), "{len}: {:?}", all.iter().map(|a| a.0).collect::<Vec<_>>());
+            // Wanted from now on: two flashes, then theirs again.
+            let mut out = lit_pad(id, len, c);
+            let r = sent(&mut out, 0, 2000, |ms| By { seen: Seen { police: if ms < 950 { Police::Reported } else { Police::None }, ..Seen::default() }, ..idle(ms) });
+            assert_eq!(colours(&r), [red, dark, red, dark, [10, 20, 30]], "{len}");
             // Full gas under the flashlight, as the order has it.
             let mut out = lit_pad(id, len, c);
             let both = |ms| By { seen: torch(0).seen, ..full(ms) };

@@ -205,7 +205,7 @@ pub(crate) const CHOICES: [Choice; 88] = [
     choice("shift_light_blink", "Shift light: blink", &["light", "strong"], 1, "Light: it dims between the flashes. Strong: it goes dark."),
     choice("low_health_light", "Low health: light bar pulses", &["off", "under 20%", "under 30%", "under 40%"], 0, "The bar pulses slowly while your health is under this share of its full amount. On its own it heals to about 50%."),
     choice("low_health_colour", "Low health: colour", COLOUR_NAMES, 0, "The colour it pulses in."),
-    choice("police_light", "Police chase: light bar", SWITCH, 0, "While the police see you, two colours in turn, like their lights. Wanted but out of their sight: one colour, blinking slower."),
+    choice("police_light", "Police chase: light bar", SWITCH, 0, "The police see you: two colours in turn, like their lights. They search for you: one colour, blinking slower. It flashes twice as you become wanted."),
     choice("police_first_colour", "Seen: first colour", COLOUR_NAMES, 0, "The two colours in turn while the police see you."),
     choice("police_second_colour", "Seen: second colour", COLOUR_NAMES, 5, "The two colours in turn while the police see you."),
     choice("police_search_colour", "Searched for: colour", COLOUR_NAMES, 0, "The colour while you are wanted but out of their sight."),

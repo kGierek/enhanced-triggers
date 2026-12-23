@@ -187,7 +187,7 @@ pub(crate) const LATER: &[&str] = &[
     "Low health: colour",
     "The colour it pulses in.",
     "Police chase: light bar",
-    "While the police see you, two colours in turn, like their lights. Wanted but out of their sight: one colour, blinking slower.",
+    "The police see you: two colours in turn, like their lights. They search for you: one colour, blinking slower. It flashes twice as you become wanted.",
     "Seen: first colour",
     "Seen: second colour",
     "The two colours in turn while the police see you.",

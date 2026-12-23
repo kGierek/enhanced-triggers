@@ -24,6 +24,8 @@ const MAX_HEALTH: u64 = 0x92E8_F3C3_EA28_A89F;
 pub(crate) enum Police {
     #[default]
     None,
+    /// Wanted, the police not there yet: told once, for [`TOLD`].
+    Reported,
     /// They see the player.
     See,
     /// Wanted, but out of their sight.
@@ -43,10 +45,9 @@ fn police(wanted: i32, evasion: Option<i32>, was: Police) -> Police {
     match evasion {
         _ if !(1..=6).contains(&wanted) => Police::None,
         None | Some(1) => Police::See,
-        // Only reported: nothing, so that their lights come with them.
-        Some(0) => Police::None,
+        Some(0) => Police::Reported,
         Some(3) => Police::Search,
-        Some(_) if was != Police::None => was,
+        Some(_) if matches!(was, Police::See | Police::Search) => was,
         Some(_) => Police::Search,
     }
 }
@@ -56,12 +57,18 @@ fn weak(health: i32, max: i32, limit: i32, was: bool) -> bool {
     health > 0 && max > 0 && i64::from(health) * 100 < i64::from(max) * i64::from(limit + if was { 5 } else { 0 })
 }
 
-/// Bits: 1 and 2 the police (see, search), 4 the flashlight, 8 weak; when it was read (ms).
+/// How long the news of being wanted is shown (ms): two flashes. Then nothing, so that
+/// the police's lights come with the police.
+const TOLD: u64 = 950;
+/// When it came.
+static REPORTED_AT: AtomicU64 = AtomicU64::new(0);
+
+/// Bits: 1 and 2 the police (1 see, 2 search, 3 only reported), 4 the flashlight, 8 weak; when it was read (ms).
 static SEEN: AtomicU8 = AtomicU8::new(0);
 static READ_AT: AtomicU64 = AtomicU64::new(0);
 
 fn unpack(bits: u8) -> Seen {
-    Seen { police: match bits & 3 { 1 => Police::See, 2 => Police::Search, _ => Police::None }, torch: bits & 4 != 0, weak: bits & 8 != 0 }
+    Seen { police: match bits & 3 { 1 => Police::See, 2 => Police::Search, 3 => Police::Reported, _ => Police::None }, torch: bits & 4 != 0, weak: bits & 8 != 0 }
 }
 
 fn ticks() -> u64 {
@@ -77,7 +84,11 @@ pub(crate) fn now() -> Seen {
     }
     let seen = unpack(SEEN.load(Relaxed));
     Seen {
-        police: if settings::police_light() { seen.police } else { Police::None },
+        police: match seen.police {
+            Police::Reported if ticks().saturating_sub(REPORTED_AT.load(Relaxed)) >= TOLD => Police::None,
+            police if settings::police_light() => police,
+            _ => Police::None,
+        },
         torch: seen.torch && settings::torch_light(),
         weak: seen.weak && settings::weak_light().is_some(),
     }
@@ -103,7 +114,12 @@ pub(crate) fn poll(api: &Api) {
     if chase {
         let wanted = ask(WANTED, &[a, b]).unwrap_or(0);
         let evasion = if wanted > 0 { ask(EVASION, &[a, b, 0, 0]) } else { None };
-        bits |= match police(wanted, evasion, old.police) { Police::None => 0, Police::See => 1, Police::Search => 2 };
+        let now = police(wanted, evasion, old.police);
+        // Not on losing them after a chase, should that ever read so.
+        if now == Police::Reported && old.police != Police::Reported {
+            REPORTED_AT.store(if old.police == Police::None { at } else { 0 }, Relaxed);
+        }
+        bits |= match now { Police::None => 0, Police::See => 1, Police::Search => 2, Police::Reported => 3 };
     }
     if torch && ask(FLASHLIGHT, &[a, b]).is_some_and(|v| v & 0xFF == 1) {
         bits |= 4;
@@ -137,9 +153,9 @@ mod tests {
             was = police(wanted, Some(evasion), was);
             all.push(was);
         }
-        use Police::{None as N, Search as L, See as S};
-        assert_eq!(all, [N, N, L, L, S, S, L, L, S, L, N]);
-        assert_eq!((police(2, None, N), police(-1, None, N), police(2, Some(2), N)), (S, N, L));
+        use Police::{None as N, Reported as R, Search as L, See as S};
+        assert_eq!(all, [N, R, L, L, S, S, L, L, S, L, N]);
+        assert_eq!((police(2, None, N), police(-1, None, N), police(2, Some(2), N), police(2, Some(2), R)), (S, N, L, L));
     }
 
     #[test]
