@@ -241,6 +241,13 @@ const CAMERAS: [u64; 2] = [0xB7CB_1BED_799F_158E, 0x7989_721D_EFD1_FBB7];
 /// It is waited for so long (ms) and no longer: a scene's camera is none of its business.
 const AWAITED: u64 = 15_000;
 
+/// Whether anything shown now would go unseen: the game is loading, a switch is in progress or the
+/// screen is dark; or, where the `camera` counts, the player's camera is not active yet.
+pub(crate) fn away(api: &Api, camera: bool) -> bool {
+    let tells = |id: &u64| api.has(*id) && api.ask(*id, &[0])[0] as i32 & 0xFF != 0;
+    TAKEN.iter().any(tells) || camera && !CAMERAS.iter().any(tells)
+}
+
 /// The character currently played, and whether it has changed: `was` is the last known one, None
 /// where any character counts as a change.
 fn switched(was: Option<bool>, now: u32) -> (Option<bool>, bool) {

@@ -191,6 +191,11 @@ pub(crate) fn parse(tag: &str) -> Option<[u32; 3]> {
     parts.next().is_none().then_some(out)
 }
 
+/// How long, counted from the first frame, the notice waits for the camera to be the player's (ms):
+/// the script also runs while the game is loading, and it takes 21 s until the player is present
+/// (from in-game logs).
+const CAMERA_FOR: u64 = 180_000;
+
 /// When the notice may be shown: well into the game, with the script running steadily.
 #[derive(Default)]
 struct Gate {
@@ -201,11 +206,12 @@ struct Gate {
 }
 
 impl Gate {
-    /// From each frame: whether the time has come (the player and the menu aside).
-    fn tick(&mut self, ms: u64) -> bool {
+    /// Called every frame: whether the notice is due (regardless of the player and the menu).
+    /// `away`: the notice would not be visible now.
+    fn tick(&mut self, ms: u64, away: bool) -> bool {
         if self.first == 0 {
             (self.first, self.steady) = (ms, ms);
-        } else if ms.saturating_sub(self.last) > 400 {
+        } else if away || ms.saturating_sub(self.last) > 400 {
             // Held (the pause menu, a loading screen): steady from now on.
             self.steady = ms;
         }
@@ -230,7 +236,10 @@ fn mark() {
 pub(crate) fn poll(api: &Api) {
     let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
     // SAFETY: a plain query.
-    let ready = pending.gate.tick(unsafe { GetTickCount64() });
+    let ms = unsafe { GetTickCount64() };
+    // The game is asked only where there is something to tell.
+    let away = pending.notice.is_some() && crate::watch::away(api, ms.saturating_sub(pending.gate.first) < CAMERA_FOR);
+    let ready = pending.gate.tick(ms, away);
     let outcome = match OUTCOME.try_lock() {
         Ok(mut o) => o.take(),
         Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner().take(),
@@ -240,6 +249,8 @@ pub(crate) fn poll(api: &Api) {
         Some(Outcome::Newer(v)) => {
             api.log(&format!("{}: update available: {v} (installed: v{VERSION})", crate::NAME));
             pending.notice = Some(v);
+            // From the next frame on: by then it is known whether the notice would be visible.
+            return;
         }
         Some(Outcome::Current) => {
             api.log(&format!("{}: up to date", crate::NAME));
@@ -344,33 +355,42 @@ mod tests {
     fn the_notice_waits_for_a_steady_game() {
         let mut g = Gate::default();
         let mut ms = 1_000;
-        assert!(!g.tick(ms));
+        assert!(!g.tick(ms, false));
         // 20 s of frames at 30 ms: not before.
         while ms < 1_000 + 19_980 {
             ms += 30;
-            assert!(!g.tick(ms), "{ms}");
+            assert!(!g.tick(ms, false), "{ms}");
         }
         ms += 30;
-        assert!(g.tick(ms), "20 s in, steady all along");
+        assert!(g.tick(ms, false), "20 s in, steady all along");
         // Paused for a second: 10 s steady again first.
         ms += 1_000;
-        assert!(!g.tick(ms));
+        assert!(!g.tick(ms, false));
         let held = ms;
         while ms < held + 9_990 {
             ms += 30;
-            assert!(!g.tick(ms), "{ms}");
+            assert!(!g.tick(ms, false), "{ms}");
         }
         ms += 30;
-        assert!(g.tick(ms));
+        assert!(g.tick(ms, false));
         // A long load early on: 20 s from the first frame are not enough alone.
         let mut g = Gate::default();
-        assert!(!g.tick(1));
-        assert!(!g.tick(15_001), "a gap");
+        assert!(!g.tick(1, false));
+        assert!(!g.tick(15_001, false), "a gap");
         let mut ms = 15_001;
         while ms < 24_981 {
             ms += 20;
-            assert!(!g.tick(ms), "{ms}");
+            assert!(!g.tick(ms, false), "{ms}");
         }
-        assert!(g.tick(25_001), "10 s steady, 25 s in");
+        assert!(g.tick(25_001, false), "10 s steady, 25 s in");
+        // The script runs steadily while the game loads: 10 s from when the notice would be visible.
+        let mut g = Gate::default();
+        for ms in (1..40_000).step_by(20) {
+            assert!(!g.tick(ms, true), "{ms}");
+        }
+        for ms in (40_001..49_980).step_by(20) {
+            assert!(!g.tick(ms, false), "{ms}");
+        }
+        assert!(g.tick(50_001, false));
     }
 }
