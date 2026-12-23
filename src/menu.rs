@@ -1233,6 +1233,20 @@ mod tests {
         }
         waits_for(15, s::BEACON, "Does nothing until a row above is set to: beacon");
         waits_for(14, s::STORM_DARK, "Does nothing until this is on: Default colour");
+        // The character's colour in place of the default one: a storm darkens that too. It needs
+        // one of the two.
+        settings::step(s::STAYS, 1);
+        works(14, s::STORM_DARK);
+        works(23, s::STAYS);
+        for i in [s::JASON, s::LUCIA] {
+            while usize::from(settings::value(i)) != CHOICES[i].choices.len() - 1 {
+                settings::step(i, 1);
+            }
+        }
+        waits_for(23, s::STAYS, "Does nothing until this is on: Switch to Jason: colour");
+        settings::to_default(s::JASON);
+        works(23, s::STAYS);
+        [s::JASON, s::LUCIA, s::STAYS, s::STORM_DARK].iter().for_each(|&i| { settings::to_default(i); });
         for i in [s::SHIFT_BLINK, s::LIGHT_SHIFT, s::LIGHT_LOW, s::LIGHT_MIDDLE, s::LIGHT_HIGH] {
             works(9, i);
         }

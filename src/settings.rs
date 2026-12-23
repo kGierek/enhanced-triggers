@@ -372,8 +372,10 @@ pub(crate) fn needs(i: usize) -> Option<usize> {
         POLICE_FIRST | POLICE_SECOND => (value(POLICE_LIGHT) != 0, POLICE_LIGHT),
         TORCH_COLOUR => (value(TORCH_LIGHT) != 0, TORCH_LIGHT),
         WATER_COLOUR | WATER_SWIM | WATER_BOAT => (value(WATER_LIGHT) != 0, WATER_LIGHT),
-        // What a storm darkens: the default colour, and the water's at the surface.
-        STORM_DARK => (has_colour(LIGHT_BASE) || value(WATER_LIGHT) != 0 && (value(WATER_SWIM) != 0 || value(WATER_BOAT) != 0), LIGHT_BASE),
+        STAYS => (has_colour(JASON) || has_colour(LUCIA), JASON),
+        // What a storm darkens: the default colour or the one that stays in its place, and the
+        // water's at the surface.
+        STORM_DARK => (has_colour(LIGHT_BASE) || value(STAYS) != 0 && (has_colour(JASON) || has_colour(LUCIA)) || value(WATER_LIGHT) != 0 && (value(WATER_SWIM) != 0 || value(WATER_BOAT) != 0), LIGHT_BASE),
         _ => return None,
     };
     (!works).then_some(other)

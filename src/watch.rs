@@ -235,19 +235,14 @@ pub(crate) fn lucia() -> Option<bool> {
 const TAKEN: [u64; 5] = [LOADS, 0xAD68_86E2_12DF_34E0, 0x20D0_07B8_0AB8_D37F, 0x005D_10DB_F313_339C, SWITCHES];
 const LOADS: u64 = 0x6F9A_64F3_8E2B_40A7;
 
-/// The player's camera is active again: on foot, or in a vehicle. Over a long distance that is 8 s
-/// after the switch itself (in-game log). Queried for one minute only: other cameras are out of scope.
+/// The player's camera is active again: on foot, or in a vehicle. That is up to 9 s after the last
+/// of [`TAKEN`] (in-game logs: 8.3 over a long distance, 6.9 after a load, 8.8 after a death).
 const CAMERAS: [u64; 2] = [0xB7CB_1BED_799F_158E, 0x7989_721D_EFD1_FBB7];
-
-/// Time from which the switch counts: the current time while the player is still in transition (or the
-/// script did not run), if its colour was still on at the last check and it is under five minutes old.
-fn counts_from(from: u64, began: u64, last: u64, at: u64, taken: bool) -> u64 {
-    let held = taken || at.saturating_sub(last) > 500;
-    if held && from != 0 && last.saturating_sub(from) < crate::light::WHO && at.saturating_sub(began) < 300_000 { at } else { from }
-}
+/// It is waited for so long (ms) and no longer: a scene's camera is none of its business.
+const AWAITED: u64 = 15_000;
 
 /// The character currently played, and whether it has changed: `was` is the last known one, None
-/// while the game is loading.
+/// where any character counts as a change.
 fn switched(was: Option<bool>, now: u32) -> (Option<bool>, bool) {
     let now = match now {
         JASON_IS => Some(false),
@@ -257,6 +252,51 @@ fn switched(was: Option<bool>, now: u32) -> (Option<bool>, bool) {
     (now.or(was), now.is_some() && now != was)
 }
 
+/// The character switched to, and the time from which that character's colour counts.
+struct Switch {
+    /// The last one known: Lucia, or Jason.
+    played: Option<bool>,
+    loads: bool,
+    died: bool,
+    /// Time of the switch to this character; time from which its colour counts (for another
+    /// [`crate::light::WHO`]); time of the last check; time when the game last reported a transition (ms).
+    began: u64,
+    from: u64,
+    last: u64,
+    told: u64,
+    /// The transition is complete: the colour is no longer held, and nothing more is queried.
+    there: bool,
+}
+
+impl Switch {
+    const NEW: Switch = Switch { played: None, loads: false, died: false, began: 0, from: 0, last: 0, told: 0, there: true };
+
+    /// At `at` the character played is `now`. Its colour begins when it is switched to, when a save is
+    /// loaded (not earlier: until then it may still be the previous character), and on a respawn after
+    /// death: returns which of these, if any. The colour counts from the moment the transition is
+    /// complete: no longer `taken`, and the player's `camera` active. Both are queried only until then.
+    fn step(&mut self, at: u64, now: u32, died: bool, loads: bool, taken: impl Fn() -> bool, camera: impl Fn() -> bool) -> Option<&'static str> {
+        let loaded = std::mem::replace(&mut self.loads, loads) && !loads;
+        let back = std::mem::replace(&mut self.died, died) && !died;
+        let (played, news) = switched(if loaded || back { None } else { self.played }, now);
+        self.played = played;
+        if news {
+            (self.began, self.from, self.told, self.there) = (at, at, at, false);
+        } else if !self.there {
+            // The script stands still at times as the game loads.
+            if at.saturating_sub(self.last) > 500 || taken() {
+                self.told = at;
+            }
+            self.there = at.saturating_sub(self.began) >= 300_000 || self.told != at && (at.saturating_sub(self.told) >= AWAITED || camera());
+            if !self.there {
+                self.from = at;
+            }
+        }
+        self.last = at;
+        news.then_some(if back { "back after his death" } else if loaded { "a save is loaded" } else { "switched to" })
+    }
+}
+
 /// (ped) -> the state of the ped's interaction with an item (u32). The states of a joint, in the
 /// order observed in game. Without `smoke_joint_discard` (0x79EEBF15), in which the joint is thrown away.
 const ITEM_STATE: u64 = 0x390A_1492_955C_235D;
@@ -264,25 +304,6 @@ const JOINT: [u32; 5] = [0x6130_5CC2, 0x0EE3_098C, 0x1AF2_1F22, 0xB7FA_B75E, 0x8
 /// Cocaine, from the same log: it works about 3 s after this begins.
 const COCAINE: u32 = 0x14E9_486F;
 static TAKES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// The title's byte of whether a focus boost is on: `_SET_PLAYER_SPECIAL_ABILITY_BOOST_ACTIVE`
-/// keeps it there (before it those of the health and the stamina), from its code in the title.
-const FOCUS_ON: usize = 0x09E2_4BC3;
-/// Where it does, as a check of the version: `cmp byte [rip + ..], 0`.
-const FOCUS_CODE: (usize, [u8; 7]) = (0x044F_B8CF, [0x80, 0x3D, 0xED, 0x92, 0x92, 0x05, 0x00]);
-
-fn focus_marked() -> bool {
-    /// 0: not looked at yet; 1: another version of the title.
-    static AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let base = crate::title::base();
-    if base != 0 && AT.load(Relaxed) == 0 {
-        let known = crate::loader::peek::<[u8; 7]>(base + FOCUS_CODE.0) == Some(FOCUS_CODE.1);
-        tracing::info!("light bar: the title's focus boost {}", if known { "can be read" } else { "is not where it was" });
-        AT.store(if known { base + FOCUS_ON } else { 1 }, Relaxed);
-    }
-    let at = Some(AT.load(Relaxed)).filter(|&at| at > 1);
-    at.and_then(crate::loader::peek::<u8>) == Some(1)
-}
-
 /// A drag of it, and `smoke_joint_discard`.
 const DRAG: u32 = 0x1AF2_1F22;
 const DISCARD: u32 = 0x79EE_BF15;
@@ -299,9 +320,9 @@ struct Smoke {
 }
 
 impl Smoke {
-    /// Whether it works, at `timer` of the game.
-    fn step(&mut self, item: u32, timer: u32, who: u8, loads: bool) -> bool {
-        if loads || who != self.who {
+    /// Whether the effect is active at the game's `timer`. `over`: the player died, or another save is loaded.
+    fn step(&mut self, item: u32, timer: u32, who: u8, over: bool) -> bool {
+        if over || who != self.who {
             *self = Smoke { who, puffed: false, until: None };
         }
         match item {
@@ -478,41 +499,20 @@ pub(crate) fn poll(api: &Api) {
             }
         }
     }
-    if who && api.has(WHO) {
-        static PLAYED: Mutex<Option<bool>> = Mutex::new(None);
-        static BEGAN: AtomicU64 = AtomicU64::new(0);
-        static LAST: AtomicU64 = AtomicU64::new(0);
-        let mut played = PLAYED.lock().unwrap_or_else(|e| e.into_inner());
-        // Another save is the same as a switch, whoever is played in it.
-        static LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        let anew = loads && !LOADED.swap(loads, Relaxed);
-        if !loads {
-            LOADED.store(false, Relaxed);
+    let died = (who || shot || death) && ask(IS_DEAD, &[a, b]).is_some_and(|v| v & 0xFF == 1);
+    // Also for the joint: its focus belongs to the character who smoked it.
+    if (who || shot) && api.has(WHO) {
+        static SWITCH: Mutex<Switch> = Mutex::new(Switch::NEW);
+        let mut switch = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
+        let tells = |id: &u64| ask(*id, &[0]).is_some_and(|v| v & 0xFF != 0);
+        let whom = api.ask(WHO, &[0])[0] as u32;
+        let news = switch.step(at, whom, died, loads, || TAKEN.iter().any(tells), || CAMERAS.iter().any(tells));
+        PLAYS.store(switch.played.map_or(0, |lucia| 1 + u8::from(lucia)), Relaxed);
+        if let (Some(lucia), Some(why)) = (switch.played, news) {
+            tracing::info!("light bar: he plays {}: {why}", if lucia { "Lucia" } else { "Jason" });
+            LUCIA.store(lucia, Relaxed);
         }
-        // Alive again after a death: handled in the same way.
-        static DIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        let died = ask(IS_DEAD, &[a, b]).is_some_and(|v| v & 0xFF == 1);
-        let back = DIED.swap(died, Relaxed) && !died;
-        if back {
-            tracing::info!("light bar: he is back after his death");
-        }
-        let (now, news) = switched(if anew || back { None } else { *played }, api.ask(WHO, &[0])[0] as u32);
-        if now != *played {
-            tracing::info!("light bar: he plays {} (a switch under way: {:?})", if now == Some(true) { "Lucia" } else { "Jason" }, ask(SWITCHES, &[0]).map(|v| v & 0xFF));
-        }
-        *played = now;
-        PLAYS.store(now.map_or(0, |lucia| 1 + u8::from(lucia)), Relaxed);
-        if news {
-            LUCIA.store(now == Some(true), Relaxed);
-            SWITCHED_AT.store(at, Relaxed);
-            BEGAN.store(at, Relaxed);
-        } else {
-            let tells = |id: &u64| ask(*id, &[0]).is_some_and(|v| v & 0xFF != 0);
-            let looks = at.saturating_sub(BEGAN.load(Relaxed)) < 60_000 && !CAMERAS.iter().any(tells);
-            let taken = looks || TAKEN.iter().any(tells);
-            SWITCHED_AT.store(counts_from(SWITCHED_AT.load(Relaxed), BEGAN.load(Relaxed), LAST.load(Relaxed), at, taken), Relaxed);
-        }
-        LAST.store(at, Relaxed);
+        SWITCHED_AT.store(switch.from, Relaxed);
     }
     let item = if !loads && (joint || cocaine || shot) { ask(ITEM_STATE, &[a, b]).map_or(0, |v| v as u32) } else { 0 };
     if (cocaine && item == COCAINE) != TAKES.swap(cocaine && item == COCAINE, Relaxed) {
@@ -524,22 +524,13 @@ pub(crate) fn poll(api: &Api) {
         }
     }
     let stamina = shot && !loads && ask(DEPLETION, &[a, b]).is_some_and(|v| (0.0..0.75).contains(&f32::from_bits(v as u32)));
-    // A joint gives focus: detected by the title's own marker or, if that is never seen, by a time
-    // counted from the moment the joint has been smoked.
+    // A joint gives focus: the game does not report that, only that the joint has been smoked.
     static SMOKE: Mutex<Smoke> = Mutex::new(Smoke { who: 0, puffed: false, until: None });
-    let timed = shot && api.has(crate::pace::TIMER) && {
+    let focus = shot && api.has(crate::pace::TIMER) && {
         let timer = api.ask(crate::pace::TIMER, &[])[0] as u32;
-        SMOKE.lock().unwrap_or_else(|e| e.into_inner()).step(item, timer, PLAYS.load(Relaxed), loads)
+        SMOKE.lock().unwrap_or_else(|e| e.into_inner()).step(item, timer, PLAYS.load(Relaxed), loads || died)
     };
-    let marked = shot && !loads && focus_marked();
-    static SEEN_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    static MARKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if marked != MARKED.swap(marked, Relaxed) {
-        tracing::info!("light bar: the title's focus boost {}", if marked { "is on" } else { "is off" });
-    }
-    // Trusted once it was on with a joint: only then it tells when that is over.
-    let trusted = SEEN_ON.fetch_or(marked && timed, Relaxed) || marked;
-    let works = stamina || marked || timed && !trusted;
+    let works = stamina || focus;
     if works && !JOINT.contains(&item) {
         // It works: the joint's own colour does not come back after it.
         SMOKED_AT.store(0, Relaxed);
@@ -547,7 +538,7 @@ pub(crate) fn poll(api: &Api) {
     if works != ADRENALINE.swap(works, Relaxed) {
         tracing::info!("light bar: the boost {}", if works { "works" } else { "is over" });
     }
-    let dead = death && ask(IS_DEAD, &[a, b]).is_some_and(|v| v & 0xFF == 1);
+    let dead = death && died;
     if dead != DEAD.swap(dead, Relaxed) {
         tracing::info!("light bar: the player is {}", if dead { "dead" } else { "back" });
     }
@@ -656,22 +647,78 @@ mod tests {
         assert!([0x6130_5CC2, DRAG].iter().all(|&i| !s.step(i, 1000, 1, false)));
         assert!(s.step(DISCARD, 2000, 1, false) && s.step(DISCARD, 3000, 1, false) && s.step(0, 31_900, 1, false));
         assert!(!s.step(0, 32_000, 1, false) && !s.step(0, 33_000, 1, false));
-        // Another character, and a save loaded: over.
-        for (who, loads) in [(2, false), (1, true)] {
+        // Another character; a save loaded, or the player has died: the effect is over.
+        for (who, over) in [(2, false), (1, true)] {
             let mut s = new();
             s.step(DRAG, 0, 1, false);
-            assert!(s.step(DISCARD, 100, 1, false) && !s.step(0, 200, who, loads));
+            assert!(s.step(DISCARD, 100, 1, false) && !s.step(0, 200, who, over));
         }
     }
 
+    /// When the character's colour is shown (first and last check, ms), checked every 0.1 s until `to`.
+    /// Input as observed in game: the character currently played, dead, loading, in transition, the camera.
+    fn shown(to: u64, tells: impl Fn(u64) -> (u32, bool, bool, bool, bool)) -> Vec<(bool, u64, u64)> {
+        const T0: u64 = 10_000_000;
+        let mut switch = Switch::NEW;
+        let mut all: Vec<(bool, u64, u64)> = Vec::new();
+        for t in (0..to).step_by(100) {
+            let (whom, died, loads, taken, camera) = tells(t);
+            switch.step(T0 + t, whom, died, loads, || taken || loads, || camera);
+            let Some(lucia) = switch.played.filter(|_| switch.from != 0 && crate::light::who_over(T0 + t - switch.from).is_some()) else { continue };
+            match all.last_mut().filter(|l| l.0 == lucia && l.2 + 100 == t) {
+                Some(l) => l.2 = t,
+                None => all.push((lucia, t, t)),
+            }
+        }
+        all
+    }
+
     #[test]
-    fn a_switch_counts_from_when_he_is_there() {
-        assert_eq!(counts_from(1000, 1000, 1100, 1200, false), 1000, "there at once");
-        assert_eq!(counts_from(1000, 1000, 1100, 1200, true), 1200, "on the way");
-        assert_eq!(counts_from(1000, 1000, 1100, 9000, false), 9000, "the script stood still");
-        assert_eq!(counts_from(1000, 1000, 5000, 5100, true), 1000, "over: a dark screen later is something else");
-        assert_eq!(counts_from(300_900, 1000, 301_000, 301_100, true), 300_900, "not for ever");
-        assert_eq!(counts_from(0, 0, 100, 200, true), 0, "never switched");
+    fn whom_he_comes_to_is_shown_until_he_is_there() {
+        let within = |t: u64, spans: &[(u64, u64)]| spans.iter().any(|s| (s.0..s.1).contains(&t));
+        // Game start, Lucia's save: the camera is active for a moment, and again long before the transition ends.
+        let r = shown(40_000, |t| {
+            let camera = t < 2200 || t >= 21_000;
+            (if t < 600 { 0 } else { LUCIA_IS }, false, t < 5000, within(t, &[(5000, 11_300), (18_200, 20_600)]), camera)
+        });
+        assert_eq!(r, [(true, 600, 22_800)]);
+        // Over a long distance: the switch ends 8.3 s before the player's camera is active.
+        let far = |t: u64| (if t < 5000 { LUCIA_IS } else { JASON_IS }, false, false, within(t, &[(1100, 12_100)]), within(t, &[(0, 2200), (20_400, 90_000)]));
+        assert_eq!(shown(60_000, far), [(true, 0, 1900), (false, 5000, 22_200)]);
+        // Close by: at once.
+        assert_eq!(shown(60_000, |t| (if t < 5000 { LUCIA_IS } else { JASON_IS }, false, false, false, true)), [(true, 0, 1900), (false, 5000, 6900)]);
+        // Another save, the same one played: from when it is loaded.
+        let save = |t: u64, whom| (whom, false, within(t, &[(10_000, 22_600)]), within(t, &[(22_600, 23_900), (30_800, 33_200)]), !within(t, &[(20_500, 40_100)]));
+        assert_eq!(shown(60_000, |t| save(t, JASON_IS)), [(false, 0, 1900), (false, 22_600, 41_900)]);
+        // The other one: never first the one from before.
+        assert_eq!(shown(60_000, |t| save(t, if t < 15_000 { JASON_IS } else { LUCIA_IS })), [(false, 0, 1900), (true, 15_000, 41_900)]);
+        // Death and respawn: two dark screens and a scene before the player's camera is active.
+        let r = shown(60_000, |t| (JASON_IS, within(t, &[(10_000, 17_600)]), false, within(t, &[(16_000, 22_100), (29_000, 30_400)]), !within(t, &[(10_100, 17_500), (18_900, 39_100)])));
+        assert_eq!(r, [(false, 0, 1900), (false, 17_600, 40_900)]);
+        // A scene right after it, with a camera of its own: not for as long as that lasts.
+        let r = shown(120_000, |t| (if t < 5000 { LUCIA_IS } else { JASON_IS }, false, false, false, t < 5500));
+        assert_eq!(r, [(true, 0, 1900), (false, 5000, 6900)], "once the camera was his, it is over");
+        let r = shown(120_000, |t| (if t < 5000 { LUCIA_IS } else { JASON_IS }, false, false, false, t < 5000));
+        assert_eq!(r, [(true, 0, 1900), (false, 5000, 5000 + AWAITED + 1800)]);
+        // A dark screen later is something else.
+        assert_eq!(shown(60_000, |t| (JASON_IS, false, false, within(t, &[(3000, 9000)]), true)), [(false, 0, 1900)]);
+    }
+
+    /// The script stood still as the game loaded: it counts from then on.
+    #[test]
+    fn a_look_that_came_late_is_no_end_of_it() {
+        let mut switch = Switch::NEW;
+        let step = |switch: &mut Switch, at, camera| (switch.step(at, LUCIA_IS, false, false, || false, || camera), switch.from);
+        assert_eq!(step(&mut switch, 1000, false), (Some("switched to"), 1000));
+        assert_eq!(step(&mut switch, 1100, false), (None, 1100));
+        assert_eq!(step(&mut switch, 9000, true), (None, 9000));
+        assert_eq!(step(&mut switch, 9100, true), (None, 9000));
+        // Once the transition is complete, a pause does not bring the colour back.
+        assert_eq!(step(&mut switch, 60_000, false), (None, 9000));
+        // Not for ever, whatever the game says.
+        let mut switch = Switch::NEW;
+        let last = (1..5000).map(|n| { switch.step(n * 100, LUCIA_IS, false, false, || true, || false); switch.from }).last();
+        assert_eq!(last, Some(300_000));
     }
 
     #[test]

@@ -178,7 +178,25 @@ impl Alert {
         }
     }
 
-    /// Its colour, in its second half or not, `since` it began, over what was shown before.
+    /// How far it has given way to what comes after it, in tenths.
+    pub fn over(self) -> u8 {
+        match self {
+            Alert::Who(_, over) | Alert::Joint(over) => over,
+            _ => 0,
+        }
+    }
+
+    /// Whether `other` is the same one, however far it has given way.
+    pub fn is(self, other: Alert) -> bool {
+        match (self, other) {
+            (Alert::Who(a, _), Alert::Who(b, _)) => a == b,
+            (Alert::Joint(_), Alert::Joint(_)) => true,
+            _ => self == other,
+        }
+    }
+
+    /// Its colour, in its second half or not, `since` it began, over what was shown before (or,
+    /// where it gives way little by little, what comes after it).
     pub fn colour(self, look: &Look, second: bool, since: Duration, under: [u8; 3]) -> [u8; 3] {
         match self {
             Alert::Begins | Alert::Chase | Alert::Search => look.police[usize::from(second)],
@@ -401,15 +419,16 @@ pub(crate) fn tint(t: f32, revs: [[u8; 3]; 3]) -> [u8; 3] {
     }
 }
 
-/// The five player lights for `stars` (1 to 6), from the left; `since` they are shown so.
-/// Six are all five, the middle one blinking; `lost`: all blink, as the game's do. The
-/// top bit but two (0x20): at once, not faded in.
+/// The five player lights for `stars` (1 to 6), filled from the right as the stars in the game are;
+/// the lowest bit is the leftmost light. `since`: how long they have been shown in this state.
+/// Six stars: all five lights, the middle one blinking; `lost`: all blink, as the stars in the game
+/// do. The third-highest bit (0x20): applied at once, without fade-in.
 pub(crate) fn stars(stars: u8, lost: bool, since: Duration) -> u8 {
     let dark = since.as_millis() / 500 % 2 == 1;
     0x20 | match (stars, dark) {
         (_, true) if lost => 0,
         (6.., true) => 0x1B,
-        (n, _) => (1 << n.min(5)) - 1,
+        (n, _) => 0x1F & !(0x1F >> n.min(5)),
     }
 }
 
@@ -743,9 +762,9 @@ mod tests {
     #[test]
     fn six_stars_on_five_lights() {
         let at = |n, lost, ms| stars(n, lost, Duration::from_millis(ms)) & 0x1F;
-        assert_eq!([1, 2, 3, 4, 5, 6].map(|n| at(n, false, 0)), [1, 3, 7, 15, 31, 31]);
-        assert_eq!([1, 2, 3, 4, 5, 6].map(|n| at(n, false, 500)), [1, 3, 7, 15, 31, 27]);
-        assert_eq!((at(3, true, 499), at(3, true, 500), at(6, true, 600), at(6, true, 1000)), (7, 0, 0, 31));
+        assert_eq!([1, 2, 3, 4, 5, 6].map(|n| at(n, false, 0)), [0b10000, 0b11000, 0b11100, 0b11110, 31, 31], "from the right");
+        assert_eq!([1, 2, 3, 4, 5, 6].map(|n| at(n, false, 500)), [0b10000, 0b11000, 0b11100, 0b11110, 31, 0b11011]);
+        assert_eq!((at(3, true, 499), at(3, true, 500), at(6, true, 600), at(6, true, 1000)), (0b11100, 0, 0, 31));
     }
 
     #[test]

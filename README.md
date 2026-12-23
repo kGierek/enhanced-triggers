@@ -19,10 +19,10 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Light bar:** on from the start, with one switch for all of it: the first option of its page, the third row of the menu. *On:* the effects below; *launcher's:* the mod leaves the bar to your launcher and to other mods; *off:* always dark. Out of the box it shows:
   - **Engine speed** in cars and on motorcycles: a dimmer yellow at low revs, then orange, turning red near the redline, and a shift light there while there is a gear to shift up to (steady in an electric car, which has none); or only one of the two
   - **Police chase:** red and blue in turn: a few quick ones as it begins, then slower, and slower still while they have lost you
-  - **Wanted stars** on the five small lights under the touchpad: with six, the middle one blinks; all blink while the police have lost you
+  - **Wanted stars** on the five small lights under the touchpad, from the right as in the game: with six, the middle one blinks; all blink while the police have lost you
   - **Low health:** a slow red pulse under 40% (or 30, or 20), green for a moment as you are healed to half, and three last heartbeats as you die, each fainter
   - **Adrenaline:** yellow for as long as the shot works
-  - **Joint and cocaine:** green while you smoke, white while you take it, then yellow while it works
+  - **Joint and cocaine:** green while you smoke, white while you take it, then yellow while it works (for a joint that is 30 seconds, as the game does not tell)
   - **Jason and Lucia:** sky blue or pink for a moment when you switch to one of them, load a game or come back after dying; **Keep the colour** lets it stay while nothing else is shown
   - **Flashlight:** white while yours is on
   - **Underwater:** cyan, or another blue, while you dive; if you like, also while you swim at the surface or sit in a boat

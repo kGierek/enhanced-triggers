@@ -574,6 +574,9 @@ impl Out {
 
     /// The colour of `a`, which is shown now.
     fn alarm(&mut self, by: &By, a: light::Alert) -> [u8; 3] {
+        // An alert that fades out gradually fades to what follows it. What was shown before may be the engine
+        // colour of a car the player is no longer in, or the other character's colour, which persists.
+        let next = (a.over() > 0 && self.alert.is_none_or(|(was, ..)| was != a)).then(|| self.driving(by).or(self.bare));
         // The driving's is over; it begins anew after this.
         (self.blink, self.tint, self.beacon) = (None, None, None);
         if self.theirs.is_none() {
@@ -581,8 +584,7 @@ impl Out {
             (self.theirs, self.assumed) = (Some(light::DEFAULT), true);
         }
         let (since, second) = match self.alert {
-            // These give way little by little: that is no other alert.
-            Some((was, since, second)) if was == a || matches!((was, a), (light::Alert::Who(w, _), light::Alert::Who(n, _)) if w == n) || matches!((was, a), (light::Alert::Joint(_), light::Alert::Joint(_))) => {
+            Some((was, since, second)) if was.is(a) => {
                 let turn = a.half().is_some_and(|half| self.changed.is_none_or(|t| by.at.saturating_duration_since(t) >= half));
                 (since, second != turn)
             }
@@ -600,6 +602,9 @@ impl Out {
             }
         };
         self.waits = false;
+        if let Some(next) = next {
+            self.under = next.or(self.theirs);
+        }
         if self.alert.is_none_or(|(was, _, half)| (was, half) != (a, second)) {
             self.changed = Some(by.at);
         }
@@ -1967,7 +1972,7 @@ mod tests {
             out.take(&mut r, c, &free(1100));
             assert_eq!(leds(&r), Some(0), "{len}");
             let two = |ms| By { seen: crate::watch::Seen { stars: 2, ..Default::default() }, ..free(ms) };
-            assert_eq!(leds(&sent(&mut out, 1200, 1400, two)[0].1), Some(3), "{len}");
+            assert_eq!(leds(&sent(&mut out, 1200, 1400, two)[0].1), Some(0b11000), "{len}");
             assert_eq!(leds(&sent(&mut out, 1400, 1600, free)[0].1), Some(0), "{len}: over");
             // The option off: the number is back.
             assert_eq!(leds(&sent(&mut out, 1600, 1800, |ms| let_go(full(ms)))[0].1), Some(4), "{len}");
@@ -2031,7 +2036,7 @@ mod tests {
             let r = sent(&mut out, 1000, 3000, |ms| stars(ms, 3, false));
             assert_eq!(r.len(), 1, "{len}: once");
             let one = &r[0].1;
-            assert_eq!((leds(one, c), light_of(one, c), one[c + 1], one[c] & 0x0C), (Some(7), None, LEDS, 0), "{len}: nothing else in it");
+            assert_eq!((leds(one, c), light_of(one, c), one[c + 1], one[c] & 0x0C), (Some(0b11100), None, LEDS, 0), "{len}: nothing else in it");
             if c == 3 {
                 assert_eq!(one[74..78], crc32(&[&[0xA2], &one[..74]]).to_le_bytes());
             }
@@ -2039,10 +2044,10 @@ mod tests {
             let mut r = lit(id, len, c);
             r[c + 43] = 0x04;
             out.take(&mut r, c, &stars(3000, 3, false));
-            assert_eq!((leds(&r, c), light_of(&r, c)), (Some(7), Some([10, 20, 30])), "{len}");
+            assert_eq!((leds(&r, c), light_of(&r, c)), (Some(0b11100), Some([10, 20, 30])), "{len}");
             // Lost: all blink, once a second.
             let r = sent(&mut out, 3010, 5000, |ms| stars(ms, 3, true));
-            assert_eq!(r.iter().map(|(_, r)| leds(r, c).unwrap()).collect::<Vec<_>>(), [0, 7, 0], "{len}");
+            assert_eq!(r.iter().map(|(_, r)| leds(r, c).unwrap()).collect::<Vec<_>>(), [0, 0b11100, 0], "{len}");
             // The mod would leave now: the layer's again.
             assert_eq!(leds(&out.farewell().unwrap(), c), Some(4), "{len}");
             let r = sent(&mut out, 5000, 6000, |ms| stars(ms, 0, false));
@@ -2056,7 +2061,7 @@ mod tests {
             // Beside the bar's own effect.
             let mut out = lit_pad(id, len, c);
             let r = sent(&mut out, 0, 100, |ms| By { seen: Seen { torch: true, stars: 2, ..Seen::default() }, ..stars(ms, 0, false) });
-            assert_eq!((r.len(), leds(&r[0].1, c), light_of(&r[0].1, c)), (1, Some(3), Some(light::PALETTE[12])), "{len}");
+            assert_eq!((r.len(), leds(&r[0].1, c), light_of(&r[0].1, c)), (1, Some(0b11000), Some(light::PALETTE[12])), "{len}");
         }
         // A report too short for the lights, another mod's bar, the pause: nothing.
         let mut out = with(vec![2; 40]);
@@ -2480,6 +2485,28 @@ mod tests {
         assert_eq!(light_of(&r[0].1, 3), Some(light::PALETTE[11]));
         assert!(r[1].0 >= 1400 && (6..=12).contains(&r.len()), "{}", r.len());
         assert_eq!(light_of(&r.last().unwrap().1, 3), Some([10, 20, 30]));
+        // The player was driving as the other character and is on foot now: Lucia's colour fades to the dark
+        // state that follows it, not to the engine colour of that car.
+        let who = |ms: u64| Seen { who: ms.checked_sub(1000).and_then(light::who_over).map(|over| (true, over)), ..Seen::default() };
+        let dark = light::Look { base: Some([0; 3]), ..light::Look::default() };
+        let mut out = lit_pad(2, 64, 1);
+        let rev = Some(light::Rev { t: Some(0.6), near: None, flat: None });
+        let r = sent(&mut out, 0, 4000, |ms| By { look: dark, rev: rev.filter(|_| ms < 1000), seen: who(ms), ..idle(ms) });
+        let all: Vec<_> = r.iter().map(|(ms, r)| (*ms, light_of(r, 1).unwrap())).filter(|(ms, _)| *ms >= 1000).collect();
+        assert_eq!((all[0].1, all.last().unwrap().1), (light::PALETTE[11], [0; 3]), "{all:?}");
+        assert!(all.windows(2).all(|w| (0..3).all(|i| w[1].1[i] <= w[0].1[i])), "it only fades: {all:?}");
+        // In another car: to the colour of that one's engine.
+        let mut out = lit_pad(2, 64, 1);
+        let r = sent(&mut out, 0, 4000, |ms| By { look: dark, rev: Some(light::Rev { t: Some(if ms < 1000 { 0.1 } else { 0.6 }), near: None, flat: None }), seen: who(ms), ..idle(ms) });
+        let of = |t| light::tint(t, dark.revs);
+        let last = light_of(&r[r.len() - 2].1, 1).unwrap();
+        assert!(light_of(&r.last().unwrap().1, 1) == Some(of(0.6)) && (0..3).all(|i| last[i].abs_diff(of(0.6)[i]) <= 30), "{last:?}");
+        // Hers stays: no change at all as it is over.
+        let look = light::Look { base: Some(light::PALETTE[11]), ..dark };
+        let his = light::Look { base: Some(light::PALETTE[7]), ..dark };
+        let mut out = lit_pad(2, 64, 1);
+        let r = sent(&mut out, 0, 4000, |ms| By { look: if ms < 1000 { his } else { look }, seen: who(ms), ..idle(ms) });
+        assert_eq!(r.iter().map(|r| light_of(&r.1, 1).unwrap()).collect::<Vec<_>>(), [light::PALETTE[7], light::PALETTE[11]]);
         // Healed: green, once, then theirs.
         let mut out = lit_pad(2, 64, 1);
         let r = sent(&mut out, 0, 3000, |ms| By { seen: Seen { healed: ms < 1500, police: Police::None, ..Seen::default() }, ..idle(ms) });
