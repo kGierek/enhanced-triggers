@@ -428,7 +428,7 @@ impl Out {
             self.has = to.map(Some);
             self.again(to, true, light)
         } else {
-            self.light_only(light?)
+            self.light_only(light?, true)
         };
         if light.is_some() && self.assumed && !std::mem::replace(&mut self.set_up, true) {
             // As VODKA and Linux do it once: the pad lets go of the bar, dark for a moment.
@@ -467,16 +467,17 @@ impl Out {
         r
     }
 
-    /// The layer's last report with nothing in it but the light bar's colour `rgb`: no
-    /// flag for the triggers, the motors (0x03, and the second set's 0x04) or the other
-    /// lights, so the pad leaves them as they are, whatever the motor bytes still say.
-    fn light_only(&self, rgb: [u8; 3]) -> Vec<u8> {
+    /// The layer's last report with nothing new in it but the light bar's colour `rgb`: no
+    /// flag for the triggers or the other lights, so the pad leaves them as they are. With
+    /// `motors` the rumble's own flags stay as the layer has them: without them the pad
+    /// stops a rumble at once. Not as the mod leaves: nothing old is started again then.
+    fn light_only(&self, rgb: [u8; 3], motors: bool) -> Vec<u8> {
         let mut r = self.last.clone();
         let c = common(&r).unwrap_or(1);
-        r[c] = 0;
+        r[c] &= if motors { 3 } else { 0 };
         r[c + 1] = 0x04;
         if let Some(flags) = r.get_mut(c + 38) {
-            *flags &= !0x07;
+            *flags &= if motors { !0x03 } else { !0x07 };
         }
         if r.len() >= c + 47 {
             r[c + 44..c + 47].copy_from_slice(&rgb);
@@ -496,7 +497,7 @@ impl Out {
         if self.has.iter().any(|h| h.is_some_and(|b| b != FREE)) {
             Some(self.again([FREE; 2], false, light))
         } else {
-            light.map(|rgb| self.light_only(rgb))
+            light.map(|rgb| self.light_only(rgb, false))
         }
     }
 
@@ -533,7 +534,7 @@ impl Out {
     fn last_word(&mut self) -> Option<Vec<u8>> {
         let r = match self.bye {
             false => self.farewell(),
-            true => self.light_due(None).filter(|_| self.own != 0 && !self.last.is_empty()).map(|rgb| self.light_only(rgb)),
+            true => self.light_due(None).filter(|_| self.own != 0 && !self.last.is_empty()).map(|rgb| self.light_only(rgb, false)),
         };
         self.said_bye();
         r
@@ -550,6 +551,17 @@ impl Out {
         }
         (self.layer, self.pid) = (h as usize, pid);
         tracing::info!("pad: {} over {}", name(pid), if bluetooth { "Bluetooth" } else { "USB" });
+    }
+
+    /// Our report `r` may not be with the pad: what it set is due again on the next handle.
+    fn lost(&mut self, r: &[u8]) {
+        let Some(c) = common(r) else { return };
+        if light_of(r, c).is_some() {
+            self.shown = self.theirs.map(|t| t.map(|v| !v));
+        }
+        if triggers(r, c) != [None; 2] {
+            self.has = [Some([!0; 11]); 2];
+        }
     }
 
     fn close(&mut self) {
@@ -867,16 +879,19 @@ pub(crate) fn pad() -> (u16, bool) {
 }
 
 /// Sends `r` and waits for it, `ms` at most.
-unsafe fn send(h: usize, r: &[u8], event: HANDLE, ms: u32) -> bool {
+unsafe fn send(h: usize, r: &[u8], event: HANDLE, ms: u32, issued: impl FnOnce()) -> bool {
     unsafe {
         let mut o: OVERLAPPED = std::mem::zeroed();
         // The low bit: the end of it is not told to a port the layer waits at.
         o.hEvent = (event as usize | 1) as HANDLE;
         let mut put = 0;
-        if WriteFile(h as HANDLE, r.as_ptr(), r.len() as u32, std::ptr::null_mut(), &mut o) != 0 {
+        let done = WriteFile(h as HANDLE, r.as_ptr(), r.len() as u32, std::ptr::null_mut(), &mut o) != 0;
+        let error = GetLastError();
+        issued();
+        if done {
             return true;
         }
-        if GetLastError() != ERROR_IO_PENDING {
+        if error != ERROR_IO_PENDING {
             return false;
         }
         if WaitForSingleObject(event, ms) != 0 {
@@ -978,8 +993,7 @@ fn run() {
             (out.own, due)
         };
         if let Some(r) = due {
-            let sent = unsafe { send(h, &r, event, 200) };
-            FLYING.fetch_sub(1, AcqRel);
+            let sent = unsafe { send(h, &r, event, 200, || _ = FLYING.fetch_sub(1, AcqRel)) };
             if !sent {
                 let mut out = lock();
                 if out.own == h {
@@ -988,6 +1002,7 @@ fn run() {
                     }
                     tracing::info!("pad: gone, or it does not answer");
                     out.close();
+                    out.lost(&r);
                 }
             }
         }
@@ -1019,7 +1034,7 @@ fn run() {
         (out.own, out.last_word())
     };
     if let Some(r) = last {
-        unsafe { send(h, &r, event, 200) };
+        unsafe { send(h, &r, event, 200, || ()) };
     }
 }
 
@@ -1034,7 +1049,7 @@ pub(crate) fn end() {
     let Some(r) = out.ending() else { return };
     let sent = unsafe {
         let event = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
-        send(out.own, &r, event, 100)
+        send(out.own, &r, event, 100, || ())
     };
     out.ended(sent);
 }
@@ -1049,8 +1064,21 @@ unsafe extern "system" fn terminate(process: HANDLE, code: u32) -> i32 {
     unsafe { std::mem::transmute::<usize, TerminateFn>(TERMINATE.load(Acquire))(process, code) }
 }
 
+/// The layer's colour, from a copy that left this process to the next (`pid r g b`).
+const COLOUR: &str = "ENHANCED_TRIGGERS_COLOUR";
+fn told_colour() -> Option<[u8; 3]> {
+    let told = std::env::var(COLOUR).ok()?;
+    let mut n = told.split(' ').map(|n| n.parse::<u32>().ok());
+    if n.next()?? != std::process::id() {
+        return None;
+    }
+    let mut next = || u8::try_from(n.next()??).ok();
+    Some([next()?, next()?, next()?])
+}
+
 /// Looks at what the layer (and SDL) writes from now on; false when nothing can be.
 pub(crate) fn install() -> bool {
+    lock().theirs = told_colour();
     // SAFETY: loaded images; each stand-in has its function's signature, and this
     // module stays while a slot leads to it (see unload.rs).
     let any = unsafe {
@@ -1086,6 +1114,11 @@ pub(crate) fn leave() {
         ENDED.store(true, Release);
         return;
     };
+    // The next copy is told the layer's colour: a layer may set it only when it changes.
+    if let Some([r, g, b]) = out.theirs.filter(|_| !out.assumed) {
+        // SAFETY: the process's own environment, as any program sets it.
+        unsafe { std::env::set_var(COLOUR, format!("{} {r} {g} {b}", std::process::id())) };
+    }
     // The layer's colour back too, where it blinked.
     let Some(r) = out.ending() else { return };
     let r = r.leak();
@@ -1264,7 +1297,7 @@ mod tests {
         assert_eq!(out.blinking(&ms(260)), Some([10, 20, 30]));
         assert_eq!(out.blinking(&By { level: 1, ..ms(515) }), Some([0; 3]), "as dark as it began");
         assert_eq!(out.blinking(&let_go(ms(600))), Some([0; 3]), "let go: dark until the least gap is over");
-        assert_eq!(out.blinking(&let_go(ms(715))), None, "let go");
+        assert_eq!(out.blinking(&let_go(ms(745))), None, "let go");
         assert_eq!(out.blink, None);
         assert_eq!(out.blinking(&By { level: 1, ..ms(1000) }), Some([2, 5, 7]), "dimmed");
     }
@@ -1349,6 +1382,21 @@ mod tests {
         }
     }
 
+    /// The pad did not take it: the colour and the triggers are due again.
+    #[test]
+    fn a_lost_report_is_made_good() {
+        let _one = serial();
+        for (id, len, c) in SIZES {
+            let mut out = lit_pad(id, len, c);
+            assert_eq!(sent(&mut out, 0, 50, full).len(), 1, "dark");
+            let r = sent(&mut out, 300, 700, |ms| let_go(full(ms)));
+            assert_eq!(light_of(&r[0].1, c), Some([10, 20, 30]), "{len}");
+            out.lost(&r[0].1);
+            let r = sent(&mut out, 700, 1500, |ms| let_go(full(ms)));
+            assert_eq!((r.len(), light_of(&r[0].1, c)), (1, Some([10, 20, 30])), "{len}: once more, once");
+        }
+    }
+
     #[test]
     fn nothing_of_ours_where_nothing_changed() {
         let _one = serial();
@@ -1363,9 +1411,8 @@ mod tests {
         assert_eq!(out.theirs, None);
     }
 
-    /// A report that only changes the colour sets no motor flag (0x01, 0x02, the second
-    /// set's 0x04), so whatever rumble the layer last sent is not sent again, and its
-    /// motor bytes stay as they were; nor are the triggers sent again.
+    /// A report that only changes the colour keeps the rumble as the layer last asked for
+    /// it, flags and bytes: without its flags the pad stops it. The triggers are not sent again.
     #[test]
     fn a_colour_alone_leaves_the_motors_alone() {
         let _one = serial();
@@ -1379,7 +1426,7 @@ mod tests {
             let r = sent(&mut out, 0, 50, full);
             assert_eq!(r.len(), 1);
             let r = &r[0].1;
-            assert_eq!((r[c], r[c + 1], r[c + 38] & 0x07), (0, 0x04, 0), "{len}");
+            assert_eq!((r[c], r[c + 1], r[c + 38] & 0x07), (3, 0x04, 0x04), "{len}: a rumble goes on");
             assert_eq!((r[c + 2], r[c + 3]), (0x80, 0x40), "{len}: the motor bytes as they were");
             assert_eq!(light_of(r, c), Some([0; 3]));
             for i in 0..len {

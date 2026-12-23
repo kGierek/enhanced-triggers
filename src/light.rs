@@ -44,15 +44,15 @@ pub(crate) fn pedal(now: &Now, was: Option<Pedal>) -> Option<Pedal> {
 /// The bar where the layer sets no colour: the pad's default, as SDL and VODKA have it.
 pub(crate) const DEFAULT: [u8; 3] = [0, 0, 0x40];
 
-/// How long each half of the blink lasts: 2 a second at full gas, 2.5 at full brake.
+/// How long each half of the blink lasts: 2 a second at full gas, 2.2 at full brake.
 pub(crate) fn half(p: Pedal) -> Duration {
-    Duration::from_millis(if p == Pedal::Gas { 250 } else { 200 })
+    Duration::from_millis(if p == Pedal::Gas { 250 } else { 225 })
 }
 
 /// No two changes of the colour come closer than this, whatever the pedals do (a start,
 /// a flip, the end, gas and brake in turn): flashes 3 a second and over can harm, so
-/// there are 2.5 at most.
-pub(crate) const APART: Duration = Duration::from_millis(200);
+/// there are 2.2 at most.
+pub(crate) const APART: Duration = Duration::from_millis(225);
 
 /// The colour to show: theirs, or in the dark half a quarter of it (1) or none (2).
 pub(crate) fn shade(theirs: [u8; 3], level: u8, dark: bool) -> [u8; 3] {
@@ -130,9 +130,9 @@ mod tests {
     }
 
     #[test]
-    fn it_blinks_at_2_or_2_and_a_half_a_second() {
+    fn it_blinks_about_twice_a_second() {
         assert_eq!(half(Pedal::Gas), Duration::from_millis(250));
-        assert_eq!(half(Pedal::Brake), Duration::from_millis(200));
+        assert_eq!(half(Pedal::Brake), Duration::from_millis(225));
         // Under 3 flashes a second, the halves never under the least gap.
         for p in [Pedal::Gas, Pedal::Brake] {
             assert!(half(p) >= APART);
