@@ -4,7 +4,7 @@
 
 use std::ffi::c_void;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering::*};
+use std::sync::atomic::{AtomicBool, Ordering::*};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -40,9 +40,6 @@ enum Outcome {
 /// What the thread found, for the script.
 static OUTCOME: Mutex<Option<Outcome>> = Mutex::new(None);
 static THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
-/// The request in flight, for `leave` to close (and so cancel). Whoever takes it out
-/// closes it, once.
-static REQUEST: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static STOP: AtomicBool = AtomicBool::new(false);
 
 fn marker() -> String {
@@ -103,19 +100,6 @@ impl Drop for Own {
     }
 }
 
-/// The request, published in [`REQUEST`]: closed by whoever takes it out first.
-struct Published;
-
-impl Drop for Published {
-    fn drop(&mut self) {
-        let request = REQUEST.swap(std::ptr::null_mut(), AcqRel);
-        if !request.is_null() {
-            // SAFETY: our own handle; nobody else has it now.
-            unsafe { WinHttpCloseHandle(request) };
-        }
-    }
-}
-
 const OFFLINE: &str = "offline or unavailable";
 
 /// The latest release, as GitHub tells it.
@@ -123,7 +107,7 @@ fn fetch() -> Result<Vec<u8>, String> {
     let offline = || OFFLINE.to_owned();
     let agent = wide(&format!("EnhancedTriggers/{VERSION} (+https://github.com/kGierek/enhanced-triggers)"));
     // SAFETY: WinHTTP's functions, each with what it asks for; every handle is closed
-    // once (`Own`, `Published`).
+    // once (`Own`).
     unsafe {
         // Windows' own proxy settings; before Windows 8.1, WinHTTP's.
         let mut session = WinHttpOpen(agent.as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, std::ptr::null(), std::ptr::null(), 0);
@@ -145,9 +129,8 @@ fn fetch() -> Result<Vec<u8>, String> {
         if request.is_null() {
             return Err(offline());
         }
-        REQUEST.store(request, Release);
-        let _published = Published;
-        // `leave` may have come before the request was there to close.
+        let own = Own(request);
+        let request = own.0;
         if STOP.load(Acquire) {
             return Err(offline());
         }
@@ -285,15 +268,11 @@ pub(crate) fn poll(api: &Api) {
     }
 }
 
-/// The mod leaves the game (a reload), on the script thread: the request is cancelled,
-/// without waiting.
+/// The mod leaves the game (a reload), on the script thread: the request is given up at
+/// its next step, without waiting. Its handles stay the thread's: WinHTTP forbids closing
+/// one while a call on it runs.
 pub(crate) fn leave() {
     STOP.store(true, Release);
-    let request = REQUEST.swap(std::ptr::null_mut(), AcqRel);
-    if !request.is_null() {
-        // SAFETY: our own handle; the thread fails at it from now on.
-        unsafe { WinHttpCloseHandle(request) };
-    }
 }
 
 /// Waits up to `most` for the thread to end; whether it has (or there was none).

@@ -209,6 +209,8 @@ impl Menu {
         }
         self.page = page;
         self.top = 0;
+        // Still held from opening it: not a press on the new page's first row.
+        (self.repeat, self.key_repeat) = (None, None);
         self.sel = match page {
             Page::Main => self.main_sel,
             _ => 0,
@@ -341,10 +343,10 @@ impl Menu {
         ];
         for (bit, what) in WHAT {
             if pressed & bit != 0 {
-                self.act(what);
                 if !matches!(what, Do::Ok | Do::Back | Do::Default) {
                     self.repeat = Some((bit, now + Duration::from_millis(400)));
                 }
+                self.act(what);
             }
         }
         if let Some((bit, at)) = self.repeat {
@@ -484,6 +486,8 @@ pub(crate) fn close_for_pause() {
         // Saved by the script's next frame: not on this thread, which sends the reports.
         menu.open = false;
         (menu.repeat, menu.key_repeat) = (None, None);
+        // Now: the pause is no time a mark was read in.
+        menu.land(Instant::now());
         pad::set(false, inputs::pad().1);
         tracing::info!("menu: closed, the game is paused");
     }
@@ -879,6 +883,12 @@ mod tests {
         m.key_repeat = Some((VK_UP, ms(0)));
         m.held_key(ms(500), |_| false);
         assert_eq!((m.sel, m.key_repeat), (m.rows().len() - 1, None), "let go, told or not");
+        // Right held on a page's row opens it, and does nothing to its first option.
+        (m.page, m.sel) = (Page::Main, 4);
+        m.pad(pad::RIGHT, pad::RIGHT, ms(0));
+        let was = settings::value(s::BOAT_GAS);
+        (1..100).for_each(|i| m.pad(0, pad::RIGHT, ms(i * 10)));
+        assert_eq!((m.page, settings::value(s::BOAT_GAS)), (Page::Part(3), was));
     }
 
     #[test]
