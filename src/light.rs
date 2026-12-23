@@ -5,12 +5,15 @@ use std::time::Duration;
 
 use crate::feel::Now;
 use crate::ride::{Kind, Rolls};
+use crate::telemetry::Engine;
 use crate::trigger as t;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Pedal {
     Gas,
     Brake,
+    /// The engine near its redline, with a gear to shift up to (see [`rev`]).
+    Shift,
 }
 
 /// A trigger this far down (of 255) is full; it stays so until it is under `LET_GO`.
@@ -44,6 +47,49 @@ pub(crate) fn pedal(now: &Now, was: Option<Pedal>) -> Option<Pedal> {
 /// The bar where the layer sets no colour: the pad's default, as SDL and VODKA have it.
 pub(crate) const DEFAULT: [u8; 3] = [0, 0, 0x40];
 
+/// The engine's speed for the light bar (`rpm_light`), where it is read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Rev {
+    /// From idle (0) to the redline (1), for the colours; None: not chosen.
+    pub t: Option<f32>,
+    /// How near the redline it is, while the shift light is chosen and there is a gear to
+    /// shift up to; None else (in the top gear it would blink for as long as you drive).
+    pub near: Option<f32>,
+}
+
+pub(crate) const RED: [u8; 3] = [255, 0, 0];
+/// The shift light comes on from this share of the redline, and goes under the second.
+const SHIFT: f32 = 0.92;
+const SHIFTED: f32 = 0.87;
+/// The colour follows the engine in steps of this, and no faster than [`STEP`].
+pub(crate) const APART_T: f32 = 0.04;
+pub(crate) const STEP: Duration = Duration::from_millis(60);
+
+/// `mode`: 0 off, 1 the shift light, 2 the colours, 3 both.
+pub(crate) fn rev(now: &Now, engine: Option<Engine>, mode: u8) -> Option<Rev> {
+    let drives = now.in_vehicle && !now.paused && !now.jetski && matches!(now.kind, Kind::Other | Kind::Motorcycle);
+    let e = engine.filter(|e| mode != 0 && drives && e.rpm > 0.0 && e.redline > e.idle && e.redline > 0.0)?;
+    let up = (1..e.top).contains(&e.gear);
+    Some(Rev {
+        t: (mode >= 2).then(|| ((e.rpm - e.idle) / (e.redline - e.idle)).clamp(0.0, 1.0)),
+        near: (mode != 2 && up).then_some(e.rpm / e.redline),
+    })
+}
+
+/// Whether the shift light is on; `was`: it is already.
+pub(crate) fn shift(rev: Option<Rev>, was: bool) -> bool {
+    rev.and_then(|r| r.near).is_some_and(|n| n >= if was { SHIFTED } else { SHIFT })
+}
+
+/// The colour of an engine speed (0 to 1): green, yellow, red near the redline.
+pub(crate) fn tint(t: f32) -> [u8; 3] {
+    const STOPS: [(f32, [f32; 3]); 4] = [(0.0, [0.0, 60.0, 0.0]), (0.45, [0.0, 200.0, 0.0]), (0.72, [220.0, 150.0, 0.0]), (0.92, [255.0, 0.0, 0.0])];
+    let Some(i) = STOPS.iter().position(|s| t < s.0) else { return RED };
+    let (a, b) = (STOPS[i.max(1) - 1], STOPS[i.max(1)]);
+    let k = ((t - a.0) / (b.0 - a.0)).clamp(0.0, 1.0);
+    std::array::from_fn(|c| (a.1[c] + (b.1[c] - a.1[c]) * k).round() as u8)
+}
+
 /// How long each half of the blink lasts: 2 a second at full gas, 2.2 at full brake.
 pub(crate) fn half(p: Pedal) -> Duration {
     Duration::from_millis(if p == Pedal::Gas { 250 } else { 225 })
@@ -54,11 +100,16 @@ pub(crate) fn half(p: Pedal) -> Duration {
 /// there are 2.2 at most.
 pub(crate) const APART: Duration = Duration::from_millis(225);
 
-/// The colour to show: theirs, or in the dark half a quarter of it (1) or none (2).
+/// The colour to show: theirs, or in the dark half a quarter of it (1) or none (2). A dim
+/// colour (the default blue) keeps more: a quarter of it looked as dark as none.
 pub(crate) fn shade(theirs: [u8; 3], level: u8, dark: bool) -> [u8; 3] {
     match level {
         _ if !dark => theirs,
-        1 => theirs.map(|v| v / 4),
+        1 => {
+            let most = f32::from(theirs.into_iter().max().unwrap_or(0).max(1));
+            let share = (40.0 / most).clamp(0.25, 0.6);
+            theirs.map(|v| (f32::from(v) * share) as u8)
+        }
         _ => [0; 3],
     }
 }
@@ -134,11 +185,30 @@ mod tests {
         assert_eq!(half(Pedal::Gas), Duration::from_millis(250));
         assert_eq!(half(Pedal::Brake), Duration::from_millis(225));
         // Under 3 flashes a second, the halves never under the least gap.
-        for p in [Pedal::Gas, Pedal::Brake] {
+        for p in [Pedal::Gas, Pedal::Brake, Pedal::Shift] {
             assert!(half(p) >= APART);
         }
         // A flash is two changes: dark and back.
         assert!(APART * 2 > Duration::from_secs(1) / 3);
+    }
+
+    #[test]
+    fn the_engines_speed_has_its_colours() {
+        let e = |rpm: f32, gear| Some(Engine { rpm, redline: 7000.0, idle: 1000.0, gear, top: 5 });
+        let now = car([0, 200]);
+        assert_eq!(rev(&now, e(4000.0, 2), 0), None);
+        assert_eq!(rev(&now, None, 3), None);
+        assert_eq!(rev(&now, e(0.0, 1), 3), None, "the engine is off");
+        assert_eq!(rev(&now, e(4000.0, 2), 2), Some(Rev { t: Some(0.5), near: None }));
+        let near = |rpm, gear, mode, was| shift(rev(&now, e(rpm, gear), mode), was);
+        assert!(!near(6300.0, 2, 1, false) && near(6500.0, 2, 1, false) && near(6300.0, 2, 3, true) && !near(6000.0, 2, 3, true));
+        assert!(!near(7000.0, 5, 1, false), "the top gear: nothing to shift to");
+        assert!(!near(7000.0, -1, 3, false) && !near(7000.0, 2, 2, false));
+        for n in [Now { paused: true, ..now }, Now { in_vehicle: false, ..now }, Now { jetski: true, ..now }, Now { kind: Kind::Boat, ..now }, Now { kind: Kind::Plane, ..now }] {
+            assert_eq!(rev(&n, e(4000.0, 2), 3), None);
+        }
+        assert_eq!((tint(0.0), tint(0.45), tint(0.92), tint(1.0)), ([0, 60, 0], [0, 200, 0], RED, RED));
+        assert_eq!(tint(0.72), [220, 150, 0]);
     }
 
     #[test]
@@ -147,6 +217,8 @@ mod tests {
         assert_eq!(shade(theirs, 1, false), theirs);
         assert_eq!(shade(theirs, 2, false), theirs);
         assert_eq!(shade(theirs, 1, true), [50, 25, 1]);
+        assert_eq!(shade(DEFAULT, 1, true), [0, 0, 38], "dimmed, not dark");
+        assert_eq!(shade(RED, 1, true), [63, 0, 0]);
         assert_eq!(shade(theirs, 2, true), [0; 3]);
     }
 

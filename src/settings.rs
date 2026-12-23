@@ -92,7 +92,9 @@ pub(crate) const PADDLE: usize = 64;
 pub(crate) const PEDAL_LIGHT: usize = 65;
 pub(crate) const CHECK_UPDATES: usize = 66;
 
-pub(crate) const CHOICES: [Choice; 67] = [
+pub(crate) const RPM_LIGHT: usize = 67;
+
+pub(crate) const CHOICES: [Choice; 68] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -166,6 +168,8 @@ pub(crate) const CHOICES: [Choice; 67] = [
         "At full gas or full brake the light bar blinks in your launcher's own colour, and gets it back as you let go. Light: it dims. Strong: it goes dark."),
     choice("check_updates", "Check for updates", SWITCH, 1,
         "At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game."),
+    choice("rpm_light", "Engine speed: light bar", &["off", "shift light", "colours", "both"], 0,
+        "By the engine's speed, in cars and on motorcycles. Shift light: it blinks red near the redline, while there is a gear to shift up to. Colours: from green to red. Both: the two together."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -311,6 +315,11 @@ pub(crate) fn pedal_light() -> u8 {
     value(PEDAL_LIGHT)
 }
 
+/// The light bar by the engine's speed: 0 off, 1 the shift light, 2 the colours, 3 both.
+pub(crate) fn rpm_light() -> u8 {
+    value(RPM_LIGHT)
+}
+
 /// Whether to ask GitHub for a newer version at start-up (update.rs).
 pub(crate) fn check_updates() -> bool {
     value(CHECK_UPDATES) != 0
@@ -329,7 +338,7 @@ pub(crate) enum Mark {
 /// What each release added or changed against the one before (0.2.5 against
 /// 0.2.4), oldest first. An ini written by an older version than the release
 /// shows the mark; a first start shows none.
-const MARKS: [(usize, Mark, &str); 7] = [
+const MARKS: [(usize, Mark, &str); 8] = [
     (GAS, Mark::Changed, "0.2.5"),
     (BOAT_GAS, Mark::Changed, "0.2.5"),
     (REV_LIMIT, Mark::New, "0.2.5"),
@@ -337,6 +346,7 @@ const MARKS: [(usize, Mark, &str); 7] = [
     (PADDLE, Mark::New, "0.2.5"),
     (PEDAL_LIGHT, Mark::New, "0.2.5"),
     (CHECK_UPDATES, Mark::New, "0.2.5"),
+    (RPM_LIGHT, Mark::New, "0.2.5"),
 ];
 
 /// Marked and not looked at in the menu yet: the ini's `unseen`.
@@ -622,7 +632,7 @@ mod tests {
     #[test]
     fn new_and_changed_wait_until_seen() {
         let now = || (0..CHOICES.len()).filter(|&i| mark(i).is_some()).collect::<Vec<_>>();
-        let all = vec![GAS, BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES];
+        let all = vec![GAS, BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT];
         let sorted = |mut v: Vec<usize>| { v.sort(); v };
         // A first start: nothing is marked, and the file says what wrote it.
         as_if_loaded(None);
@@ -640,9 +650,9 @@ mod tests {
         // Seen ones stay seen after saving; the others stay marked, the version now 0.2.5.
         assert!(see(GAS) && !see(GAS) && see(PEDAL_LIGHT));
         let kept = text();
-        assert!(kept.contains("\r\nunseen = boat_throttle, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates\r\n"), "{kept}");
+        assert!(kept.contains("\r\nunseen = boat_throttle, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light\r\n"), "{kept}");
         as_if_saved_and_loaded();
-        assert_eq!(now(), sorted(vec![BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES]));
+        assert_eq!(now(), sorted(vec![BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT]));
         assert_eq!(marked(GAS), Some(Mark::Changed), "seen, still what it is");
         // Written by this version: only what it lists; unknown and unmarked keys are nothing.
         as_if_loaded(Some("version = 0.2.5\r\nunseen = throttle, brake, nonsense\r\n"));
