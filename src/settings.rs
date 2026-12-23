@@ -115,10 +115,10 @@ pub(crate) const LIGHT_BASE: usize = 86;
 pub(crate) const LIGHT_BAR: usize = 87;
 
 /// As `light::PALETTE`.
-const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white", "off"];
+const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "off"];
 /// The light bar's effects, in the order of light.rs' `EFFECTS`.
 const LIGHTS: &[&str] = &["low health", "police chase", "flashlight", "driving"];
-const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white", "off"];
+const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "off"];
 
 pub(crate) const CHOICES: [Choice; 88] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
@@ -199,7 +199,7 @@ pub(crate) const CHOICES: [Choice; 88] = [
     choice("gas_light_colour", "Full gas: colour", WITH_LAUNCHER, 0, "The colour it blinks in. Launcher's: the one your launcher shows."),
     choice("brake_light_colour", "Full brake: colour", WITH_LAUNCHER, 0, "The colour it blinks in. Launcher's: the one your launcher shows."),
     choice("shift_light_colour", "Shift light: colour", COLOUR_NAMES, 0, "The colour the shift light blinks in."),
-    choice("revs_low_colour", "Low revs: colour", COLOUR_NAMES, 3, "The bar goes from the first of these three colours by the second to the third as the engine speeds up."),
+    choice("revs_low_colour", "Low revs: colour", COLOUR_NAMES, 4, "The bar goes from the first of these three colours by the second to the third as the engine speeds up."),
     choice("revs_middle_colour", "Middle revs: colour", COLOUR_NAMES, 2, "The bar goes from the first of these three colours by the second to the third as the engine speeds up."),
     choice("revs_high_colour", "Near the redline: colour", COLOUR_NAMES, 0, "The bar goes from the first of these three colours by the second to the third as the engine speeds up."),
     choice("shift_light_blink", "Shift light: blink", &["light", "strong"], 1, "Light: it dims between the flashes. Strong: it goes dark."),
@@ -207,9 +207,9 @@ pub(crate) const CHOICES: [Choice; 88] = [
     choice("low_health_colour", "Low health: colour", COLOUR_NAMES, 0, "The colour it pulses in."),
     choice("police_light", "Police chase: light bar", SWITCH, 0, "Two colours in turn, like their lights: a few quick ones as it begins, then slower, and slower still while they have lost you."),
     choice("police_first_colour", "First colour", COLOUR_NAMES, 0, "The two colours in turn while the police are after you."),
-    choice("police_second_colour", "Second colour", COLOUR_NAMES, 5, "The two colours in turn while the police are after you."),
+    choice("police_second_colour", "Second colour", COLOUR_NAMES, 8, "The two colours in turn while the police are after you."),
     choice("flashlight_light", "Flashlight: light bar", SWITCH, 0, "The bar shines steadily while your flashlight is on."),
-    choice("flashlight_colour", "Flashlight: colour", COLOUR_NAMES, 8, "The colour while your flashlight is on."),
+    choice("flashlight_colour", "Flashlight: colour", COLOUR_NAMES, 12, "The colour while your flashlight is on."),
     choice("light_priority_1", "1st place", LIGHTS, 0, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
     choice("light_priority_2", "2nd place", LIGHTS, 1, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
     choice("light_priority_3", "3rd place", LIGHTS, 2, "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place."),
@@ -390,8 +390,8 @@ pub(crate) fn rpm_light() -> u8 {
 
 /// The colours of the light bar's options.
 pub(crate) fn light_look() -> crate::light::Look {
-    let of = |i: usize| crate::light::PALETTE[usize::from(value(i)).min(9)];
-    let or_theirs = |i: usize| value(i).checked_sub(1).map(|v| crate::light::PALETTE[usize::from(v).min(9)]);
+    let of = |i: usize| crate::light::PALETTE[usize::from(value(i)).min(13)];
+    let or_theirs = |i: usize| value(i).checked_sub(1).map(|v| crate::light::PALETTE[usize::from(v).min(13)]);
     crate::light::Look {
         gas: or_theirs(LIGHT_GAS),
         brake: or_theirs(LIGHT_BRAKE),
@@ -409,7 +409,7 @@ pub(crate) fn light_look() -> crate::light::Look {
 /// The bar while nothing else is shown; None: the launcher's own.
 fn light_base() -> Option<[u8; 3]> {
     match value(LIGHT_BAR) {
-        0 => value(LIGHT_BASE).checked_sub(1).map(|v| crate::light::PALETTE[usize::from(v).min(9)]),
+        0 => value(LIGHT_BASE).checked_sub(1).map(|v| crate::light::PALETTE[usize::from(v).min(13)]),
         1 => None,
         _ => Some([0; 3]),
     }
@@ -779,7 +779,7 @@ mod tests {
         reset();
         assert_eq!(light_look(), Look::default());
         read("gas_light_colour = green\r\nbrake_light_colour = white\r\nshift_light_colour = blue\r\nrevs_low_colour = purple\r\nrevs_high_colour = pink\r\n");
-        assert_eq!(light_look(), Look { gas: Some(PALETTE[3]), brake: Some(PALETTE[8]), shift: PALETTE[5], shift_level: 2, revs: [PALETTE[6], PALETTE[2], PALETTE[7]], ..Look::default() });
+        assert_eq!(light_look(), Look { gas: Some(PALETTE[4]), brake: Some(PALETTE[12]), shift: PALETTE[8], shift_level: 2, revs: [PALETTE[9], PALETTE[2], PALETTE[11]], ..Look::default() });
         read("light_bar_colour = off\r\npolice_second_colour = off\r\n");
         assert_eq!((light_look().base, light_look().police[1]), (Some([0; 3]), [0; 3]));
         read("shift_light_blink = light\r\n");

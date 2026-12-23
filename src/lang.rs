@@ -208,6 +208,10 @@ pub(crate) const LATER: &[&str] = &[
     "under 30%",
     "under 40%",
     "Default colour",
+    "lime",
+    "mint",
+    "sky blue",
+    "magenta",
     "On: the effects below. Launcher's: this mod leaves the bar alone. Off: always dark. The last two whatever is chosen below.",
     "What the bar shows while no effect does. Launcher's: the one your launcher shows.",
 ];

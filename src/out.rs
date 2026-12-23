@@ -1564,7 +1564,7 @@ mod tests {
             assert_eq!(colours(&sent(&mut out, 2600, 3600, |ms| let_go(full(ms)))), [[10, 20, 30]], "{len}: off again");
             // Under the flashlight, whatever the order.
             let torch = |ms| By { seen: crate::watch::Seen { torch: true, ..Default::default() }, ..idle(ms) };
-            assert_eq!(colours(&sent(&mut out, 4000, 5000, torch)), [light::PALETTE[8]], "{len}");
+            assert_eq!(colours(&sent(&mut out, 4000, 5000, torch)), [light::PALETTE[12]], "{len}");
         }
         // Dark: chosen, not the layer's; the pedals blink only in a colour of their own.
         let mut out = lit_pad(2, 64, 1);
@@ -1583,7 +1583,7 @@ mod tests {
         use crate::watch::{Police, Seen};
         use light::Effect::{Drive, Torch, Weak};
         let _one = serial();
-        let (red, blue, white, dark) = (light::RED, light::PALETTE[5], light::PALETTE[8], [0; 3]);
+        let (red, blue, white, dark) = (light::RED, light::PALETTE[8], light::PALETTE[12], [0; 3]);
         let idle = |ms| let_go(full(ms));
         let see = |ms| By { seen: Seen { police: Police::See, torch: true, weak: false }, ..idle(ms) };
         let search = |ms| By { seen: Seen { police: Police::Search, ..Seen::default() }, ..idle(ms) };

@@ -271,3 +271,7 @@ under 40% = poniżej 40%
 Default colour = Domyślny kolor
 On: the effects below. Launcher's: this mod leaves the bar alone. Off: always dark. The last two whatever is chosen below. = Wł.: efekty poniżej. Z launchera: mod nie rusza paska. Wył.: zawsze ciemny. Dwa ostatnie działają niezależnie od reszty ustawień.
 What the bar shows while no effect does. Launcher's: the one your launcher shows. = Co pasek pokazuje, gdy nie działa żaden efekt. Z launchera: kolor, który ustawia launcher.
+lime = limonkowy
+mint = miętowy
+sky blue = błękitny
+magenta = magenta

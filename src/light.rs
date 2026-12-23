@@ -61,8 +61,22 @@ pub(crate) struct Rev {
 pub(crate) const RED: [u8; 3] = [255, 0, 0];
 
 /// The colours to choose from (the last: dark), in the order of settings.rs' `COLOUR_NAMES`.
-pub(crate) const PALETTE: [[u8; 3]; 10] =
-    [RED, [255, 70, 0], [220, 150, 0], [0, 255, 0], [0, 200, 200], [0, 0, 255], [120, 0, 255], [255, 30, 120], [220, 220, 220], [0; 3]];
+pub(crate) const PALETTE: [[u8; 3]; 14] = [
+    RED,
+    [255, 70, 0],
+    [220, 150, 0],
+    [130, 255, 0],
+    [0, 255, 0],
+    [0, 255, 90],
+    [0, 200, 200],
+    [0, 110, 255],
+    [0, 0, 255],
+    [120, 0, 255],
+    [255, 0, 255],
+    [255, 30, 120],
+    [220, 220, 220],
+    [0; 3],
+];
 
 /// What the light bar can show; the first that has something to show does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,7 +178,7 @@ pub(crate) struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, shift: RED, shift_level: 2, revs: [PALETTE[3], PALETTE[2], RED], weak: RED, police: [RED, PALETTE[5]], torch: PALETTE[8], base: None, order: EFFECTS }
+        Look { gas: None, brake: None, shift: RED, shift_level: 2, revs: [PALETTE[4], PALETTE[2], RED], weak: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, order: EFFECTS }
     }
 }
 
@@ -336,8 +350,8 @@ mod tests {
         }
         let of = |t| tint(t, Look::default().revs);
         assert_eq!((of(0.0), of(0.45), of(0.72), of(0.92), of(1.0)), ([0, 60, 0], [0, 200, 0], [220, 150, 0], RED, RED));
-        let other = [PALETTE[5], PALETTE[6], PALETTE[8]];
-        assert_eq!((tint(0.0, other), tint(0.72, other), tint(1.0, other)), ([0, 0, 60], PALETTE[6], PALETTE[8]));
+        let other = [PALETTE[8], PALETTE[9], PALETTE[12]];
+        assert_eq!((tint(0.0, other), tint(0.72, other), tint(1.0, other)), ([0, 0, 60], PALETTE[9], PALETTE[12]));
     }
 
     #[test]
