@@ -441,7 +441,14 @@ pub(crate) fn poll(api: &Api) {
         if !loads {
             LOADED.store(false, Relaxed);
         }
-        let (now, news) = switched(if anew { None } else { *played }, api.ask(WHO, &[0])[0] as u32);
+        // Alive again after a death: handled in the same way.
+        static DIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        let died = ask(IS_DEAD, &[a, b]).is_some_and(|v| v & 0xFF == 1);
+        let back = DIED.swap(died, Relaxed) && !died;
+        if back {
+            tracing::info!("light bar: he is back after his death");
+        }
+        let (now, news) = switched(if anew || back { None } else { *played }, api.ask(WHO, &[0])[0] as u32);
         if now != *played {
             tracing::info!("light bar: he plays {} (a switch under way: {:?})", if now == Some(true) { "Lucia" } else { "Jason" }, ask(SWITCHES, &[0]).map(|v| v & 0xFF));
         }
