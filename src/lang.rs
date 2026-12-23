@@ -163,7 +163,7 @@ pub(crate) fn wrap(text: &str, most: f32) -> [String; 2] {
         if width(&text[..i]) > most {
             break;
         }
-        let no_start = "。、,.:)?!".contains(c);
+        let no_start = "。、，；,.:)?!".contains(c);
         if c == ' ' || (i > 0 && !no_start && wide(c) && last.is_some_and(wide)) {
             at = Some(i);
         }

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, GetForegroundWindow, GetWindowThreadProcessId};
 
 use crate::lang::{self, tr};
@@ -123,6 +124,8 @@ const MARK: f32 = 0.7;
 const MARK_GAP: f32 = 0.45;
 /// The smallest a mark is written, in the menu's units.
 const MARK_LEAST: f32 = 0.0115;
+/// A marked choice selected this long was looked at; less is only passed by.
+const READ: Duration = Duration::from_millis(1000);
 /// Rows on screen at once; a longer list scrolls.
 const VISIBLE: usize = 8;
 /// Under the rows: a line that says there are more of them.
@@ -157,6 +160,10 @@ struct Menu {
     sure: bool,
     /// A pad direction held: since when it repeats.
     repeat: Option<(u32, Instant)>,
+    /// An arrow key held, as `repeat`; None once ViceHook tells its repeats itself.
+    key_repeat: Option<(u32, Instant)>,
+    /// The choice selected, since when, and whether it was changed there.
+    on: Option<(usize, Instant, bool)>,
     /// Marked choices looked at since the game started: their help tells the new
     /// default, and their row keeps the mark's room, so that it does not jump.
     noted: [bool; CHOICES.len()],
@@ -176,6 +183,8 @@ static MENU: Mutex<Menu> = Mutex::new(Menu {
     said: "",
     sure: false,
     repeat: None,
+    key_repeat: None,
+    on: None,
     noted: [false; CHOICES.len()],
     opened: [false; PARTS.len() + 1],
 });
@@ -208,7 +217,8 @@ impl Menu {
 
     fn close(&mut self) {
         self.open = false;
-        self.repeat = None;
+        (self.repeat, self.key_repeat) = (None, None);
+        self.land(Instant::now());
         if std::mem::take(&mut self.dirty) {
             settings::save();
         }
@@ -240,6 +250,7 @@ impl Menu {
                     _ => return,
                 };
                 self.dirty |= changed;
+                self.touched();
                 self.said = if off { ONE_AT_THE_PUMP } else { "Back to the default." };
             }
             Do::Left | Do::Right | Do::Ok => match rows[self.sel] {
@@ -248,6 +259,7 @@ impl Menu {
                         self.said = ONE_AT_THE_PUMP;
                     }
                     self.dirty = true;
+                    self.touched();
                 }
                 Row::Key | Row::Pad => {
                     if rows[self.sel] == Row::Key { inputs::step_key(by) } else { inputs::step_pad(by) }
@@ -268,17 +280,34 @@ impl Menu {
             },
             Do::Toggle => {}
         }
-        self.land();
+        self.land(Instant::now());
     }
 
-    /// The selection is on a marked choice: it is seen, and kept so in the ini.
-    fn land(&mut self) {
-        if let Some(&Row::Choice(i)) = self.rows().get(self.sel)
-            && self.open
+    /// Where the selection is now. A marked choice keeps its mark while it is selected;
+    /// left after being looked at, or changed, it is seen, and kept so in the ini.
+    fn land(&mut self, now: Instant) {
+        let on = match self.rows().get(self.sel) {
+            Some(&Row::Choice(i)) if self.open => Some(i),
+            _ => None,
+        };
+        if self.on.map(|on| on.0) == on {
+            return;
+        }
+        if let Some((i, since, changed)) = self.on
+            && (changed || now.saturating_duration_since(since) >= READ)
             && settings::see(i)
         {
             self.noted[i] = true;
             self.dirty = true;
+        }
+        self.on = on.map(|i| (i, now, false));
+    }
+
+    /// The selected choice was changed.
+    fn touched(&mut self) {
+        self.land(Instant::now());
+        if let Some(on) = &mut self.on {
+            on.2 = true;
         }
     }
 
@@ -323,11 +352,30 @@ impl Menu {
                 self.repeat = None;
             } else if now >= at {
                 self.repeat = Some((bit, now + Duration::from_millis(90)));
-                // Round the list's end only on a new press.
-                let last = self.rows().len() - 1;
-                if !((bit == pad::UP && self.sel == 0) || (bit == pad::DOWN && self.sel >= last)) {
-                    self.act(WHAT.iter().find(|w| w.0 == bit).map_or(Do::Up, |w| w.1));
-                }
+                self.again(WHAT.iter().find(|w| w.0 == bit).map_or(Do::Up, |w| w.1));
+            }
+        }
+    }
+
+    /// A held direction once more: round the list's end only on a new press.
+    fn again(&mut self, what: Do) {
+        let last = self.rows().len() - 1;
+        if !((what == Do::Up && self.sel == 0) || (what == Do::Down && self.sel >= last)) {
+            self.act(what);
+        }
+    }
+
+    /// An arrow key held, as a pad's direction: ViceHook since 0.30.0 (VISE since 0.9.8)
+    /// tells only that a key went down or up. `held`: whether it is down now; its going up
+    /// is not always told (the window left meanwhile).
+    fn held_key(&mut self, now: Instant, held: impl FnOnce(u32) -> bool) {
+        let Some((key, at)) = self.key_repeat else { return };
+        if !self.open || !held(key) {
+            self.key_repeat = None;
+        } else if now >= at {
+            self.key_repeat = Some((key, now + Duration::from_millis(90)));
+            if let Some(what) = arrow(key) {
+                self.again(what);
             }
         }
     }
@@ -383,6 +431,16 @@ fn mark_word(mark: Mark) -> &'static str {
     })
 }
 
+fn arrow(key: u32) -> Option<Do> {
+    Some(match key {
+        VK_UP => Do::Up,
+        VK_DOWN => Do::Down,
+        VK_LEFT => Do::Left,
+        VK_RIGHT => Do::Right,
+        _ => return None,
+    })
+}
+
 /// Keys, on the script thread. `down`: it was down already (held).
 pub(crate) fn key(key: u32, down: bool, up: bool) {
     if up {
@@ -396,10 +454,11 @@ pub(crate) fn key(key: u32, down: bool, up: bool) {
         return;
     }
     let what = match key {
-        VK_UP => Do::Up,
-        VK_DOWN => Do::Down,
-        VK_LEFT => Do::Left,
-        VK_RIGHT => Do::Right,
+        VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT => {
+            menu.key_repeat = if down { None } else { Some((key, Instant::now() + Duration::from_millis(400))) };
+            let Some(what) = arrow(key) else { return };
+            what
+        }
         VK_RETURN if !down => Do::Ok,
         VK_BACK if !down => Do::Back,
         VK_DELETE if !down => Do::Default,
@@ -424,7 +483,7 @@ pub(crate) fn close_for_pause() {
     if menu.open {
         // Saved by the script's next frame: not on this thread, which sends the reports.
         menu.open = false;
-        menu.repeat = None;
+        (menu.repeat, menu.key_repeat) = (None, None);
         pad::set(false, inputs::pad().1);
         tracing::info!("menu: closed, the game is paused");
     }
@@ -442,9 +501,12 @@ pub(crate) fn is_open() -> bool {
 /// The mod leaves the game (a reload): what was changed is saved, as on closing.
 pub(crate) fn leave() {
     if let Ok(mut menu) = MENU.try_lock()
-        && std::mem::take(&mut menu.dirty)
     {
-        settings::save();
+        menu.open = false;
+        menu.land(Instant::now());
+        if std::mem::take(&mut menu.dirty) {
+            settings::save();
+        }
     }
 }
 
@@ -452,12 +514,17 @@ pub(crate) fn leave() {
 pub(crate) fn frame(api: &Api) {
     let mut menu = MENU.lock().unwrap_or_else(|e| e.into_inner());
     // Closed for the pause menu: what was changed is saved here.
+    if !menu.open {
+        menu.land(Instant::now());
+    }
     if !menu.open && std::mem::take(&mut menu.dirty) {
         settings::save();
     }
     pad::set(menu.open, inputs::pad().1);
     let (pressed, held) = pad::poll(api);
     menu.pad(pressed, held, Instant::now());
+    // SAFETY: a plain query.
+    menu.held_key(Instant::now(), |key| unsafe { GetAsyncKeyState(key as i32) } < 0);
     pad::set(menu.open, inputs::pad().1);
     if menu.open {
         api.block(&[VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_BACK, VK_DELETE].map(|k| k as i32));
@@ -591,7 +658,7 @@ fn draw(menu: &mut Menu, api: &Api) {
     let accent = solid(theme.from);
     let rows = menu.rows();
     menu.sel = menu.sel.min(rows.len() - 1);
-    menu.land();
+    menu.land(Instant::now());
     let visible = rows.len().min(VISIBLE);
     menu.top = menu.top.clamp(menu.sel.saturating_sub(visible - 1), menu.sel).min(rows.len().saturating_sub(visible));
     let a = aspect();
@@ -690,7 +757,7 @@ fn draw(menu: &mut Menu, api: &Api) {
     // A changed default, while it is looked at: a line more under the help, the
     // help a little smaller where it has two already.
     let new_default = match rows[menu.sel] {
-        Row::Choice(i) if menu.said.is_empty() && menu.noted[i] && settings::marked(i) == Some(Mark::Changed) => {
+        Row::Choice(i) if menu.said.is_empty() && (menu.noted[i] || settings::mark(i).is_some()) && settings::marked(i) == Some(Mark::Changed) => {
             Some(lang::fill(NEW_DEFAULT, &[&shown(i, CHOICES[i].default)]))
         }
         _ => None,
@@ -698,6 +765,13 @@ fn draw(menu: &mut Menu, api: &Api) {
     let [first, second] = lang::wrap(&help, LINE / 0.016);
     let mut lines = vec![(first, ink), (second, ink)];
     let (size, ys): (f32, &[f32]) = match new_default {
+        // Too long for two lines: three, a little smaller.
+        None if lang::width(&lines[1].0) * 0.0145 > LINE => {
+            let [first, rest] = lang::wrap(&help, LINE / 0.0145);
+            let [second, third] = lang::wrap(&rest, LINE / 0.0145);
+            lines = vec![(first, ink), (second, ink), (third, ink)];
+            (0.0145, &[0.006, 0.0225, 0.039])
+        }
         None => (0.016, &[0.010, 0.031]),
         Some(line) if lines[1].0.is_empty() => {
             lines[1] = (line, accent);
@@ -788,6 +862,26 @@ mod tests {
     }
 
     #[test]
+    fn a_held_arrow_key_repeats_once() {
+        let mut m = Menu {
+            open: true, page: Page::Part(1), sel: 0, main_sel: 0, top: 0, dirty: false, problem: None, said: "", sure: false,
+            repeat: None, key_repeat: None, on: None, noted: [false; CHOICES.len()], opened: [false; PARTS.len() + 1],
+        };
+        let t0 = Instant::now();
+        let ms = |ms| t0 + Duration::from_millis(ms);
+        m.key_repeat = Some((VK_DOWN, ms(400)));
+        (0..40).for_each(|i| m.held_key(ms(i * 10), |_| true));
+        assert_eq!(m.sel, 0, "not in the first 400 ms");
+        (40..=60).for_each(|i| m.held_key(ms(i * 10), |_| true));
+        assert_eq!(m.sel, 3, "at 400, 490 and 580 ms");
+        (100..1000).for_each(|i| m.held_key(ms(i * 10), |_| true));
+        assert_eq!(m.sel, m.rows().len() - 1, "it stops at the end");
+        m.key_repeat = Some((VK_UP, ms(0)));
+        m.held_key(ms(500), |_| false);
+        assert_eq!((m.sel, m.key_repeat), (m.rows().len() - 1, None), "let go, told or not");
+    }
+
+    #[test]
     fn new_and_changed_are_marked_until_looked_at() {
         let api = crate::vh::fake::api();
         let shot = || {
@@ -803,7 +897,13 @@ mod tests {
         let afresh = |text: Option<&str>| {
             settings::as_if_loaded(text);
             let mut m = MENU.lock().unwrap();
-            (m.noted, m.opened, m.page, m.sel, m.main_sel, m.top) = ([false; CHOICES.len()], [false; PARTS.len() + 1], Page::Main, 0, 0, 0);
+            (m.on, m.noted, m.opened, m.page, m.sel, m.main_sel, m.top) = (None, [false; CHOICES.len()], [false; PARTS.len() + 1], Page::Main, 0, 0, 0);
+        };
+        // The selected one has been selected for a second.
+        let read = || {
+            let mut m = MENU.lock().unwrap();
+            let on = m.on.as_mut().unwrap();
+            on.1 = on.1.checked_sub(READ).unwrap();
         };
         let marks = |rows: &[Row]| {
             let m = MENU.lock().unwrap();
@@ -828,17 +928,26 @@ mod tests {
         let all = shot();
         assert!(all.lines().any(|l| l.ends_with(" CHANGED")) && !all.contains("New default"), "{all}");
         // Opened from the main page: the page's mark goes; its first option is
-        // looked at, so its own goes too, and its help tells the new default.
+        // selected and keeps its own meanwhile, and its help tells the new default.
         at(Page::Main, 4, 0);
         press(&[VK_RETURN]);
         assert_eq!(MENU.lock().unwrap().page, Page::Part(3));
         let all = shot();
         assert!(all.contains("New default: light, from half") && all.lines().filter(|l| l.ends_with(" NEW")).count() == 1, "{all}");
-        assert_eq!(marks(PARTS[3].1), [None, None, new]);
+        assert!(all.lines().any(|l| l.ends_with(" CHANGED")), "{all}");
+        assert_eq!(marks(PARTS[3].1), [changed, None, new]);
         press(&[VK_DOWN, VK_DOWN]);
-        assert_eq!(marks(PARTS[3].1), [None, None, None]);
+        assert_eq!(marks(PARTS[3].1), [changed, None, new], "only passed by");
+        press(&[VK_UP, VK_UP]);
+        read();
+        press(&[VK_DOWN]);
+        assert_eq!(marks(PARTS[3].1), [None, None, new], "looked at and left");
+        press(&[VK_DOWN]);
+        assert!(shot().lines().any(|l| l.ends_with(" NEW")), "selected: still there to be read");
+        read();
         assert!(!shot().contains("New default"), "not on a new option");
         press(&[VK_UP, VK_UP]);
+        assert_eq!(marks(PARTS[3].1), [None, None, None]);
         assert!(shot().contains("New default: light, from half"), "still, as long as the game runs");
         press(&[VK_BACK]);
         assert_eq!(marks(&MAIN_ROWS), [None, None, new, new, None, None, None, None, new, new]);
@@ -851,6 +960,15 @@ mod tests {
         for i in [s::GAS, s::REV_LIMIT, s::BIKE_REV_LIMIT, s::PEDAL_LIGHT, s::CHECK_UPDATES] {
             assert!(settings::mark(i).is_some());
         }
+        // Changed at once: seen without the wait, also as the menu closes.
+        afresh(Some("throttle = off\r\n"));
+        at(Page::Part(7), 0, 0);
+        press(&[VK_RIGHT]);
+        assert_eq!(settings::mark(s::PEDAL_LIGHT), new);
+        press(&[0x72]);
+        assert_eq!(settings::mark(s::PEDAL_LIGHT), None);
+        settings::to_default(s::PEDAL_LIGHT);
+        press(&[0x72]);
         // Another start: the page with something left is marked again.
         afresh(Some(&format!("version = {}\r\nunseen = throttle\r\n", env!("CARGO_PKG_VERSION"))));
         assert_eq!(marks(&MAIN_ROWS), [None, None, changed, None, None, None, None, None, None, None]);

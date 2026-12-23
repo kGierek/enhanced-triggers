@@ -14,17 +14,17 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Rev limiter:** R2 buzzes while the engine is held at its redline, read from the engine itself: spinning wheels, a steep hill; not in the top gear. In a car reversing, on L2. On by default for cars and motorcycles
 - **Gear changes:** R2 lets go for a moment, snaps back and buzzes when the car changes gear on the gas, like a shift lever's gate; the same on L2 while braking (off by default). Motorcycles have their own, like a quickshifter's cut
 - **Speed limiter notch:** a PS5-style bump in R2's pull, at 30 to 90%, with a tap when you push through it (kickdown), both off by default; also on L2 when reversing and on a motorcycle's grip. In VODKA builds with the PS5 limiter, R2 held at the notch keeps the speed limit
-- **Burnout and jumps:** R2 shakes while the wheels spin in place; after a jump both triggers go free until the wheels touch down, then a short thump
+- **Burnout and jumps:** R2 shakes while the wheels spin in place; after a jump in a car both triggers go free until the wheels touch down, then a short thump
 - **Optional engine effects:** a damaged engine that coughs on the gas, and a buzz when the car reaches its top speed (both off by default)
-- **Light bar at full gas or brake:** it blinks in your launcher's own colour, dimmed or dark, and gets it back as you let go (off by default; only its colour changes, and not where DualSense PS5 or DualSense+ has the light bar)
+- **Light bar at full gas or brake:** it blinks in your launcher's own colour, dimmed or dark, and gets it back as you let go (off by default, on the Other page of the menu; only its colour changes; not in planes, helicopters, the kayak or the inflatables, nor where the launcher sets no colour, or DualSense PS5 or DualSense+ has the light bar)
 - **Motorcycles and bicycles:** a throttle spring on motorcycles, light pedals and a light brake lever on bicycles
 - **Refuelling:** at the pump, R2 buzzes while the petrol flows, and a full tank shuts off with a knock. Instead, R2 can push back like the nozzle's lever (off by default)
-- **Boats:** one light throttle lever on both triggers, ahead on R2 and astern on L2, free for the first half, and a deep engine buzz at full throttle; the airboat's long lever gets firmer as you push it; jet skis ride as motorcycles, with L2 as the gas when reversing; the kayak gets a gentle push from half on both triggers (the game's own with the boat lever off); in the inflatables R2 throbs while you hold it to paddle, and L2 stays the game's
-- **Planes and helicopters:** L2 and R2 are the throttle lever, back and forward, heavier in helicopters, R2 buzzes with the engine as a plane takes off, and the engine starts with a lever (planes) or a switch (helicopters and the Lazer)
+- **Boats:** one light throttle lever on both triggers, ahead on R2 and astern on L2, free for the first half, and a deep engine buzz on R2 at full throttle until the boat is fast; the airboat's long lever gets firmer as you push it; jet skis have a motorcycle's throttle and brake (set on its page), with L2 as the gas when reversing; the kayak gets a gentle push from half on both triggers (the game's own with the boat lever off); in the inflatables R2 throbs while you hold it to paddle, and L2 stays the game's
+- **Planes and helicopters:** in planes L2 and R2 are the throttle lever, back and forward, and R2 buzzes with the engine at take-off; in helicopters they are the lever at the seat, R2 up and L2 down, heavier; the engine starts with a lever (planes) or a switch (helicopters and the Lazer)
 - **Gym:** weights feel heavier with the load and as your character gets tired; when the weight is too heavy for a rep (the cross-mashing QTE), both triggers shake from the moment it starts to creep up, unless you mash cross, and they jolt when you drop it; tired arms tremble when you hold a weight up or hang from a bar; kettlebells are heavy at the bottom and light at the top
 - **Fishing:** the rod pulls back harder the further you wind up, a light tremble is a nibble and a strong jolt is the bite, the fish jerks L2 when you hook it, and cutting the line gives two snips
 - **Free when it should be:** no resistance in the weapon wheel, the pause menu's map or the petrol station's menu, and the car-starting minigame keeps the game's own triggers
-- **Everything is optional:** each effect can be switched off; weapons, cars, motorcycles and the gym each have their own strength, and so does every vibration
+- **Everything is optional:** each effect can be switched off; weapons, cars, motorcycles and the gym each have their own strength, and so do most vibrations
 - **Menu for keyboard and controller:** 5 colour themes, adjustable size, position and background; long pages tell you there are more options below
 - **Update check:** a short notice in the game when a newer version is out (one request to GitHub at start-up; can be turned off)
 - **17 languages:** English, Spanish, Portuguese (Brazil), French, German, Italian, Polish, Czech, Hungarian, Ukrainian, Russian, Turkish, Arabic, Simplified Chinese, Japanese, Korean and Hindi
@@ -60,8 +60,8 @@ To remove it, delete `EnhancedTriggers.asi`, `.ini` and `.log`. It does not writ
 
 ## Settings
 
-The menu saves to `EnhancedTriggers.ini`, next to the mod. To use another key or pad
-combination, close the game and edit `menu_key` and `menu_pad`. The names are listed at the top of the file.
+The menu saves to `EnhancedTriggers.ini`, next to the mod. Menu settings offers a few keys and pad
+combinations. For any other, close the game and edit `menu_key` and `menu_pad`; the names are listed at the top of the file.
 
 Your settings are kept when you update. After an update, new and changed options (and their pages) are marked in the menu until you look at them; a changed one tells you its new default.
 
