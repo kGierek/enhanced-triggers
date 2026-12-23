@@ -588,7 +588,8 @@ pub(crate) fn poll(api: &Api) {
                 let small = [[Flash::ProfileDown, Flash::ProfileUp], [Flash::LoveDown, Flash::LoveUp]][n][usize::from(up)];
                 match rank(now.1).filter(|&r| n == 0 && level && settings::flash_light(r)) {
                     Some(rank) => crate::hits::add(rank, true),
-                    None => crate::hits::add(small, level && n == 1),
+                    // Its colour is off: as any other action. No colours of their own: as a level of the relationship.
+                    None => crate::hits::add(small, level && !(n == 0 && settings::each_profile())),
                 }
             }
         }

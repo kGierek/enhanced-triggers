@@ -156,8 +156,10 @@ const PARTS: [(&str, &[Row]); 26] = [
     ("Character switch", &[Row::Choice(s::JASON), Row::Choice(s::LUCIA), Row::Choice(s::STAYS)]),
     ("Flashes", &[Row::Choice(s::DOWNED), Row::Choice(s::KILLED), Row::Choice(s::LOVE_DOWN), Row::Choice(s::LOVE_UP), Row::Open(Page::Part(25)), Row::Choice(s::FLASH_LEVEL)]),
     ("Criminal profile", &[
-        Row::Choice(s::PROFILE_DOWN),
+        Row::Choice(s::UP_DOWN),
         Row::Choice(s::PROFILE_UP),
+        Row::Choice(s::PROFILE_DOWN),
+        Row::Choice(s::EACH_PROFILE),
         Row::Choice(s::PROFESSIONAL),
         Row::Choice(s::HARDENED),
         Row::Choice(s::VIOLENT),
@@ -264,11 +266,16 @@ const CLOSED: Menu = Menu {
     opened: [false; PARTS.len() + 1],
 };
 
+/// Those of a page that are not folded away under their switch.
+fn shown_rows(of: &'static [Row]) -> impl Iterator<Item = Row> {
+    of.iter().copied().filter(|r| !matches!(r, Row::Choice(i) if settings::folded(*i)))
+}
+
 impl Menu {
     fn rows(&self) -> Vec<Row> {
         match self.page {
             Page::Main => MAIN_ROWS.to_vec(),
-            Page::Part(i) => PARTS[i].1.to_vec(),
+            Page::Part(i) => shown_rows(PARTS[i].1).collect(),
             Page::Menu => MENU_ROWS.to_vec(),
         }
     }
@@ -470,7 +477,7 @@ impl Menu {
     fn mark(&self, row: Row) -> Option<Mark> {
         let rows: &[Row] = match row {
             Row::Choice(i) => return settings::mark(i),
-            Row::Open(Page::Part(i)) if !self.opened[i] => PARTS[i].1,
+            Row::Open(Page::Part(i)) if !self.opened[i] => &shown_rows(PARTS[i].1).collect::<Vec<_>>(),
             Row::Open(Page::Menu) if !self.opened[PARTS.len()] => &MENU_ROWS,
             _ => return None,
         };
@@ -923,8 +930,10 @@ fn draw(menu: &mut Menu, api: &Api) {
         // Where the label and its value (as it is when chosen, so that the
         // size does not jump) are too wide together, both are written smaller;
         // the mark not below a size still read.
+        // Under its switch: a little to the right.
+        let inset = if matches!(row, Row::Choice(i) if settings::under(i).is_some()) { P } else { 0.0 };
         let label_w = lang::width(&label);
-        let (room, gap) = if value.is_empty() { (LINE, 0.0) } else { (LINE - 0.012, lang::width(&format!("< {value} >"))) };
+        let (room, gap) = if value.is_empty() { (LINE - inset, 0.0) } else { (LINE - inset - 0.012, lang::width(&format!("< {value} >"))) };
         let (mark_w, gap) = room_for.map_or((0.0, gap), |m| (lang::width(mark_word(m)), gap + MARK_GAP));
         let rest = label_w + gap;
         let mut size = TEXT.min(room / (rest + MARK * mark_w).max(1.0));
@@ -934,9 +943,9 @@ fn draw(menu: &mut Menu, api: &Api) {
             size = TEXT.min((room - small * mark_w) / rest.max(1.0));
         }
         let ty = ty + (TEXT - size) * 0.6;
-        pen.text(&label, P, ty, size, ink, 0);
+        pen.text(&label, P + inset, ty, size, ink, 0);
         if let Some(m) = mark {
-            pen.text(mark_word(m), P + label_w * size + MARK_GAP * size, ty + (size - small) * 0.7, small, accent, 0);
+            pen.text(mark_word(m), P + inset + label_w * size + MARK_GAP * size, ty + (size - small) * 0.7, small, accent, 0);
         }
         if !value.is_empty() {
             let value = if sel && !idle && matches!(row, Row::Choice(_) | Row::Key | Row::Pad) { format!("< {value} >") } else { value };
@@ -1034,6 +1043,36 @@ fn draw(menu: &mut Menu, api: &Api) {
 mod tests {
     use super::*;
 
+    /// Options under a switch are shown only while it is on, and their selected values are kept.
+    #[test]
+    fn a_switch_folds_away_what_is_under_it() {
+        settings::reset();
+        let mut m = Menu { open: true, page: Page::Part(25), ..CLOSED };
+        let is = |m: &Menu| m.rows().iter().map(|r| if let Row::Choice(i) = r { *i } else { 0 }).collect::<Vec<_>>();
+        let all = [s::UP_DOWN, s::PROFILE_UP, s::PROFILE_DOWN, s::EACH_PROFILE, s::PROFESSIONAL, s::HARDENED, s::VIOLENT, s::PSYCHO, s::IRREDEEMABLE];
+        assert_eq!(is(&m), all);
+        m.act(Do::Down);
+        m.act(Do::Right);
+        let chosen = settings::value(s::PROFILE_UP);
+        assert_ne!(chosen, CHOICES[s::PROFILE_UP].default);
+        m.act(Do::Up);
+        m.act(Do::Right);
+        assert_eq!((is(&m), m.sel), ([&all[..1], &all[3..]].concat(), 0));
+        assert!(!settings::flash_light(crate::light::Flash::ProfileUp) && settings::flash_light(crate::light::Flash::Hardened));
+        m.act(Do::Down);
+        m.act(Do::Ok);
+        assert_eq!(is(&m), [s::UP_DOWN, s::EACH_PROFILE]);
+        assert!(!settings::flash_light(crate::light::Flash::Hardened));
+        m.act(Do::Down);
+        assert_eq!(m.sel, if m.rows().len() == 2 { m.sel } else { 9 });
+        m.sel = 1;
+        m.act(Do::Ok);
+        m.sel = 0;
+        m.act(Do::Ok);
+        assert_eq!((is(&m), settings::value(s::PROFILE_UP)), (all.to_vec(), chosen));
+        settings::reset();
+    }
+
     #[test]
     fn every_page_works_and_is_in_every_language() {
         let api = crate::vh::fake::api();
@@ -1047,7 +1086,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 4), (Page::Part(2), 5), (Page::Part(3), 4), (Page::Part(4), 7), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 14), (Page::Part(23), 3), (Page::Part(24), 6), (Page::Part(25), 7), (Page::Part(8), 3), (Page::Part(9), 7), (Page::Part(10), 4), (Page::Part(11), 7), (Page::Part(12), 2), (Page::Part(13), 13), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Part(17), 7), (Page::Part(18), 4), (Page::Part(19), 11), (Page::Part(20), 4), (Page::Part(21), 3), (Page::Part(22), 4), (Page::Menu, 9)] {
+            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 4), (Page::Part(2), 5), (Page::Part(3), 4), (Page::Part(4), 7), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 14), (Page::Part(23), 3), (Page::Part(24), 6), (Page::Part(25), 9), (Page::Part(8), 3), (Page::Part(9), 7), (Page::Part(10), 4), (Page::Part(11), 7), (Page::Part(12), 2), (Page::Part(13), 13), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Part(17), 7), (Page::Part(18), 4), (Page::Part(19), 11), (Page::Part(20), 4), (Page::Part(21), 3), (Page::Part(22), 4), (Page::Menu, 9)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();
