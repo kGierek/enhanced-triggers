@@ -187,7 +187,7 @@ unsafe extern "system" fn vehicle(owner: usize, player: usize) -> u8 {
         } else {
             crate::telemetry::clear();
         }
-        if o.abs > 0 && crate::ride::brakes() {
+        if crate::abs::asked() {
             crate::abs::poll(vehicle);
         } else {
             crate::abs::clear();
@@ -478,7 +478,7 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
         shift: if in_vehicle && matches!(kind, Kind::Other | Kind::Motorcycle) { crate::ride::shift() } else { None },
         limit: in_vehicle && engine.1,
         landed: in_vehicle && air.1,
-        abs: in_vehicle && kind == Kind::Other && crate::abs::on(),
+        abs: in_vehicle && matches!(kind, Kind::Other | Kind::Motorcycle) && crate::abs::on(),
         launch: hard && pulls_away,
         // Backwards only a fast car: there the wheels spin.
         launch_back: back && pulls_away && kind == Kind::Other && fast,
@@ -490,6 +490,7 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
         // The Shift-E FAN-E: the list has it among the bicycles, the title assigns it the
         // class of a motorcycle.
         scooter: in_vehicle && kind == Kind::Bicycle && CLASS.load(Relaxed) == 7,
+        rolling: if in_vehicle && kind == Kind::Bicycle { crate::ride::rolling() } else { 0 },
         airboat: in_vehicle && crate::ride::hull().1,
         inflatable: in_vehicle && crate::ride::hull().2,
         fires: crate::ammo::fires(HASH.load(Relaxed)),

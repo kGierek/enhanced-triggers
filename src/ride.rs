@@ -53,10 +53,21 @@ pub(crate) fn kind() -> Option<Kind> {
     KINDS[usize::from(KIND.load(Relaxed)).min(7)]
 }
 
-/// Whether its wheels' brakes are of interest: a car's, for the ABS, and a motorcycle's, for
-/// the log. Not what floats or flies.
-pub(crate) fn brakes() -> bool {
-    matches!(kind(), None | Some(Kind::Other | Kind::Motorcycle)) && !jetski()
+/// From these speeds on (m/s; 7, 14 and 22 km/h) a bicycle's pedals go lighter, a step each;
+/// heavier again a little under them.
+const LIGHTER: [f32; 3] = [2.0, 4.0, 6.0];
+
+/// How many of those steps a bicycle has done at `speed`, after `was`.
+fn steps(was: u8, speed: f32) -> u8 {
+    (0..3u8).filter(|&i| speed >= LIGHTER[usize::from(i)] - if was > i { 0.7 } else { 0.0 }).count() as u8
+}
+
+/// How far a bicycle is on its way: 0 it stands or sets off, to 3 it rolls.
+pub(crate) fn rolling() -> u8 {
+    static STEP: AtomicU8 = AtomicU8::new(0);
+    let step = steps(STEP.load(Relaxed), f32::from_bits(SPEED_NOW.load(Relaxed)));
+    STEP.store(step, Relaxed);
+    step
 }
 
 /// Which way it rolls.
@@ -544,7 +555,7 @@ fn standing(api: &Api, fresh: bool, speed: f32, ms: u64) {
         let pressed = |c: u32| api.ask(PRESSED, &[0, u64::from(c)])[0] & 0xFF != 0;
         let (gas, brake) = (normal(GAS[0]).max(normal(GAS[1])), normal(BRAKE));
         let (gas_on, brake_on) = (gas > 0.1 || GAS.iter().any(|&c| pressed(c)), brake > 0.1 || pressed(BRAKE));
-        let [l2, r2] = crate::pad::for_triggers().2;
+        let [l2, r2] = crate::pad::for_triggers().1;
         let ignoring = (r2 > 60 && gas <= 0.05 && !gas_on) || (l2 > 60 && brake <= 0.05 && !brake_on);
         answers = (r2 > 40 && gas_on) || (l2 > 40 && brake_on);
         st.ignored = if stands && ignoring && !answers { st.ignored.saturating_add(1) } else { 0 };
@@ -668,7 +679,7 @@ fn at_the_pump(api: &Api, capacity: f32, litres: f32, fresh: bool, ms: u64) {
     if seated {
         HELD_UP_AT.store(ms, Relaxed);
     }
-    let r2 = crate::pad::for_triggers().2[1] > 40;
+    let r2 = crate::pad::for_triggers().1[1] > 40;
     let mut scene = SCENE.lock().unwrap_or_else(|e| e.into_inner());
     if in_scene && seated != scene.seated && scene.lines < 100 {
         scene.lines += 1;
@@ -741,7 +752,7 @@ fn at_the_pump(api: &Api, capacity: f32, litres: f32, fresh: bool, ms: u64) {
 fn hand_empty(scene: &mut Scene, ms: u64) {
     let Some(since) = scene.hand.take() else { return };
     PUMP_AT.store(0, Relaxed);
-    let squeezed = std::mem::take(&mut scene.squeezed) || crate::pad::for_triggers().2[1] > 40;
+    let squeezed = std::mem::take(&mut scene.squeezed) || crate::pad::for_triggers().1[1] > 40;
     if scene.held >= 300 && squeezed {
         SHUT_AT.store(ms, Relaxed);
     }
@@ -891,7 +902,7 @@ pub(crate) fn poll(api: &Api, driving: bool) {
     let y = f32::from_bits((api.ask(SPEED_VECTOR, &[a, b, 1])[0] >> 32) as u32);
     drop(natives);
     let rolls = last.along.step(speed, y);
-    if brakes() {
+    if crate::abs::asked() {
         crate::abs::step(api, vehicle, if last.along.wrong { speed } else { y }, fresh);
     }
     ROLLS.store(rolls as u8, Relaxed);
@@ -913,6 +924,16 @@ pub(crate) fn poll(api: &Api, driving: bool) {
 mod tests {
 
     use super::*;
+
+    /// A bicycle: from the first push to 30 km/h, up a hill, and to a stop.
+    #[test]
+    fn the_pedals_go_lighter_as_it_rolls() {
+        let mut was = 0;
+        let mut run = |speeds: &[f32]| speeds.iter().map(|&v| { was = steps(was, v); was }).collect::<Vec<_>>();
+        assert_eq!(run(&[0.0, 1.9, 2.0, 1.5, 3.9, 4.1, 5.9, 6.0, 8.5]), [0, 0, 1, 1, 1, 2, 2, 3, 3]);
+        assert_eq!(run(&[5.4, 5.2, 3.4, 3.2, 1.4, 1.2, 0.0]), [3, 2, 2, 1, 1, 0, 0]);
+        assert_eq!(run(&[9.0, f32::NAN]), [3, 0], "not known: as it sets off");
+    }
 
     #[test]
     fn a_refuel_scene_starts_only_as_he_gets_out() {

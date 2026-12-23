@@ -58,7 +58,7 @@ pub(crate) fn poll(api: &Api, weapon: u32, gun: bool) {
             FIRED_AT.store(unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() }, Relaxed);
         }
         if speargun && shooting && !WAS.load(Relaxed) && SHOTS.fetch_add(1, Relaxed) < 50 {
-            let r2 = crate::pad::for_triggers().2[1];
+            let r2 = crate::pad::for_triggers().1[1];
             tracing::info!("weapon: the speargun let go at R2 {r2} of 255 ({}%)", u32::from(r2) * 100 / 255);
         }
         WAS.store(shooting, Relaxed);

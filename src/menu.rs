@@ -142,7 +142,7 @@ const PARTS: [(&str, &[Row]); 23] = [
     ]),
     // The motorcycles'.
     ("Gas", &[Row::Choice(s::GRIP), Row::Choice(s::BIKE_LIMITER), Row::Choice(s::BIKE_LIMITER_AT), Row::Choice(s::BIKE_KICKDOWN)]),
-    ("Brake", &[Row::Choice(s::BIKE_BRAKE), Row::Choice(s::BIKE_BUZZ)]),
+    ("Brake", &[Row::Choice(s::BIKE_BRAKE), Row::Choice(s::BIKE_ABS)]),
     ("Engine and gears", &[Row::Choice(s::START_BIKE), Row::Choice(s::BIKE_GEAR_SHIFT), Row::Choice(s::BIKE_GEAR_BRAKE), Row::Choice(s::BIKE_REV_LIMIT)]),
 ];
 const MENU_ROWS: [Row; 9] = [

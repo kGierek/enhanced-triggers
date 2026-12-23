@@ -213,7 +213,7 @@ pub(crate) const LATER: &[&str] = &[
     "Also in a boat",
     "In boats, on jet skis and in whatever you paddle too.",
     "ABS: L2 pulse",
-    "When you brake so hard that a wheel is about to lock, L2 pulses like the pedal of a car with ABS.",
+    "When you brake so hard that a wheel is about to lock, L2 pulses, as with ABS.",
     "Brake: L2 free travel",
     "How far L2 moves before the brake pushes back. 50%: the first half free, like the gas.",
     "light, pulling away",
@@ -230,6 +230,9 @@ pub(crate) const LATER: &[&str] = &[
     "L2 pulls the left line down, R2 the right one: heavier the further you pull.",
     "Parachute opens: jolt",
     "A tug in both triggers as the canopy catches the air.",
+    "Bicycle: R2 resistance",
+    "light once it rolls",
+    "The pedals. Light once it rolls: heavier as you set off, lighter the faster you go.",
 ];
 
 #[cfg(test)]

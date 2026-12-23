@@ -49,12 +49,11 @@ static COMBO: AtomicU64 = AtomicU64::new(0);
 static OPEN: AtomicBool = AtomicBool::new(false);
 /// Presses seen on a PlayStation pad since the menu last looked.
 static PRESSED: AtomicU32 = AtomicU32::new(0);
-/// For the triggers: L1 held, L2 pressed to its end.
+/// For the triggers: L1 held.
 static L1_HELD: AtomicBool = AtomicBool::new(false);
 static PULLS: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 /// When `PULLS` were last read from the pad (ms; 0: never).
 static PULLS_AT: AtomicU64 = AtomicU64::new(0);
-static L2_AT_END: AtomicBool = AtomicBool::new(false);
 static HELD: AtomicU32 = AtomicU32::new(0);
 /// What of it the menu keeps from the game (see [`Edges`]).
 static KEPT: AtomicU32 = AtomicU32::new(0);
@@ -140,7 +139,6 @@ pub(crate) fn own_ended() {
     }
 }
 
-/// L1 is held; L2 is at its end; how far L2 and R2 are pressed.
 /// When cross, square or triangle was last pressed on a PlayStation pad (ms).
 static FACE_AT: AtomicU64 = AtomicU64::new(0);
 /// Which of them: cross, square or triangle.
@@ -151,8 +149,9 @@ pub(crate) fn face_pressed() -> (u64, u32) {
     (FACE_AT.load(Relaxed), FACE.load(Relaxed))
 }
 
-pub(crate) fn for_triggers() -> (bool, bool, [u8; 2]) {
-    (L1_HELD.load(Relaxed), L2_AT_END.load(Relaxed), [0, 1].map(|i| PULLS[i].load(Relaxed) as u8))
+/// L1 is held; how far L2 and R2 are pressed.
+pub(crate) fn for_triggers() -> (bool, [u8; 2]) {
+    (L1_HELD.load(Relaxed), [0, 1].map(|i| PULLS[i].load(Relaxed) as u8))
 }
 
 /// The buttons of the PlayStation pad held now.
@@ -295,7 +294,7 @@ pub(crate) fn poll(api: &crate::vh::Api) -> (u32, u32) {
     let shown = SHOWN.swap(0, Relaxed);
     let own = (ms.saturating_sub(SEEN.load(Relaxed)) < 500).then(|| {
         // The triggers by how far they are: ViceHook does not call them held as the pad does.
-        let pulls = if pulls_fresh(500) { for_triggers().2 } else { [u8::MAX; 2] };
+        let pulls = if pulls_fresh(500) { for_triggers().1 } else { [u8::MAX; 2] };
         let pulled = |i: usize, bit| if pulls[i] >= PULLED / 4 { bit } else { 0 };
         Own { held: HELD.load(Relaxed), kept: KEPT.load(Relaxed), shown: shown | pulled(0, L2) | pulled(1, R2) }
     });
@@ -361,7 +360,6 @@ fn take_out(b: &mut [u8], keep: u32) {
 fn on_report(pid: u16, report: &mut [u8], edges: &mut Edges) {
     let Some(at) = buttons_at(pid, report) else { return };
     // The full reports have L2 three bytes before the buttons.
-    let pull = (matches!(pid, 0x0CE6 | 0x0DF2) && at >= 8).then(|| report[at - 3]);
     if matches!(pid, 0x0CE6 | 0x0DF2) && at >= 8 {
         PULLS[0].store(u32::from(report[at - 3]), Relaxed);
         PULLS[1].store(u32::from(report[at - 2]), Relaxed);
@@ -382,12 +380,6 @@ fn on_report(pid: u16, report: &mut [u8], edges: &mut Edges) {
     KEPT.store(keep, Relaxed);
     SHOWN.fetch_or(now, Relaxed);
     L1_HELD.store(now & L1 != 0, Relaxed);
-    // L2's travel, with a gap so that it does not flicker at the edge.
-    match pull {
-        Some(235..) => L2_AT_END.store(true, Relaxed),
-        Some(..217) => L2_AT_END.store(false, Relaxed),
-        _ => {}
-    }
     SEEN.store(unsafe { GetTickCount64() }, Relaxed);
     if keep != 0 {
         take_out(b, keep);

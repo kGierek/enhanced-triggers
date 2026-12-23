@@ -1,4 +1,5 @@
-//! The pedal under ABS: L2 pulses while a car brakes so hard that a wheel is about to lock.
+//! The pedal under ABS: L2 pulses while a car or a motorcycle brakes so hard that a wheel is
+//! about to lock.
 //! The title tells nothing of that, so the wheels do: one that turns much slower than the car
 //! goes. They hang on one of the vehicle's components (its lookup, the count and the list are
 //! from VISE's notes on build 1.0.2.1, docs/re-deep/vehicle-physics-controls), and how fast
@@ -80,6 +81,17 @@ fn wheels(found: usize) -> Option<Vec<Wheel>> {
     let list = |at: usize| (0..n).map(|i| wheel(read::<usize>(at + 8 * i)?)).collect::<Option<Vec<_>>>();
     // A list of its own; or, as the notes can be read too, right there.
     read::<usize>(found + LIST).filter(|&p| valid(p)).and_then(list).or_else(|| list(found + LIST))
+}
+
+/// Whether the ABS is enabled for the type of vehicle being driven: car or motorcycle.
+pub(crate) fn asked() -> bool {
+    use crate::ride::Kind;
+    let o = crate::settings::options();
+    match crate::ride::kind() {
+        Some(Kind::Motorcycle) => o.bike_abs > 0 && !crate::ride::jetski(),
+        None | Some(Kind::Other) => o.abs > 0,
+        _ => false,
+    }
 }
 
 /// From the title's vehicle part, each frame, on its thread.
@@ -281,7 +293,7 @@ pub(crate) fn on() -> bool {
 
 /// From the script, each frame in a vehicle: `along` is how fast it goes forward (m/s).
 pub(crate) fn step(api: &Api, vehicle: [u64; 2], along: f32, fresh: bool) {
-    if crate::settings::options().abs == 0 || !along.is_finite() {
+    if !along.is_finite() {
         ON.store(false, Relaxed);
         return;
     }
@@ -291,7 +303,7 @@ pub(crate) fn step(api: &Api, vehicle: [u64; 2], along: f32, fresh: bool) {
         let rig = RIG.lock().unwrap_or_else(|e| e.into_inner());
         if ms.saturating_sub(rig.read_at) < 100 { rig.speeds.clone() } else { Vec::new() }
     };
-    let l2 = crate::pad::for_triggers().2[0];
+    let l2 = crate::pad::for_triggers().1[0];
     let mut slot = BRAKES.lock().unwrap_or_else(|e| e.into_inner());
     let (_, brakes) = slot.get_or_insert_with(|| (ms, Brakes::default()));
     if fresh {

@@ -72,7 +72,7 @@ fn paused() -> bool {
 
 /// What the triggers are to go by now.
 pub(crate) fn now() -> feel::Now {
-    let (wheel, brake_at_end, pulls) = pad::for_triggers();
+    let (wheel, pulls) = pad::for_triggers();
     let now = title::now(pulls);
     let o = settings::options();
     let zone = match now.kind {
@@ -86,7 +86,7 @@ pub(crate) fn now() -> feel::Now {
     let ms = unsafe { GetTickCount64() };
     let kickdown = feel::KICK.lock().unwrap_or_else(|e| e.into_inner()).step(pulls[1], zone, ms);
     let (chute, opens) = chute::now();
-    feel::Now { paused: paused(), wheel, brake_at_end, kickdown, chute, opens, gym: gym::now(now.titles, now.in_vehicle, pulls), hit: gym::hit(), fishing: fishing::now(now.titles, now.in_vehicle, pulls), ..now }
+    feel::Now { paused: paused(), wheel, kickdown, chute, opens, gym: gym::now(now.titles, now.in_vehicle, pulls), hit: gym::hit(), fishing: fishing::now(now.titles, now.in_vehicle, pulls), ..now }
 }
 
 static SCRIPT: AtomicUsize = AtomicUsize::new(0);
@@ -188,7 +188,7 @@ fn start(api: &vh::Api) {
         title
     };
     menu::set_problem(problem);
-    tracing::info!("pad: its buttons {}", if pads { "are read beside the game" } else { "are not seen: no weapon wheel, no brake buzz" });
+    tracing::info!("pad: its buttons {}", if pads { "are read beside the game" } else { "are not seen: no weapon wheel" });
     let state = problem.map_or("running".to_owned(), |p| format!("not running ({p:?})"));
     tracing::info!("{state}");
     api.log(&format!("{NAME} {}: {state}", env!("CARGO_PKG_VERSION")));
