@@ -60,9 +60,9 @@ pub(crate) struct Rev {
 
 pub(crate) const RED: [u8; 3] = [255, 0, 0];
 
-/// The colours to choose from, in the order of settings.rs' `COLOUR_NAMES`.
-pub(crate) const PALETTE: [[u8; 3]; 9] =
-    [RED, [255, 70, 0], [220, 150, 0], [0, 255, 0], [0, 200, 200], [0, 0, 255], [120, 0, 255], [255, 30, 120], [220, 220, 220]];
+/// The colours to choose from (the last: dark), in the order of settings.rs' `COLOUR_NAMES`.
+pub(crate) const PALETTE: [[u8; 3]; 10] =
+    [RED, [255, 70, 0], [220, 150, 0], [0, 255, 0], [0, 200, 200], [0, 0, 255], [120, 0, 255], [255, 30, 120], [220, 220, 220], [0; 3]];
 
 /// What the light bar can show; the first that has something to show does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -115,10 +115,10 @@ pub(crate) const PLACE_4: usize = 86;
 pub(crate) const LIGHT_BASE: usize = 87;
 
 /// As `light::PALETTE`.
-const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white"];
+const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white", "off"];
 /// The light bar's effects, in the order of light.rs' `EFFECTS`.
 const LIGHTS: &[&str] = &["low health", "police chase", "flashlight", "driving"];
-const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white"];
+const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white", "off"];
 
 pub(crate) const CHOICES: [Choice; 88] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
@@ -385,8 +385,8 @@ pub(crate) fn rpm_light() -> u8 {
 
 /// The colours of the light bar's options.
 pub(crate) fn light_look() -> crate::light::Look {
-    let of = |i: usize| crate::light::PALETTE[usize::from(value(i)).min(8)];
-    let or_theirs = |i: usize| value(i).checked_sub(1).map(|v| crate::light::PALETTE[usize::from(v).min(8)]);
+    let of = |i: usize| crate::light::PALETTE[usize::from(value(i)).min(9)];
+    let or_theirs = |i: usize| value(i).checked_sub(1).map(|v| crate::light::PALETTE[usize::from(v).min(9)]);
     crate::light::Look {
         gas: or_theirs(LIGHT_GAS),
         brake: or_theirs(LIGHT_BRAKE),
@@ -767,6 +767,8 @@ mod tests {
         assert_eq!(light_look(), Look::default());
         read("gas_light_colour = green\r\nbrake_light_colour = white\r\nshift_light_colour = blue\r\nrevs_low_colour = purple\r\nrevs_high_colour = pink\r\n");
         assert_eq!(light_look(), Look { gas: Some(PALETTE[3]), brake: Some(PALETTE[8]), shift: PALETTE[5], shift_level: 2, revs: [PALETTE[6], PALETTE[2], PALETTE[7]], ..Look::default() });
+        read("light_bar_colour = off\r\npolice_second_colour = off\r\n");
+        assert_eq!((light_look().base, light_look().police[1]), (Some([0; 3]), [0; 3]));
         read("shift_light_blink = light\r\n");
         assert_eq!(light_look().shift_level, 1);
         reset();

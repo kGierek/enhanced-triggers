@@ -458,7 +458,7 @@ impl Out {
             }
             (Some(_), None, _) => {
                 if say_once(8) {
-                    tracing::info!("light bar: the layer's colour is black, so it does not blink");
+                    tracing::info!("light bar: its colour is black, so it does not blink");
                 }
                 None
             }
@@ -1566,6 +1566,13 @@ mod tests {
             let torch = |ms| By { seen: crate::watch::Seen { torch: true, ..Default::default() }, ..idle(ms) };
             assert_eq!(colours(&sent(&mut out, 4000, 5000, torch)), [light::PALETTE[8]], "{len}");
         }
+        // Dark: chosen, not the layer's; the pedals blink only in a colour of their own.
+        let mut out = lit_pad(2, 64, 1);
+        let look = light::Look { base: Some([0; 3]), brake: Some([0; 3]), ..look };
+        let r = sent(&mut out, 0, 2000, |ms| By { look, ..full(ms) });
+        assert_eq!((r.len(), light_of(&r[0].1, 1)), (1, Some([0; 3])));
+        let r = sent(&mut out, 2000, 2600, |ms| By { look: light::Look { gas: Some([0, 255, 0]), ..look }, ..full(ms) });
+        assert_eq!(light_of(&r[0].1, 1), Some([0, 255, 0]));
         let mut out = lit_pad(2, 64, 1);
         assert!(sent(&mut out, 0, 1000, |ms| By { look, owner: Some("DualSense+"), ..let_go(full(ms)) }).is_empty());
     }
