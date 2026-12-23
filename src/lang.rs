@@ -180,6 +180,8 @@ pub(crate) fn wrap(text: &str, most: f32) -> [String; 2] {
 pub(crate) const LATER: &[&str] = &[
     "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show.",
     "Enter or X: puts it here. The two change places.",
+    "Boats and planes: blink",
+    "At full throttle in boats and planes. Short: it blinks three times, then not again until you let go.",
 ];
 
 #[cfg(test)]

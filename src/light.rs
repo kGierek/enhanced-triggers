@@ -21,17 +21,22 @@ pub(crate) enum Pedal {
 const FULL: u8 = 235;
 const LET_GO: u8 = 217;
 
+/// Whether the driven vehicle has an engine speed or gears to display. A bicycle, a kayak and an
+/// inflatable have neither; a helicopter's rotor turns at its redline for as long as it flies
+/// (from an in-game log: 458 of 458 rpm, the bar constantly red). There the bar is as on foot.
+fn engined(now: &Now) -> bool {
+    now.in_vehicle && !now.paused && !now.kayak && !now.inflatable && !matches!(now.kind, Kind::Bicycle | Kind::Helicopter)
+}
+
 /// The pedal held full now; `was`: the one before, for the hysteresis.
 pub(crate) fn pedal(now: &Now, was: Option<Pedal>) -> Option<Pedal> {
-    let drives = now.in_vehicle && !now.paused && !now.held_up && now.starting.is_none() && !now.air_start && !now.kayak && !now.inflatable;
-    if !drives {
+    if !engined(now) || now.held_up || now.starting.is_some() || now.air_start {
         return None;
     }
-    let two_wheels = matches!(now.kind, Kind::Motorcycle | Kind::Bicycle);
     // What L2 does: the throttle back in the air, astern in a boat, the gas reversing; nothing on two wheels pushed back.
     let l2 = if now.jetski && now.rolls != Rolls::Forward || now.kind == Kind::Boat {
         Some(Pedal::Gas)
-    } else if two_wheels && now.rolls == Rolls::Back {
+    } else if now.kind == Kind::Motorcycle && now.rolls == Rolls::Back {
         None
     } else if now.kind == Kind::Other && !now.titles[0].is_some_and(t::is_vehicle_brake) {
         Some(Pedal::Gas)
@@ -275,8 +280,7 @@ pub(crate) fn geared(now: &Now, engine: Option<Engine>) -> bool {
 
 /// `mode`: 0 off, 1 the shift light, 2 the colours, 3 both.
 pub(crate) fn rev(now: &Now, engine: Option<Engine>, mode: u8) -> Option<Rev> {
-    let drives = now.in_vehicle && !now.paused && !now.kayak && !now.inflatable && now.kind != Kind::Bicycle;
-    let e = engine.filter(|e| mode != 0 && drives && e.rpm > 0.0 && e.redline > e.idle && e.redline > 0.0)?;
+    let e = engine.filter(|e| mode != 0 && engined(now) && e.rpm > 0.0 && e.redline > e.idle && e.redline > 0.0)?;
     let geared = geared(now, engine);
     let up = geared && (1..e.top).contains(&e.gear);
     let share = e.rpm / e.redline;
@@ -388,11 +392,9 @@ mod tests {
         let jetski = Now { kind: Kind::Motorcycle, jetski: true, ..car([240, 0]) };
         assert_eq!(pedal(&Now { rolls: Rolls::Unknown, ..jetski }, None), Some(Pedal::Gas));
         assert_eq!(pedal(&jetski, None), Some(Pedal::Brake));
-        // In the air: the throttle forward or up, and back or down.
-        for kind in [Kind::Plane, Kind::Helicopter] {
-            let air = |pulls| Now { kind, titles: [Some(Trigger::Off); 2], ..car(pulls) };
-            assert_eq!((pedal(&air([0, 240]), None), pedal(&air([240, 0]), None)), (Some(Pedal::Gas), Some(Pedal::Brake)));
-        }
+        // In a plane: the throttle forward, and back.
+        let air = |pulls| Now { kind: Kind::Plane, titles: [Some(Trigger::Off); 2], ..car(pulls) };
+        assert_eq!((pedal(&air([0, 240]), None), pedal(&air([240, 0]), None)), (Some(Pedal::Gas), Some(Pedal::Brake)));
         // A motorcycle pushed back: L2 is nothing, R2 still the gas.
         let bike = Now { kind: Kind::Motorcycle, rolls: Rolls::Back, ..car([240, 0]) };
         assert_eq!(pedal(&bike, None), None);
@@ -411,6 +413,8 @@ mod tests {
             Now { air_start: true, ..full },
             Now { kayak: true, ..full },
             Now { inflatable: true, ..full },
+            Now { kind: Kind::Bicycle, ..full },
+            Now { kind: Kind::Helicopter, ..full },
         ] {
             assert_eq!(pedal(&now, Some(Pedal::Brake)), None, "{now:?}");
         }
@@ -444,7 +448,7 @@ mod tests {
         assert!(!near(6300.0, 2, 1, false) && near(6500.0, 2, 1, false) && near(6300.0, 2, 3, true) && !near(6000.0, 2, 3, true));
         assert!(!near(7000.0, 5, 1, false), "the top gear: nothing to shift to");
         assert!(!near(7000.0, -1, 3, false) && !near(7000.0, 2, 2, false));
-        for n in [Now { paused: true, ..now }, Now { in_vehicle: false, ..now }, Now { kayak: true, ..now }, Now { inflatable: true, ..now }, Now { kind: Kind::Bicycle, ..now }] {
+        for n in [Now { paused: true, ..now }, Now { in_vehicle: false, ..now }, Now { kayak: true, ..now }, Now { inflatable: true, ..now }, Now { kind: Kind::Bicycle, ..now }, Now { kind: Kind::Helicopter, ..now }] {
             assert_eq!(rev(&n, e(4000.0, 2), 3), None);
         }
         // A boat has one gear: the colours, never the shift light.

@@ -5,6 +5,8 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed};
 
+use windows_sys::Win32::System::SystemInformation::GetTickCount64;
+
 use crate::ammo::PLAYER_PED_ID;
 use crate::settings;
 use crate::vh::Api;
@@ -99,19 +101,13 @@ const CAMERA: u64 = 0x13D4_BE90_ACAD_1FDA;
 const CAMERA_TURNED: u64 = 0x7A22_D935_9FD9_7A42;
 /// From the picture's top to its bottom.
 const CAMERA_FOV: u64 = 0xE1AF_7095_FB50_8868;
-/// The last lightnings, the newest last: when (ms), its number, and whether it is strong.
-/// Several, as each is shown only after the delay.
-static BOLTS: Mutex<[(u64, u8, bool); 12]> = Mutex::new([(0, 0, false); 12]);
+/// The last lightning: its time (ms), its number, and whether it is a strong one. Shown
+/// immediately: with this rule, no delay tested in game gave a better result than none.
+static BOLT: Mutex<(u64, u8, bool)> = Mutex::new((0, 0, false));
 
-/// Whether a lightning is shown, `since` the title told of it (ms). The picture of it comes
-/// to the screen some frames later, the report to the pad at once.
-fn shows(since: u64, delay: u64) -> bool {
-    since >= delay && since - delay < crate::light::BOLT.as_millis() as u64
-}
-
-/// The lightning to be shown at `at`: the newest whose time has come.
-fn due(bolts: &[(u64, u8, bool)], at: u64, delay: u64) -> Option<(u8, bool)> {
-    bolts.iter().rev().find(|b| b.0 != 0 && shows(at.saturating_sub(b.0), delay)).map(|b| (b.1, b.2))
+/// The lightning still to be seen at `at`.
+fn fading(bolt: (u64, u8, bool), at: u64) -> Option<(u8, bool)> {
+    (bolt.0 != 0 && at.saturating_sub(bolt.0) < crate::light::BOLT.as_millis() as u64).then_some((bolt.1, bolt.2))
 }
 
 /// The flash each group shows now: its number from 1 on, 0 for none.
@@ -152,8 +148,8 @@ fn storm(api: &Api, at: u64) {
     let Some(clouds) = crate::loader::peek::<Clouds>(api.game_base() + CLOUDS) else { return };
     let now = lit(&clouds);
     let was = std::mem::replace(&mut *WAS.lock().unwrap_or_else(|e| e.into_inner()), now);
-    let mut bolts = BOLTS.lock().unwrap_or_else(|e| e.into_inner());
-    let (last, number, _) = bolts[11];
+    let mut bolt = BOLT.lock().unwrap_or_else(|e| e.into_inner());
+    let (last, number, _) = *bolt;
     if now == was || at.saturating_sub(last) < BETWEEN {
         return;
     }
@@ -168,8 +164,7 @@ fn storm(api: &Api, at: u64) {
     let new = (0..GROUPS).filter(|&g| now[g] != 0 && now[g] != was[g]);
     let bright = new.map(|g| flash(&clouds, g, now[g], camera, heading)).fold(0.0, f32::max);
     if bright >= SEEN_FROM {
-        bolts.rotate_left(1);
-        bolts[11] = (at, number.wrapping_add(1), bright >= BRIGHT_FROM);
+        *bolt = (at, number.wrapping_add(1), bright >= BRIGHT_FROM);
         static SAID: AtomicU8 = AtomicU8::new(0);
         if SAID.load(Relaxed) < 100 {
             SAID.fetch_add(1, Relaxed);
@@ -218,11 +213,9 @@ fn unpack(bits: u8) -> Seen {
     Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, dead: DEAD.load(Relaxed), adrenaline: ADRENALINE.load(Relaxed), bolt: None, stars: bits >> 4, lost: police == Police::Search }
 }
 
-/// In ms, to the ms: GetTickCount64 goes on by 16 at once, too much for the lightning's
-/// delay. Far from 0, which is "never" here.
 fn ticks() -> u64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    1_000_000_000 + START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+    // SAFETY: a plain query.
+    unsafe { GetTickCount64() }
 }
 
 /// As last read; nothing where that is over a second ago (the script stands still:
@@ -245,14 +238,14 @@ pub(crate) fn now() -> Seen {
         healed: settings::healed_light() && ticks().saturating_sub(HEALED_AT.load(Relaxed)) < HEALED,
         dead: seen.dead && settings::death_light(),
         adrenaline: seen.adrenaline && settings::adrenaline_light(),
-        bolt: if settings::bolt_light() { due(&BOLTS.lock().unwrap_or_else(|e| e.into_inner())[..], ticks(), settings::bolt_delay()) } else { None },
+        bolt: if settings::bolt_light() { fading(*BOLT.lock().unwrap_or_else(|e| e.into_inner()), ticks()) } else { None },
         stars: if settings::stars() { seen.stars } else { 0 },
         lost: seen.lost,
     }
 }
 
 /// The engine's speed off the road, for the log: nobody knows yet what the title tells of
-/// it in the air. Every 5 seconds, while the light bar goes by it.
+/// it in a boat and in a plane. Every 5 seconds, while the light bar goes by it.
 fn tell_engine(at: u64) {
     static TOLD: Mutex<(u64, u32)> = Mutex::new((0, 0));
     let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
@@ -261,8 +254,8 @@ fn tell_engine(at: u64) {
     }
     told.0 = at;
     let now = crate::now();
-    use crate::ride::Kind::{Boat, Helicopter, Plane};
-    if now.in_vehicle && !now.paused && matches!(now.kind, Boat | Plane | Helicopter) {
+    use crate::ride::Kind::{Boat, Plane};
+    if now.in_vehicle && !now.paused && matches!(now.kind, Boat | Plane) {
         told.1 += 1;
         match crate::telemetry::engine() {
             Some(e) => tracing::info!("engine: {:.0} rpm of {:.0}, idle {:.0}, gear {} of {}, R2 {} ({:?})", e.rpm, e.redline, e.idle, e.gear, e.top, now.pulls[1], now.kind),
@@ -367,12 +360,10 @@ mod tests {
 
     /// Brightness values from an in-game log: bolts, faint flashes, and the values that follow them.
     #[test]
-    fn a_lightning_is_shown_after_the_delay() {
-        assert_eq!([0, 99, 100, 819, 820].map(|since| shows(since, 100)), [false, false, true, true, false]);
-        assert!(shows(0, 0) && !shows(720, 0));
-        // Two within a long delay: each at its own time.
-        let bolts = [(0, 0, false), (10_000, 1, true), (10_600, 2, false)];
-        assert_eq!([10_500, 11_000, 11_599, 11_600, 12_319, 12_320].map(|at| due(&bolts, at, 1000)), [None, Some((1, true)), Some((1, true)), Some((2, false)), Some((2, false)), None]);
+    fn a_lightning_is_shown_at_once_until_it_has_faded() {
+        let bolt = (10_000, 3, true);
+        assert_eq!([10_000, 10_719, 10_720].map(|at| fading(bolt, at)), [Some((3, true)), Some((3, true)), None]);
+        assert_eq!((fading(bolt, 9_990), fading((0, 0, false), 5)), (Some((3, true)), None), "none yet");
     }
 
     #[test]

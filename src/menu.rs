@@ -59,9 +59,10 @@ impl Page {
     }
 }
 
-/// The main page: one choice for everything, then the other pages.
+/// The main page: one choice that applies to everything, then the other pages. The light bar page comes
+/// directly after the weapons page, where it is visible without scrolling.
 const MAIN_ROWS: [Row; 10] =
-    [Row::Choice(s::STYLE), Row::Open(Page::Part(0)), Row::Open(Page::Part(1)), Row::Open(Page::Part(2)), Row::Open(Page::Part(3)), Row::Open(Page::Part(4)), Row::Open(Page::Part(5)), Row::Open(Page::Part(6)), Row::Open(Page::Part(7)), Row::Open(Page::Menu)];
+    [Row::Choice(s::STYLE), Row::Open(Page::Part(0)), Row::Open(Page::Part(7)), Row::Open(Page::Part(1)), Row::Open(Page::Part(2)), Row::Open(Page::Part(3)), Row::Open(Page::Part(4)), Row::Open(Page::Part(5)), Row::Open(Page::Part(6)), Row::Open(Page::Menu)];
 /// A page each, by its name.
 const PARTS: [(&str, &[Row]); 14] = [
     ("Weapons", &[
@@ -118,7 +119,7 @@ const PARTS: [(&str, &[Row]); 14] = [
     ("Planes and helicopters", &[Row::Choice(s::AIR_START), Row::Choice(s::LEVERS), Row::Choice(s::PLANE_ENGINE), Row::Choice(s::HELI_UP), Row::Choice(s::HELI_DOWN)]),
     ("Gym", &[Row::Choice(s::GYM_STRENGTH), Row::Choice(s::GYM), Row::Choice(s::GYM_BUZZ), Row::Choice(s::GYM_HIT), Row::Choice(s::GYM_LEGS), Row::Choice(s::KETTLEBELL)]),
     ("Fishing", &[Row::Choice(s::ROD), Row::Choice(s::BITE), Row::Choice(s::LINE_CUT)]),
-    ("Light bar", &[Row::Choice(s::LIGHT_BAR), Row::Choice(s::LIGHT_BASE), Row::Open(Page::Part(8)), Row::Open(Page::Part(9)), Row::Open(Page::Part(10)), Row::Open(Page::Part(11)), Row::Open(Page::Part(12)), Row::Choice(s::BOLT), Row::Choice(s::BOLT_DELAY), Row::Open(Page::Part(13))]),
+    ("Light bar", &[Row::Choice(s::LIGHT_BAR), Row::Choice(s::LIGHT_BASE), Row::Open(Page::Part(8)), Row::Open(Page::Part(9)), Row::Open(Page::Part(10)), Row::Open(Page::Part(11)), Row::Open(Page::Part(12)), Row::Choice(s::BOLT), Row::Open(Page::Part(13))]),
     // The light bar's pages (see [`Page::up`]).
     ("Full gas or brake", &[Row::Choice(s::PEDAL_LIGHT), Row::Choice(s::AIR_LIGHT), Row::Choice(s::LIGHT_GAS), Row::Choice(s::LIGHT_BRAKE)]),
     ("Engine speed", &[Row::Choice(s::RPM_LIGHT), Row::Choice(s::SHIFT_BLINK), Row::Choice(s::LIGHT_SHIFT), Row::Choice(s::LIGHT_LOW), Row::Choice(s::LIGHT_MIDDLE), Row::Choice(s::LIGHT_HIGH)]),
@@ -302,7 +303,7 @@ impl Menu {
                     if settings::step(i, by) {
                         self.said = one_of_two(rows[self.sel]);
                     }
-                    let light = i == s::LIGHT_BASE || i == s::BOLT || i == s::BOLT_DELAY || matches!(self.page, Page::Part(8..));
+                    let light = i == s::LIGHT_BASE || i == s::BOLT || matches!(self.page, Page::Part(8..));
                     if light && settings::value(s::LIGHT_BAR) != 0 {
                         self.said = NOT_LIT;
                     }
@@ -883,7 +884,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 23), (Page::Part(2), 12), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 10), (Page::Part(8), 4), (Page::Part(9), 6), (Page::Part(10), 4), (Page::Part(11), 5), (Page::Part(12), 2), (Page::Part(13), 6), (Page::Menu, 9)] {
+            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 23), (Page::Part(2), 12), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 9), (Page::Part(8), 4), (Page::Part(9), 6), (Page::Part(10), 4), (Page::Part(11), 5), (Page::Part(12), 2), (Page::Part(13), 6), (Page::Menu, 9)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();
@@ -915,18 +916,19 @@ mod tests {
         assert_eq!(settings::options(), crate::trigger::Options::default());
         // Back to the main page, where it was left; every page opens from there.
         { let mut m = MENU.lock().unwrap(); m.page = Page::Main; m.sel = 0; }
-        for part in 0..8 {
+        for (at, row) in MAIN_ROWS.iter().enumerate().skip(1) {
             press(&[VK_DOWN, VK_RETURN]);
-            assert_eq!(MENU.lock().unwrap().page, Page::Part(part));
+            assert_eq!(Row::Open(MENU.lock().unwrap().page), *row);
             press(&[VK_BACK]);
             let m = MENU.lock().unwrap();
-            assert_eq!((m.page, m.sel), (Page::Main, part + 1));
+            assert_eq!((m.page, m.sel), (Page::Main, at));
         }
+        assert_eq!(MAIN_ROWS[1..3], [Row::Open(Page::Part(0)), Row::Open(Page::Part(7))], "the light bar under the weapons");
         // The light bar's pages, and back by the way they were opened; the bar on, the
         // engine's speed off.
         settings::step(s::LIGHT_BAR, -1);
-        settings::step(s::RPM_LIGHT, 2);
-        { let mut m = MENU.lock().unwrap(); m.sel = 8; }
+        settings::step(s::RPM_LIGHT, 1);
+        { let mut m = MENU.lock().unwrap(); m.sel = 2; }
         press(&[VK_RETURN]);
         for (sel, part) in [(2, 8), (3, 9)] {
             { let mut m = MENU.lock().unwrap(); assert_eq!(m.page, Page::Part(7)); m.sel = sel; }
@@ -944,7 +946,7 @@ mod tests {
         assert_eq!(MENU.lock().unwrap().said, NOT_LIT);
         press(&[VK_BACK, VK_BACK]);
         settings::to_default(s::RPM_LIGHT);
-        { let m = MENU.lock().unwrap(); assert_eq!((m.page, m.sel), (Page::Main, 8)); }
+        { let m = MENU.lock().unwrap(); assert_eq!((m.page, m.sel), (Page::Main, 2)); }
         // Every choice is on some page, once.
         let mut all: Vec<usize> = MAIN_ROWS.iter().chain(&MENU_ROWS).chain(PARTS.iter().flat_map(|p| p.1))
             .filter_map(|r| if let Row::Choice(i) = r { Some(*i) } else { None }).collect();
@@ -973,7 +975,7 @@ mod tests {
         m.held_key(ms(500), |_| false);
         assert_eq!((m.sel, m.key_repeat), (m.rows().len() - 1, None), "let go, told or not");
         // Right held on a page's row opens it, and does nothing to its first option.
-        (m.page, m.sel) = (Page::Main, 4);
+        (m.page, m.sel) = (Page::Main, 5);
         m.pad(pad::RIGHT, pad::RIGHT, ms(0));
         let was = settings::value(s::BOAT_GAS);
         (1..100).for_each(|i| m.pad(0, pad::RIGHT, ms(i * 10)));
@@ -988,14 +990,16 @@ mod tests {
             repeat: None, key_repeat: None, on: None, noted: [false; CHOICES.len()], opened: [false; PARTS.len() + 1],
         };
         let order = || [s::PLACE_1, s::PLACE_2, s::PLACE_3, s::PLACE_4, s::PLACE_5, s::PLACE_6].map(settings::value);
+        let first = order();
         (0..4).for_each(|_| m.act(Do::Right));
-        assert_eq!((m.pick, m.said, order(), m.dirty), (Some((s::PLACE_1, 4)), PUT_HERE, [0, 1, 2, 3, 4, 5], false), "only looked at");
+        assert_eq!((m.pick, m.said, order(), m.dirty), (Some((s::PLACE_1, 4)), PUT_HERE, first, false), "only looked at");
         m.act(Do::Down);
         m.act(Do::Ok);
-        assert_eq!((m.pick, order(), m.dirty), (None, [0, 1, 2, 3, 4, 5], false), "left, or nothing chosen");
+        assert_eq!((m.pick, order(), m.dirty), (None, first, false), "left, or nothing chosen");
         (0..3).for_each(|_| m.act(Do::Right));
         m.act(Do::Ok);
-        assert_eq!((m.sel, m.pick, order(), m.dirty), (1, None, [0, 4, 2, 3, 1, 5], true), "two change places");
+        // The flashlight, third until now, and the police.
+        assert_eq!((m.sel, m.pick, order(), m.dirty), (1, None, [first[0], first[2], first[1], first[3], first[4], first[5]], true), "two change places");
         (0..6).for_each(|_| m.act(Do::Left));
         assert_eq!((m.pick, m.said), (None, ""), "round to what is there");
         settings::reset();
@@ -1040,11 +1044,11 @@ mod tests {
         assert!(!all.contains(" NEW") && !all.contains(" CHANGED"), "{all}");
         // From 0.2.4: the pages with something new, and the new and changed options.
         afresh(Some("throttle = off\r\n"));
-        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, None, None, None, new, new]);
+        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, new, None, None, None, new]);
         assert_eq!(marks(PARTS[3].1), [changed, None, new]);
         assert_eq!(marks(&MENU_ROWS).iter().filter(|m| m.is_some()).count(), 1);
-        assert_eq!(shot().matches(" 0 NEW\n").count(), 4, "Weapons, Cars, Motorcycles, Boats");
-        assert!(shot().contains("More options below: 2") && shot().contains("New options below: 2"), "the light bar, the menu settings");
+        assert_eq!(shot().matches(" 0 NEW\n").count(), 5, "Weapons, Light bar, Cars, Motorcycles, Boats");
+        assert!(shot().contains("More options below: 2") && shot().contains("New options below: 1"), "the menu settings");
         at(Page::Main, 9, 2);
         assert!(shot().contains("More options above") && shot().contains("New options above: 1"), "the weapons");
         at(Page::Main, 0, 0);
@@ -1053,7 +1057,7 @@ mod tests {
         assert!(all.lines().any(|l| l.ends_with(" CHANGED")) && !all.contains("New default"), "{all}");
         // Opened from the main page: the page's mark goes; its first option is
         // selected and keeps its own meanwhile, and its help tells the new default.
-        at(Page::Main, 4, 0);
+        at(Page::Main, 5, 0);
         press(&[VK_RETURN]);
         assert_eq!(MENU.lock().unwrap().page, Page::Part(3));
         let all = shot();
@@ -1074,7 +1078,7 @@ mod tests {
         assert_eq!(marks(PARTS[3].1), [None, None, None]);
         assert!(shot().contains("New default: light, from half"), "still, as long as the game runs");
         press(&[VK_BACK]);
-        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, None, None, None, None, new, new]);
+        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, None, None, None, None, new]);
         // Saved and loaded again: what was seen stays seen.
         assert!(MENU.lock().unwrap().dirty);
         settings::as_if_saved_and_loaded();
@@ -1086,10 +1090,10 @@ mod tests {
         }
         // Changed at once: seen without the wait, also as the menu closes.
         afresh(Some("throttle = off\r\n"));
-        assert_eq!((marks(PARTS[7].1), marks(&MAIN_ROWS)[8]), (vec![new; 10], new), "the light bar's pages, and their page");
-        at(Page::Main, 8, 0);
+        assert_eq!((marks(PARTS[7].1), marks(&MAIN_ROWS)[2]), (vec![new; 9], new), "the light bar's pages, and their page");
+        at(Page::Main, 2, 0);
         press(&[VK_RETURN]);
-        assert_eq!((marks(PARTS[7].1), marks(&MAIN_ROWS)[8]), (vec![new; 10], None));
+        assert_eq!((marks(PARTS[7].1), marks(&MAIN_ROWS)[2]), (vec![new; 9], None));
         at(Page::Part(8), 0, 0);
         press(&[VK_RIGHT]);
         assert_eq!(settings::mark(s::PEDAL_LIGHT), new);
@@ -1099,7 +1103,7 @@ mod tests {
         press(&[0x72]);
         // Another start: the page with something left is marked again.
         afresh(Some(&format!("version = {}\r\nunseen = throttle\r\n", env!("CARGO_PKG_VERSION"))));
-        assert_eq!(marks(&MAIN_ROWS), [None, None, changed, None, None, None, None, None, None, None]);
+        assert_eq!(marks(&MAIN_ROWS), [None, None, None, changed, None, None, None, None, None, None]);
         // Every language, for the shots: the marks, and the new default's line.
         for lang in 0..lang::CODES.len() {
             for (page, sel, top) in [(Page::Main, 0, 0), (Page::Main, 9, 2), (Page::Part(1), 0, 0), (Page::Part(1), 15, 15), (Page::Part(2), 4, 4), (Page::Menu, 0, 0), (Page::Part(1), row_of(1, s::GAS), 0), (Page::Part(3), 0, 0)] {

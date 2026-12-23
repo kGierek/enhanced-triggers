@@ -522,7 +522,7 @@ impl Out {
         });
         // In a boat and in the air the throttle is full for most of the way.
         let p = p.filter(|_| match by.look.air {
-            _ if !matches!(by.now.kind, crate::ride::Kind::Boat | crate::ride::Kind::Plane | crate::ride::Kind::Helicopter) || by.geared => true,
+            _ if !matches!(by.now.kind, crate::ride::Kind::Boat | crate::ride::Kind::Plane) || by.geared => true,
             0 => false,
             1 => self.full.is_none_or(|(_, since)| by.at.saturating_duration_since(since) < light::FEW),
             _ => true,
