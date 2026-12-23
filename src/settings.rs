@@ -217,17 +217,17 @@ pub(crate) const CHOICES: [Choice; 97] = [
     choice("shift_light_blink", "Shift light: blink", &["light", "strong"], 0, "Light: it dims between the flashes. Strong: it goes dark."),
     choice("low_health_light", "Low health: light bar pulses", &["off", "under 20%", "under 30%", "under 40%"], 3, "The bar pulses slowly while your health is under this share of its full amount. On its own it heals to about 50%."),
     choice("low_health_colour", "Low health: colour", COLOUR_NAMES, 0, "The colour it pulses in."),
-    choice("police_light", "Police chase: light bar", SWITCH, 0, "Two colours in turn, like their lights: a few quick ones as it begins, then slower, and slower still while they have lost you."),
+    choice("police_light", "Police chase: light bar", SWITCH, 1, "Two colours in turn, like their lights: a few quick ones as it begins, then slower, and slower still while they have lost you."),
     choice("police_first_colour", "First colour", COLOUR_NAMES, 0, "The two colours in turn while the police are after you."),
     choice("police_second_colour", "Second colour", COLOUR_NAMES, 8, "The two colours in turn while the police are after you."),
-    choice("flashlight_light", "Flashlight: light bar", SWITCH, 0, "The bar shines steadily while your flashlight is on."),
+    choice("flashlight_light", "Flashlight: light bar", SWITCH, 1, "The bar shines steadily while your flashlight is on."),
     choice("flashlight_colour", "Flashlight: colour", COLOUR_NAMES, 12, "The colour while your flashlight is on."),
     choice("light_priority_1", "1st place", LIGHTS, 0, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
     choice("light_priority_2", "2nd place", LIGHTS, 1, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
     choice("light_priority_3", "3rd place", LIGHTS, 4, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
     choice("light_priority_4", "4th place", LIGHTS, 3, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
     choice("light_bar_colour", "Default colour", WITH_LAUNCHER, 14, "What the bar shows while no effect does. Launcher's: the one your launcher shows."),
-    choice("light_bar", "Light bar", &["on", "launcher's", "off"], 1, "On: the effects below. Launcher's: this mod leaves the bar alone. Off: always dark. The last two whatever is chosen below."),
+    choice("light_bar", "Light bar", &["on", "launcher's", "off"], 0, "On: the effects below. Launcher's: this mod leaves the bar alone. Off: always dark. The last two whatever is chosen below."),
     choice("wanted_stars", "Wanted stars: small lights", SWITCH, 1, "The five small white lights under the touchpad show the stars; with six, the middle one blinks. All blink while the police have lost you."),
     choice("sticky_bomb_button", "Sticky bomb: R2 button", SWITCH, 1, "Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring."),
     choice("boats_aircraft_light", "Boats and planes: blink", &["off", "short", "constant"], 0, "At full throttle in boats and planes. Short: it blinks three times, then not again until you let go."),
@@ -901,15 +901,14 @@ mod tests {
         assert_eq!(order(), [Storm, Police, Torch, Adrenaline, Drive, Weak]);
         read("light_priority_1 = flashlight\r\n");
         assert_eq!(order(), first, "one twice: the default");
-        assert!(!any_light(), "the launcher's, by default");
-        // One switch, and there is something to see.
-        VALUES[LIGHT_BAR].store(0, Relaxed);
-        assert_eq!((weak_light(), torch_light(), rpm_light(), pedal_light(), police_light(), stars(), healed_light() && bolt_light() && adrenaline_light() && death_light()), (Some(40), false, 3, 0, false, true, true));
+        // On from the start, and there is something to see.
+        assert_eq!((weak_light(), torch_light(), rpm_light(), pedal_light(), police_light(), stars(), healed_light() && bolt_light() && adrenaline_light() && death_light()), (Some(40), true, 3, 0, true, true, true));
         assert_eq!(light_look().base, Some([0; 3]), "dark while there is nothing");
         reset();
     }
 
-    /// Checks the default settings of the light bar.
+    /// Checks the default settings of the light bar. The police effect and the
+    /// flashlight effect are on by default.
     #[test]
     fn the_light_bar_is_as_he_has_it() {
         reset();
@@ -917,13 +916,13 @@ mod tests {
         for line in [
             "full_pedal_light = off", "rpm_light = both", "gas_light_colour = red", "brake_light_colour = orange", "shift_light_colour = red",
             "revs_low_colour = green", "revs_middle_colour = yellow", "revs_high_colour = red", "shift_light_blink = light",
-            "low_health_light = under 40%", "low_health_colour = red", "police_light = off", "police_first_colour = red", "police_second_colour = blue",
-            "flashlight_light = off", "flashlight_colour = white", "light_bar_colour = off", "wanted_stars = on", "boats_aircraft_light = off",
+            "low_health_light = under 40%", "low_health_colour = red", "police_light = on", "police_first_colour = red", "police_second_colour = blue",
+            "flashlight_light = on", "flashlight_colour = white", "light_bar_colour = off", "wanted_stars = on", "boats_aircraft_light = off",
             "healed_colour = green", "lightning_colour = white", "adrenaline_colour = yellow", "death_colour = red",
             "light_priority_1 = low health", "light_priority_2 = police chase", "light_priority_3 = flashlight", "light_priority_4 = adrenaline",
             "light_priority_5 = driving", "light_priority_6 = lightning",
-            // Off by default: the light bar of another mod or of the launcher is left unchanged until this is turned on.
-            "light_bar = launcher's",
+            // Its page is the third row of the menu, so that whoever does not want it finds the switch.
+            "light_bar = on",
         ] {
             assert!(all.contains(&format!("\r\n{line}\r\n")), "{line}");
         }

@@ -923,10 +923,8 @@ mod tests {
             let m = MENU.lock().unwrap();
             assert_eq!((m.page, m.sel), (Page::Main, at));
         }
-        assert_eq!(MAIN_ROWS[1..3], [Row::Open(Page::Part(0)), Row::Open(Page::Part(7))], "the light bar under the weapons");
-        // The light bar's pages, and back by the way they were opened; the bar on, the
-        // engine's speed off.
-        settings::step(s::LIGHT_BAR, -1);
+        assert_eq!((MAIN_ROWS[2], PARTS[7].1[0]), (Row::Open(Page::Part(7)), Row::Choice(s::LIGHT_BAR)), "the light bar third, its switch first there");
+        // The light bar's pages, and back by the way they were opened; the engine's speed off.
         settings::step(s::RPM_LIGHT, 1);
         { let mut m = MENU.lock().unwrap(); m.sel = 2; }
         press(&[VK_RETURN]);
@@ -941,9 +939,10 @@ mod tests {
             let m = MENU.lock().unwrap();
             assert_eq!((m.page, m.sel), (Page::Part(7), sel));
         }
-        settings::to_default(s::LIGHT_BAR);
+        settings::step(s::LIGHT_BAR, 1);
         press(&[VK_RETURN, VK_RIGHT]);
         assert_eq!(MENU.lock().unwrap().said, NOT_LIT);
+        settings::to_default(s::LIGHT_BAR);
         press(&[VK_BACK, VK_BACK]);
         settings::to_default(s::RPM_LIGHT);
         { let m = MENU.lock().unwrap(); assert_eq!((m.page, m.sel), (Page::Main, 2)); }

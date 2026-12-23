@@ -16,18 +16,17 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Speed limiter notch:** a PS5-style bump in R2's pull, at 30 to 90%, with a tap when you push through it (kickdown), both off by default; also on L2 when reversing and on a motorcycle's grip. In VODKA builds with the PS5 limiter, R2 held at the notch keeps the speed limit
 - **Burnout and jumps:** R2 shakes while the wheels spin in place; after a jump in a car both triggers go free until the wheels touch down, then a short thump
 - **Optional engine effects:** a damaged engine that coughs on the gas, and a buzz when the car reaches its top speed (both off by default)
-- **Light bar:** left to your launcher until you turn it on: one switch at the top of its page. Then, out of the box:
+- **Light bar:** on from the start, with one switch for all of it: the first option of its page, the third row of the menu. *On:* the effects below; *launcher's:* the mod leaves the bar to your launcher and to other mods; *off:* always dark. Out of the box it shows:
   - **Engine speed:** colours from green to red, and a shift light near the redline while there is a gear to shift up to; or only one of the two. A plane or a boat without gears has nothing to shift, so there the shift light shines steadily near the redline. Bicycles, kayaks and inflatables have no revs or gears, and a helicopter's rotor always turns at full speed: there the bar is as on foot
+  - **Police chase:** red and blue in turn: a few quick ones as it begins, then slower, and slower still while they have lost you
   - **Wanted stars** on the five small lights under the touchpad: with six, the middle one blinks; all blink while the police have lost you
   - **Low health:** a slow red pulse under 40% (or 30, or 20), green for a moment as you are healed to half, and three last heartbeats as you die, each fainter
   - **Adrenaline:** yellow for as long as the shot works
+  - **Flashlight:** white while yours is on
   - **Lightning:** the bar flashes and fades with the lightning you see in the clouds, while nothing else is shown
   - **Nothing to show:** the bar is dark, or in a colour you choose, or in your launcher's
 
-  Off until you turn them on:
-  - **Police chase:** red and blue in turn: a few quick ones as it begins, then slower, and slower still while they have lost you
-  - **Flashlight:** white while yours is on
-  - **Full gas or brake:** the bar blinks, dimmed or dark, instead of showing the engine speed (it shows one of the two); in boats and planes not at all, three times or all the time, as you like
+  Or choose the blink at **full gas or brake** instead of the engine speed (the bar shows one of the two), dimmed or dark; in boats and planes not at all, three times or all the time, as you like.
 
   Thirteen colours, or dark, for every effect and for the bar without one (for the lightning the four that suit it), and you choose which effect comes first. Only the lights' colour is changed, never where DualSense PS5 or DualSense+ has the light bar
 - **Motorcycles and bicycles:** a throttle spring on motorcycles, light pedals and a light brake lever on bicycles
@@ -42,7 +41,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Update check:** a short notice in the game when a newer version is out (one request to GitHub at start-up; can be turned off)
 - **17 languages:** English, Spanish, Portuguese (Brazil), French, German, Italian, Polish, Czech, Hungarian, Ukrainian, Russian, Turkish, Arabic, Simplified Chinese, Japanese, Korean and Hindi
 
-The mod changes only the triggers, not the vibration motors or the controller's speaker; the light bar and the small lights under the touchpad only when you turn them on.
+The mod changes the triggers, and the light bar with the small lights under the touchpad unless you turn those off; never the vibration motors or the controller's speaker.
 
 ## Install
 
