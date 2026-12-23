@@ -284,3 +284,5 @@ Free, then a click at the very end as the bomb is armed; after it R2 pushes back
 The light bar is not on: turn it on at the top of its page. = ライトバーがオンになっていません。ページの一番上でオンにしてください。
 Boats and aircraft: blink = ボートと航空機:点滅
 At full throttle in boats, planes and helicopters. Short: it blinks three times, then not again until you let go. = ボート・飛行機・ヘリの全開時。短く:3回点滅し、離すまでは再び点滅しません。
+Healed to half: colour = 半分まで回復:色
+Shown for a moment when your health is back at 50% after it was under 40%. Off: nothing is shown. = 体力が40%未満から50%に戻ったとき、少しの間表示します。オフ:何も表示しません。

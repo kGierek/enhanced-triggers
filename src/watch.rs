@@ -40,6 +40,8 @@ pub(crate) struct Seen {
     pub police: Police,
     pub torch: bool,
     pub weak: bool,
+    /// Just back at half the health.
+    pub healed: bool,
     /// The wanted stars (0 to 6), and whether the police search for the player.
     pub stars: u8,
     pub lost: bool,
@@ -62,6 +64,25 @@ fn begins(was: Police, now: Police) -> bool {
     was == Police::None && now != Police::None || was == Police::Reported && now == Police::See
 }
 
+/// How long the healing is shown (ms), and when it was done.
+const HEALED: u64 = 1500;
+static HEALED_AT: AtomicU64 = AtomicU64::new(0);
+/// The health was under 40% since it was last at half: small knocks are no news.
+static HURT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// (`hurt` from now on, healed just now). By itself the health comes back to half only.
+fn healed(health: i32, max: i32, hurt: bool) -> (bool, bool) {
+    let (health, max) = (i64::from(health), i64::from(max));
+    if health <= 0 || max <= 0 {
+        // Dead: whatever comes after is no healing.
+        (false, false)
+    } else if health * 2 >= max {
+        (false, hurt)
+    } else {
+        (hurt || health * 100 < max * 40, false)
+    }
+}
+
 /// Under `limit` percent of the health; once so, until 5 more. Dead is not weak.
 fn weak(health: i32, max: i32, limit: i32, was: bool) -> bool {
     health > 0 && max > 0 && i64::from(health) * 100 < i64::from(max) * i64::from(limit + if was { 5 } else { 0 })
@@ -80,7 +101,7 @@ static READ_AT: AtomicU64 = AtomicU64::new(0);
 
 fn unpack(bits: u8) -> Seen {
     let police = match bits & 3 { 1 => Police::See, 2 => Police::Search, 3 => Police::Reported, _ => Police::None };
-    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, stars: bits >> 4, lost: police == Police::Search }
+    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, stars: bits >> 4, lost: police == Police::Search }
 }
 
 fn ticks() -> u64 {
@@ -105,6 +126,7 @@ pub(crate) fn now() -> Seen {
         },
         torch: seen.torch && settings::torch_light(),
         weak: seen.weak && settings::weak_light().is_some(),
+        healed: settings::healed_light() && ticks().saturating_sub(HEALED_AT.load(Relaxed)) < HEALED,
         stars: if settings::stars() { seen.stars } else { 0 },
         lost: seen.lost,
     }
@@ -137,7 +159,8 @@ pub(crate) fn poll(api: &Api) {
     let (chase, torch, limit) = (settings::police_light() || settings::stars(), settings::torch_light(), settings::weak_light());
     let at = ticks();
     tell_engine(at);
-    if !(chase || torch || limit.is_some()) || at.saturating_sub(READ_AT.load(Relaxed)) < 100 || !api.has(PLAYER_PED_ID) {
+    let heals = settings::healed_light();
+    if !(chase || torch || heals || limit.is_some()) || at.saturating_sub(READ_AT.load(Relaxed)) < 100 || !api.has(PLAYER_PED_ID) {
         return;
     }
     let [a, b] = api.ask(PLAYER_PED_ID, &[]);
@@ -161,11 +184,20 @@ pub(crate) fn poll(api: &Api) {
     if torch && ask(FLASHLIGHT, &[a, b]).is_some_and(|v| v & 0xFF == 1) {
         bits |= 4;
     }
-    if let Some(limit) = limit
+    if (heals || limit.is_some())
         && let (Some(health), Some(max)) = (ask(HEALTH, &[a, b]), ask(MAX_HEALTH, &[a, b, 0]))
-        && weak(health, max, limit, old.weak)
     {
-        bits |= 8;
+        if limit.is_some_and(|limit| weak(health, max, limit, old.weak)) {
+            bits |= 8;
+        }
+        let (hurt, done) = healed(health, max, HURT.load(Relaxed));
+        HURT.store(hurt, Relaxed);
+        if done {
+            HEALED_AT.store(at, Relaxed);
+            if heals {
+                tracing::info!("light bar: healed, {health} of {max}");
+            }
+        }
     }
     SEEN.store(bits, Relaxed);
     READ_AT.store(at, Relaxed);
@@ -198,6 +230,16 @@ mod tests {
         assert_eq!(begun.iter().filter(|b| **b).count(), 1);
         assert!(begun[1] && begins(R, S) && begins(N, S) && !begins(L, S) && !begins(S, L) && !begins(S, N));
         assert_eq!((police(2, None, N), police(-1, None, N), police(2, Some(2), N), police(2, Some(2), R)), (S, N, L, L));
+    }
+
+    #[test]
+    fn healed_from_low_to_half_is_told_once() {
+        let mut hurt = false;
+        let mut run = |steps: &[i32]| steps.iter().filter(|&&health| { let (h, done) = healed(health, 150, hurt); hurt = h; done }).count();
+        assert_eq!(run(&[75, 72, 75, 61, 75]), 0, "a small knock");
+        assert_eq!(run(&[59, 65, 74, 75, 75, 90]), 1);
+        assert_eq!(run(&[20, 150]), 1, "at once");
+        assert_eq!(run(&[20, 0, 150]), 0, "he died");
     }
 
     #[test]

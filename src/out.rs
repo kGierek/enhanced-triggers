@@ -1854,6 +1854,10 @@ mod tests {
         // Another mod has the bar; the layer sets no colour: the default blue comes back.
         let mut out = lit_pad(2, 64, 1);
         assert!(sent(&mut out, 0, 1000, |ms| By { owner: Some("DualSense+"), ..see(ms) }).is_empty());
+        // Healed: green, once, then theirs.
+        let mut out = lit_pad(2, 64, 1);
+        let r = sent(&mut out, 0, 3000, |ms| By { seen: Seen { healed: ms < 1500, police: Police::None, ..Seen::default() }, ..idle(ms) });
+        assert_eq!(r.iter().map(|r| light_of(&r.1, 1).unwrap()).collect::<Vec<_>>(), [[0, 255, 0], [10, 20, 30]]);
         // Low health: a pulse, in few reports.
         let mut out = lit_pad(2, 64, 1);
         let r = sent(&mut out, 0, 1600, |ms| By { seen: Seen { weak: true, police: Police::See, torch: true, ..Seen::default() }, ..idle(ms) });

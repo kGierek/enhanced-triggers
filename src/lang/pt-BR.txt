@@ -284,3 +284,5 @@ Free, then a click at the very end as the bomb is armed; after it R2 pushes back
 The light bar is not on: turn it on at the top of its page. = A barra de luz não está ligada: ligue-a no topo da página dela.
 Boats and aircraft: blink = Barcos e aeronaves: piscar
 At full throttle in boats, planes and helicopters. Short: it blinks three times, then not again until you let go. = Com aceleração máxima em barcos, aviões e helicópteros. Curta: pisca três vezes e só volta a piscar depois que você soltar.
+Healed to half: colour = Curado até a metade: cor
+Shown for a moment when your health is back at 50% after it was under 40%. Off: nothing is shown. = Aparece por um instante quando sua saúde volta a 50% depois de ficar abaixo de 40%. Desligado: não mostra nada.

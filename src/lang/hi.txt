@@ -284,3 +284,5 @@ Free, then a click at the very end as the bomb is armed; after it R2 pushes back
 The light bar is not on: turn it on at the top of its page. = लाइट बार चालू नहीं है: इसे इसके पेज पर सबसे ऊपर चालू करो।
 Boats and aircraft: blink = नावें और विमान: झपकना
 At full throttle in boats, planes and helicopters. Short: it blinks three times, then not again until you let go. = नावों, विमानों और हेलीकॉप्टरों में पूरी गैस पर। छोटा: तीन बार झपकता है, फिर छोड़ने तक दोबारा नहीं।
+Healed to half: colour = आधा ठीक हुए: रंग
+Shown for a moment when your health is back at 50% after it was under 40%. Off: nothing is shown. = थोड़ी देर दिखता है जब सेहत 40% से नीचे जाने के बाद फिर 50% पर आती है। बंद: कुछ नहीं दिखता।

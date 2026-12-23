@@ -103,6 +103,8 @@ pub(crate) const QUICK: u64 = 170;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Alert {
     Weak,
+    /// Back at half the health.
+    Healed,
     /// A chase begins: quick changes, a few.
     Begins,
     /// The police see the player.
@@ -116,6 +118,7 @@ impl Alert {
     /// What `effect` has to show now.
     pub fn of(effect: Effect, seen: Seen) -> Option<Alert> {
         match effect {
+            Effect::Weak if seen.healed => Some(Alert::Healed),
             Effect::Weak => seen.weak.then_some(Alert::Weak),
             Effect::Police => match seen.police {
                 Police::None | Police::Reported => None,
@@ -135,7 +138,7 @@ impl Alert {
             Alert::Begins => Some(Duration::from_millis(QUICK)),
             Alert::Chase => Some(Duration::from_millis(250)),
             Alert::Search => Some(Duration::from_millis(500)),
-            Alert::Weak | Alert::Torch => None,
+            Alert::Weak | Alert::Healed | Alert::Torch => None,
         }
     }
 
@@ -145,6 +148,7 @@ impl Alert {
             Alert::Begins | Alert::Chase | Alert::Search => look.police[usize::from(second)],
             Alert::Torch => look.torch,
             Alert::Weak => pulse(look.weak, since),
+            Alert::Healed => look.healed,
         }
     }
 }
@@ -172,6 +176,7 @@ pub(crate) struct Look {
     /// Low revs, the middle, near the redline.
     pub revs: [[u8; 3]; 3],
     pub weak: [u8; 3],
+    pub healed: [u8; 3],
     /// In turn while the police are after the player.
     pub police: [[u8; 3]; 2],
     pub torch: [u8; 3],
@@ -183,7 +188,7 @@ pub(crate) struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, air: 0, shift: RED, shift_level: 2, revs: [PALETTE[4], PALETTE[2], RED], weak: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, order: EFFECTS }
+        Look { gas: None, brake: None, air: 0, shift: RED, shift_level: 2, revs: [PALETTE[4], PALETTE[2], RED], weak: RED, healed: PALETTE[4], police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, order: EFFECTS }
     }
 }
 

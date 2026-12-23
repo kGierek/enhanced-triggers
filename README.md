@@ -20,7 +20,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
   - **Engine speed:** colours from green to red; or a shift light near the redline while there is a gear to shift up to, or both. A plane, a helicopter or a boat without gears has nothing to shift, so there the shift light shines steadily near the redline
   - **Police:** red and blue in turn: a few quick ones as it begins, then slower, and slower still while they have lost you
   - **Wanted stars** on the five small lights under the touchpad: with six, the middle one blinks; all blink while the police have lost you
-  - **Flashlight:** white while yours is on. **Low health:** a slow red pulse under 20% (or 30, or 40)
+  - **Flashlight:** white while yours is on. **Low health:** a slow red pulse under 20% (or 30, or 40), and green for a moment as you are healed to half
 
   Or choose the blink at **full gas or brake** instead of the engine speed (the bar shows one of the two), dimmed or dark; in boats and aircraft not at all, three times or all the time, as you like.
 

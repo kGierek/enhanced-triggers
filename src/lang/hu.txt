@@ -284,3 +284,5 @@ Free, then a click at the very end as the bomb is armed; after it R2 pushes back
 The light bar is not on: turn it on at the top of its page. = A fénysáv nincs bekapcsolva: kapcsold be az oldala tetején.
 Boats and aircraft: blink = Hajók és repülők: villogás
 At full throttle in boats, planes and helicopters. Short: it blinks three times, then not again until you let go. = Teljes gázon hajóban, repülőben és helikopterben. Rövid: háromszor villan, aztán csak akkor újra, ha elengeded.
+Healed to half: colour = Félig gyógyultál: szín
+Shown for a moment when your health is back at 50% after it was under 40%. Off: nothing is shown. = Egy pillanatra látszik, amikor az életerőd 40% alól újra 50%-ra ér. Ki: semmi sem látszik.

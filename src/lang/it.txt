@@ -284,3 +284,5 @@ Free, then a click at the very end as the bomb is armed; after it R2 pushes back
 The light bar is not on: turn it on at the top of its page. = La barra luminosa non è attiva: attivala in cima alla sua pagina.
 Boats and aircraft: blink = Barche e aerei: lampeggio
 At full throttle in boats, planes and helicopters. Short: it blinks three times, then not again until you let go. = A tutto gas su barche, aerei ed elicotteri. Breve: lampeggia tre volte, poi più nulla finché non rilasci.
+Healed to half: colour = Curato a metà: colore
+Shown for a moment when your health is back at 50% after it was under 40%. Off: nothing is shown. = Si vede per un attimo quando la salute torna al 50% dopo essere scesa sotto il 40%. No: niente.

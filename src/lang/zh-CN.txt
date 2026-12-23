@@ -284,3 +284,5 @@ Free, then a click at the very end as the bomb is armed; after it R2 pushes back
 The light bar is not on: turn it on at the top of its page. = 灯条未开启：请在其页面顶部开启。
 Boats and aircraft: blink = 船和飞行器:闪烁
 At full throttle in boats, planes and helicopters. Short: it blinks three times, then not again until you let go. = 船、飞机和直升机全油门时。短:闪三下，松开前不再闪。
+Healed to half: colour = 恢复到一半:颜色
+Shown for a moment when your health is back at 50% after it was under 40%. Off: nothing is shown. = 生命值低于 40% 后恢复到 50% 时短暂显示。关:不显示。

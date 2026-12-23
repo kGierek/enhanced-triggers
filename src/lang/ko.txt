@@ -284,3 +284,5 @@ Free, then a click at the very end as the bomb is armed; after it R2 pushes back
 The light bar is not on: turn it on at the top of its page. = 라이트 바가 켜져 있지 않습니다. 해당 페이지 맨 위에서 켜세요.
 Boats and aircraft: blink = 보트와 항공기: 깜빡임
 At full throttle in boats, planes and helicopters. Short: it blinks three times, then not again until you let go. = 보트, 비행기, 헬리콥터에서 풀 스로틀일 때. 짧게: 세 번 깜빡인 뒤 놓을 때까지 다시 깜빡이지 않습니다.
+Healed to half: colour = 절반까지 회복: 색상
+Shown for a moment when your health is back at 50% after it was under 40%. Off: nothing is shown. = 체력이 40% 아래로 떨어졌다가 50%로 돌아오면 잠깐 표시됩니다. 끄기: 표시하지 않음.
