@@ -537,8 +537,9 @@ pub(crate) fn poll(api: &Api) {
     if marked != MARKED.swap(marked, Relaxed) {
         tracing::info!("light bar: the title's focus boost {}", if marked { "is on" } else { "is off" });
     }
-    let trusted = SEEN_ON.fetch_or(marked, Relaxed) || marked;
-    let works = stamina || if trusted { marked } else { timed };
+    // Trusted once it was on with a joint: only then it tells when that is over.
+    let trusted = SEEN_ON.fetch_or(marked && timed, Relaxed) || marked;
+    let works = stamina || marked || timed && !trusted;
     if works && !JOINT.contains(&item) {
         // It works: the joint's own colour does not come back after it.
         SMOKED_AT.store(0, Relaxed);
