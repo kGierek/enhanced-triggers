@@ -2244,9 +2244,9 @@ mod tests {
             }
             let bright = [100, 100, 60][dice(3) as usize];
             let look = light::Look {
-                base: [None, Some([0; 3]), Some(white), Some(some(dice(14)))][dice(4) as usize],
-                gas: Some(white), brake: Some(some(dice(14))), throttle: [white, some(dice(14))], beacon: [white, light::RED][dice(2) as usize],
-                flash: std::array::from_fn(|_| some(dice(14))), who: [some(dice(14)), some(dice(14))], joint: some(dice(14)), cocaine: white,
+                base: [None, Some([0; 3]), Some(white), Some(some(dice(15)))][dice(4) as usize],
+                gas: Some(white), brake: Some(some(dice(15))), throttle: [white, some(dice(15))], beacon: [white, light::RED][dice(2) as usize],
+                flash: std::array::from_fn(|_| some(dice(15))), who: [some(dice(15)), some(dice(15))], joint: some(dice(15)), cocaine: white,
                 shift_level: 1 + dice(2) as u8, bright, order, ..light::Look::default()
             };
             let craft = [None, None, Some(Craft::Throttle), Some(Craft::Beacon)][dice(4) as usize];

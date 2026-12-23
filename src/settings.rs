@@ -160,20 +160,20 @@ const GAMES_GAS: u8 = 4;
 const GAMES_GRIP: u8 = 5;
 
 /// As `light::PALETTE`.
-const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "off"];
+const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "dark red", "off"];
 /// The light bar's brightness, every 5%.
 const LEVELS: &[&str] = &[
     "0%", "5%", "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%", "50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%",
 ];
 /// The lightning colours (limited to colours that lightning has), and their positions in `light::PALETTE`.
 const BOLT_NAMES: &[&str] = &["white", "sky blue", "blue", "purple", "off"];
-const BOLT_COLOURS: [usize; BOLT_NAMES.len()] = [12, 7, 8, 9, 13];
+const BOLT_COLOURS: [usize; BOLT_NAMES.len()] = [12, 7, 8, 9, 14];
 /// The water colours: the available shades of blue, and their positions in `light::PALETTE`.
 const WATER_NAMES: &[&str] = &["cyan", "sky blue", "blue"];
 const WATER_COLOURS: [usize; WATER_NAMES.len()] = [6, 7, 8];
 /// The light bar's effects, in the order of light.rs' `EFFECTS`.
 const LIGHTS: &[&str] = &["low health", "police chase", "lightning", "adrenaline", "flashlight", "driving"];
-const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "off"];
+const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "dark red", "off"];
 
 pub(crate) const CHOICES: [Choice; 125] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
@@ -271,7 +271,7 @@ pub(crate) const CHOICES: [Choice; 125] = [
     choice("light_priority_2", "2nd place", LIGHTS, 1, "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving."),
     choice("light_priority_3", "3rd place", LIGHTS, 4, "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving."),
     choice("light_priority_4", "4th place", LIGHTS, 3, "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving."),
-    choice("light_bar_colour", "Default colour", WITH_LAUNCHER, 14, "The bar's colour when no effect is on. Launcher's: the one your launcher shows."),
+    choice("light_bar_colour", "Default colour", WITH_LAUNCHER, 15, "The bar's colour when no effect is on. Launcher's: the one your launcher shows."),
     choice("light_bar", "Light bar", &["on", "launcher's", "off"], 0, "On: the effects below. Launcher's: this mod leaves the bar alone. Off: always dark, whatever is set below."),
     choice("wanted_stars", "Wanted stars: small lights", SWITCH, 1, "The five small white lights under the touchpad show the stars; at six the middle one blinks. All blink once the police lose you."),
     choice("sticky_bomb_button", "Sticky bomb: R2 button", SWITCH, 1, "Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring."),
@@ -308,7 +308,7 @@ pub(crate) const CHOICES: [Choice; 125] = [
     choice("killed_colour", "Killed: colour", COLOUR_NAMES, 0, "A flash when you kill someone you aimed at, as the mark at the crosshair. Off: nothing is shown."),
     choice("profile_down_colour", "Criminal profile down: colour", COLOUR_NAMES, 9, "The game's purple devil: a violent action. Down a whole level: longer. Off: nothing is shown."),
     choice("profile_up_colour", "Criminal profile up: colour", COLOUR_NAMES, 2, "The game's yellow devil: a professional action. Up a whole level: longer. Off: nothing is shown."),
-    choice("relationship_down_colour", "Relationship down: colour", COLOUR_NAMES, 8, "The broken heart: Jason and Lucia drift apart. Down a whole level: longer. Off: nothing is shown."),
+    choice("relationship_down_colour", "Relationship down: colour", COLOUR_NAMES, 13, "The broken heart: Jason and Lucia drift apart. Down a whole level: longer. Off: nothing is shown."),
     choice("relationship_up_colour", "Relationship up: colour", COLOUR_NAMES, 11, "The pink heart: Jason and Lucia grow closer. Up a whole level: longer. Off: nothing is shown."),
     choice("flash_brightness", "Flashes: brightness", LEVELS, 20, "How bright these flashes are, as a share of the bar's brightness."),
 ];
@@ -607,8 +607,8 @@ pub(crate) fn craft_light(now: &crate::feel::Now) -> Option<crate::light::Craft>
 
 /// The colours of the light bar's options.
 pub(crate) fn light_look() -> crate::light::Look {
-    let of = |i: usize| crate::light::PALETTE[usize::from(value(i)).min(13)];
-    let or_theirs = |i: usize| value(i).checked_sub(1).map(|v| crate::light::PALETTE[usize::from(v).min(13)]);
+    let of = |i: usize| crate::light::PALETTE[usize::from(value(i)).min(14)];
+    let or_theirs = |i: usize| value(i).checked_sub(1).map(|v| crate::light::PALETTE[usize::from(v).min(14)]);
     crate::light::Look {
         gas: or_theirs(LIGHT_GAS),
         brake: or_theirs(LIGHT_BRAKE),
@@ -666,7 +666,7 @@ pub(crate) fn water_light(now: &crate::feel::Now, water: crate::watch::Water) ->
 /// The bar while nothing else is shown; None: the launcher's own.
 fn light_base() -> Option<[u8; 3]> {
     match value(LIGHT_BAR) {
-        0 => value(LIGHT_BASE).checked_sub(1).map(|v| crate::light::PALETTE[usize::from(v).min(13)]),
+        0 => value(LIGHT_BASE).checked_sub(1).map(|v| crate::light::PALETTE[usize::from(v).min(14)]),
         1 => None,
         _ => Some([0; 3]),
     }
@@ -1385,7 +1385,7 @@ mod tests {
             "revs_low_colour = yellow", "revs_low_brightness = 70%", "revs_middle_colour = orange", "revs_high_colour = red", "shift_light_blink = light",
             "low_health_light = under 40%", "low_health_colour = red", "police_light = on", "police_first_colour = red", "police_second_colour = blue",
             "flashlight_light = on", "flashlight_colour = white", "light_bar_colour = off", "wanted_stars = on", "boat_light = off", "plane_light = off", "helicopter_light = off",
-            "healed_colour = green", "jason_colour = sky blue", "lucia_colour = magenta", "character_colour_stays = off", "lightning_colour = white", "adrenaline_colour = yellow", "joint_colour = green", "cocaine_colour = white", "downed_colour = yellow", "killed_colour = red", "profile_down_colour = purple", "profile_up_colour = yellow", "relationship_down_colour = blue", "relationship_up_colour = pink", "flash_brightness = 100%", "death_colour = red",
+            "healed_colour = green", "jason_colour = sky blue", "lucia_colour = magenta", "character_colour_stays = off", "lightning_colour = white", "adrenaline_colour = yellow", "joint_colour = green", "cocaine_colour = white", "downed_colour = yellow", "killed_colour = red", "profile_down_colour = purple", "profile_up_colour = yellow", "relationship_down_colour = dark red", "relationship_up_colour = pink", "flash_brightness = 100%", "death_colour = red",
             "light_priority_1 = low health", "light_priority_2 = police chase", "light_priority_3 = flashlight", "light_priority_4 = adrenaline",
             "light_priority_5 = driving", "light_priority_6 = lightning", "light_bar_brightness = 100%", "storm_dark = on",
             "underwater_light = on", "underwater_colour = cyan", "underwater_swimming = off", "underwater_boat = off",

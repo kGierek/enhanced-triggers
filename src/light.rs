@@ -81,7 +81,7 @@ pub(crate) struct Rev {
 pub(crate) const RED: [u8; 3] = [255, 0, 0];
 
 /// The colours to choose from (the last: dark), in the order of settings.rs' `COLOUR_NAMES`.
-pub(crate) const PALETTE: [[u8; 3]; 14] = [
+pub(crate) const PALETTE: [[u8; 3]; 15] = [
     RED,
     [255, 70, 0],
     [220, 150, 0],
@@ -95,6 +95,7 @@ pub(crate) const PALETTE: [[u8; 3]; 14] = [
     [255, 0, 255],
     [255, 30, 120],
     [220, 220, 220],
+    [90, 0, 0],
     [0; 3],
 ];
 
@@ -345,7 +346,7 @@ pub(crate) struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [dim(PALETTE[2], 70), PALETTE[1], RED], weak: RED, healed: PALETTE[4], joint: PALETTE[4], cocaine: PALETTE[12], flash: [PALETTE[2], RED, PALETTE[9], PALETTE[2], PALETTE[8], PALETTE[11]], who: [PALETTE[7], PALETTE[10]], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: EFFECTS }
+        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [dim(PALETTE[2], 70), PALETTE[1], RED], weak: RED, healed: PALETTE[4], joint: PALETTE[4], cocaine: PALETTE[12], flash: [PALETTE[2], RED, PALETTE[9], PALETTE[2], PALETTE[13], PALETTE[11]], who: [PALETTE[7], PALETTE[10]], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: EFFECTS }
     }
 }
 

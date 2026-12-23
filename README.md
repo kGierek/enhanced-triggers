@@ -25,7 +25,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
   - **Joint and cocaine:** green while you smoke, white while you take it, then yellow while it works (for a joint that is 30 seconds, as the game does not tell)
   - **Jason and Lucia:** sky blue or magenta for a moment when you switch to one of them, load a game or come back after dying; **Keep the colour** lets it stay while nothing else is shown
   - **Hits:** a yellow flash when someone you shot can no longer fight but lives, a red one when you kill someone, as the marks at the game's crosshair
-  - **Criminal profile and relationship:** a flash when Jason's or Lucia's profile goes down (purple) or up (yellow), and when they drift apart (blue) or grow closer (pink); three in a row for a whole level
+  - **Criminal profile and relationship:** a flash when Jason's or Lucia's profile goes down (purple) or up (yellow), and when they drift apart (dark red) or grow closer (pink); three in a row for a whole level
   - **Flashlight:** white while yours is on
   - **Underwater:** cyan, or another blue, while you dive; if you like, also while you swim at the surface or sit in a boat
   - **Lightning:** the bar flashes and fades with the lightning you see in the clouds, while nothing else is shown
@@ -35,7 +35,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
   - **Full gas or brake:** the bar blinks, instead of showing the engine speed
   - **Boats, planes and helicopters,** each on its own: yellow to red with the engine speed (not in helicopters) or with how fast you go, brighter the further you pull R2 or L2, or, in the air, a red beacon
 
-  You choose the brightness (0 to 100%), which effect comes first, and one of thirteen colours, or none, for nearly every effect (for the lightning the four that suit it, for the water three blues). However many effects come together, the bar never flashes more than three times a second. Only the lights' colour is changed, never where DualSense PS5 or DualSense+ has the light bar
+  You choose the brightness (0 to 100%), which effect comes first, and one of fourteen colours, or none, for nearly every effect (for the lightning the four that suit it, for the water three blues). However many effects come together, the bar never flashes more than three times a second. Only the lights' colour is changed, never where DualSense PS5 or DualSense+ has the light bar
 - **Motorcycles and bicycles:** motorcycles have a throttle spring from half of the pull on, and a brake that pulses like one with ABS; bicycles have light pedals and a light brake lever, and, if you like, pedals that are heavier as you set off and light once you roll; the electric scooter's levers are lighter still, and free for the first half
 - **Refuelling:** at the pump, R2 buzzes while the petrol flows, and a full tank shuts off with a knock. Instead, R2 can push back like the nozzle's lever (off by default)
 - **Boats:** one light throttle lever on both triggers, ahead on R2 and astern on L2, free for the first half; if you like, a deep engine buzz on R2 at full throttle until the boat is fast (off by default); the airboat's long lever gets firmer as you push it; jet skis have a motorcycle's throttle and brake (set on the motorcycles' pages), with L2 as the gas when reversing; the kayak and the inflatables push back lightly on both triggers from half of the pull (each has its own choice, up to firm or the game's own; an inflatable can have a throb in R2 as you paddle instead)
