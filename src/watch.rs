@@ -65,6 +65,8 @@ pub(crate) struct Seen {
     pub dead: bool,
     /// An adrenaline shot works.
     pub adrenaline: bool,
+    /// The player is smoking a joint, or has just finished one.
+    pub joint: Option<u8>,
     /// A lightning, just now: which, and whether it is a strong one.
     pub bolt: Option<(u8, bool)>,
     /// There is lightning about, seen or not, and the default colour goes dark with it.
@@ -249,6 +251,18 @@ fn switched(was: Option<bool>, now: u32) -> (Option<bool>, bool) {
     (now.or(was), now.is_some() && now != was)
 }
 
+/// (ped) -> the state of the ped's interaction with an item (u32). The states of a joint, in the
+/// order observed in game; the last one is `smoke_joint_discard`, the names of the others are unknown.
+const ITEM_STATE: u64 = 0x390A_1492_955C_235D;
+const JOINT: [u32; 6] = [0x6130_5CC2, 0x0EE3_098C, 0x1AF2_1F22, 0xB7FA_B75E, 0x88C6_7AC9, 0x79EE_BF15];
+static SMOKED_AT: AtomicU64 = AtomicU64::new(0);
+
+/// How far a joint's colour has given way `ms` after it was last smoked, in tenths: in the last 2
+/// of its 10 s. None: over.
+pub(crate) fn joint_over(ms: u64) -> Option<u8> {
+    (ms < 10_000).then(|| (ms.saturating_sub(8000) / 200) as u8)
+}
+
 /// How long the healing is shown (ms), and when it was done.
 const HEALED: u64 = 1500;
 static HEALED_AT: AtomicU64 = AtomicU64::new(0);
@@ -286,7 +300,7 @@ static READ_AT: AtomicU64 = AtomicU64::new(0);
 
 fn unpack(bits: u8) -> Seen {
     let police = match bits & 3 { 1 => Police::See, 2 => Police::Search, 3 => Police::Reported, _ => Police::None };
-    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, who: None, dead: DEAD.load(Relaxed), adrenaline: ADRENALINE.load(Relaxed), bolt: None, storm: false, water: match WATER.load(Relaxed) { 1 => Water::Swims, 2 => Water::Under, _ => Water::None }, stars: bits >> 4, lost: police == Police::Search }
+    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, who: None, dead: DEAD.load(Relaxed), adrenaline: ADRENALINE.load(Relaxed), joint: None, bolt: None, storm: false, water: match WATER.load(Relaxed) { 1 => Water::Swims, 2 => Water::Under, _ => Water::None }, stars: bits >> 4, lost: police == Police::Search }
 }
 
 fn ticks() -> u64 {
@@ -317,6 +331,7 @@ pub(crate) fn now() -> Seen {
         who: crate::light::who_over(ticks().saturating_sub(SWITCHED_AT.load(Relaxed))).map(|over| (LUCIA.load(Relaxed), over)).filter(|w| settings::who_light(w.0)),
         dead: seen.dead && settings::death_light(),
         adrenaline: seen.adrenaline && settings::adrenaline_light(),
+        joint: if settings::joint_light() { joint_over(match SMOKED_AT.load(Relaxed) { 0 => u64::MAX, t => ticks().saturating_sub(t) }) } else { None },
         // From under the water there is no sky to be seen.
         bolt: if settings::bolt_light() && seen.water != Water::Under { fading(*BOLT.lock().unwrap_or_else(|e| e.into_inner()), ticks()) } else { None },
         storm,
@@ -354,14 +369,15 @@ pub(crate) fn poll(api: &Api) {
     tell_engine(at);
     let (heals, shot, death) = (settings::healed_light(), settings::adrenaline_light(), settings::death_light());
     let wet = settings::wet_light();
+    let joint = settings::joint_light();
     let who = settings::who_light(false) || settings::who_light(true);
     if settings::bolt_light() || settings::storm_dark() {
         storm(api, at);
-        if at.saturating_sub(READ_AT.load(Relaxed)) >= 100 && !(chase || torch || heals || shot || death || wet || who || limit.is_some()) {
+        if at.saturating_sub(READ_AT.load(Relaxed)) >= 100 && !(chase || torch || heals || shot || death || wet || who || joint || limit.is_some()) {
             READ_AT.store(at, Relaxed);
         }
     }
-    if !(chase || torch || heals || shot || death || wet || who || limit.is_some()) || at.saturating_sub(READ_AT.load(Relaxed)) < 100 || !api.has(PLAYER_PED_ID) {
+    if !(chase || torch || heals || shot || death || wet || who || joint || limit.is_some()) || at.saturating_sub(READ_AT.load(Relaxed)) < 100 || !api.has(PLAYER_PED_ID) {
         return;
     }
     let [a, b] = api.ask(PLAYER_PED_ID, &[]);
@@ -427,6 +443,11 @@ pub(crate) fn poll(api: &Api) {
             SWITCHED_AT.store(counts_from(SWITCHED_AT.load(Relaxed), BEGAN.load(Relaxed), LAST.load(Relaxed), at, taken), Relaxed);
         }
         LAST.store(at, Relaxed);
+    }
+    if joint && ask(ITEM_STATE, &[a, b]).is_some_and(|v| JOINT.contains(&(v as u32))) {
+        if at.saturating_sub(SMOKED_AT.swap(at, Relaxed)) > 10_000 {
+            tracing::info!("light bar: he smokes a joint");
+        }
     }
     let works = shot && ask(DEPLETION, &[a, b]).is_some_and(|v| (0.0..0.75).contains(&f32::from_bits(v as u32)));
     if works != ADRENALINE.swap(works, Relaxed) {

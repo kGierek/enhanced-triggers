@@ -581,8 +581,8 @@ impl Out {
             (self.theirs, self.assumed) = (Some(light::DEFAULT), true);
         }
         let (since, second) = match self.alert {
-            // The colour of the character switched to fades out gradually: that does not count as another alert.
-            Some((was, since, second)) if was == a || matches!((was, a), (light::Alert::Who(w, _), light::Alert::Who(n, _)) if w == n) => {
+            // These give way little by little: that is no other alert.
+            Some((was, since, second)) if was == a || matches!((was, a), (light::Alert::Who(w, _), light::Alert::Who(n, _)) if w == n) || matches!((was, a), (light::Alert::Joint(_), light::Alert::Joint(_))) => {
                 let turn = a.half().is_some_and(|half| self.changed.is_none_or(|t| by.at.saturating_duration_since(t) >= half));
                 (since, second != turn)
             }
@@ -2343,13 +2343,14 @@ mod tests {
         let _one = serial();
         let idle = |ms, seen| By { seen, ..let_go(full(ms)) };
         let driving = |ms: u64, pulls, near| By { rev: Some(light::Rev { t: Some(0.95), near, flat: None }), now: feel::Now { pulls, ..full(0).now }, look: light::Look { shift_level: 2, ..light::Look::default() }, ..full(ms) };
-        let all: [(&str, &dyn Fn(u64) -> By); 13] = [
+        let all: [(&str, &dyn Fn(u64) -> By); 14] = [
             ("a chase", &|ms| idle(ms, Seen { police: if ms < 1360 { Police::Begins } else { Police::See }, ..Seen::default() })),
             ("the search", &|ms| idle(ms, Seen { police: Police::Search, ..Seen::default() })),
             ("lightning after lightning", &|ms| idle(ms, Seen { bolt: Some(((ms / 500) as u8, ms / 500 % 2 == 0)), ..Seen::default() })),
             ("low health", &|ms| idle(ms, Seen { weak: true, ..Seen::default() })),
             ("healed", &|ms| idle(ms, Seen { healed: ms % 3000 < 1500, ..Seen::default() })),
             ("death", &|ms| idle(ms, Seen { dead: true, ..Seen::default() })),
+            ("a joint", &|ms| idle(ms, Seen { joint: crate::watch::joint_over(ms % 13_000), ..Seen::default() })),
             ("switched", &|ms| idle(ms, Seen { who: light::who_over(ms % 5000).map(|over| (ms % 10_000 < 5000, over)), ..Seen::default() })),
             ("adrenaline", &|ms| idle(ms, Seen { adrenaline: true, ..Seen::default() })),
             ("full gas", &full),
