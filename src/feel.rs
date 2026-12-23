@@ -926,7 +926,7 @@ mod tests {
         assert_eq!(enhanced(pushed), [Some(FREE), grip(1)], "no resistance backwards");
         assert!(enhanced(Now { kind: Kind::Other, ..pushed })[0] != Some(FREE), "a car's brake stays the title's matter");
         let coasting = Now { titles: [Some(Trigger::Off); 2], rolls: Rolls::Forward, ..ride };
-        assert_eq!(enhanced(coasting)[0], Some(t::encode(t::brake(Trigger::Off, t::bike_brake(2), 0))), "the lever is there without the title's");
+        assert_eq!(enhanced(coasting)[0], Some(t::encode(t::brake(Trigger::Off, t::bike_brake(1), 0))), "the lever is there without the title's");
         for (now, lever) in [(ride, true), (coasting, true), (car, true), (pushed, false)] {
             let [l2, r2] = enhanced(Now { kind: Kind::Bicycle, ..now });
             assert_eq!((l2 != Some(FREE), r2), (lever, Some(t::encode(t::THROTTLE))), "a brake and pedals");

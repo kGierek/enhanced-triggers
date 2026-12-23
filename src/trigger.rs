@@ -408,7 +408,8 @@ impl Default for Options {
             // Motorcycles and bicycles: the lightest strength available.
             strength: [Intensity::Strong, Intensity::Medium, Intensity::Weak],
             brake: 2,
-            bike_brake: 2,
+            // Light by default since 0.2.5.
+            bike_brake: 1,
             brake_from: 0,
             // Light: takes the place of the vibration at the end of the brake travel.
             abs: 1,
