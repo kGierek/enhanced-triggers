@@ -158,6 +158,8 @@ struct Out {
     /// The bar was taken over from the pad itself, which holds it until a first report does.
     set_up: bool,
     shown: Option<[u8; 3]>,
+    /// The pad may not have `shown` (a new handle, a report it did not take): due again.
+    redo: bool,
     blink: Option<Blink>,
     /// The engine speed whose colour is shown, and since when.
     tint: Option<(f32, Instant)>,
@@ -196,6 +198,7 @@ impl Out {
             assumed: false,
             set_up: false,
             shown: None,
+            redo: false,
             blink: None,
             tint: None,
             changed: None,
@@ -409,8 +412,8 @@ impl Out {
         if (self.alert.is_some() || self.waits) && self.own != 0 && !self.may(by.at) {
             return after.map(|a| self.alarm(by, a)).or(self.chosen);
         }
-        self.waits = false;
-        if after.is_none() && self.alert.take().is_some() {
+        let waited = std::mem::take(&mut self.waits);
+        if after.is_none() && (self.alert.take().is_some() || waited) {
             self.changed = Some(by.at);
         }
         if let Some(rgb) = self.driving(by) {
@@ -556,12 +559,15 @@ impl Out {
         if let Some(b) = blink.filter(|b| *b != rgb) {
             put_light(r, c, b);
         }
-        self.shown = Some(blink.unwrap_or(rgb));
+        (self.shown, self.redo) = (Some(blink.unwrap_or(rgb)), false);
     }
 
     /// The colour a report of our own must carry: the blink's, where the pad has
     /// another; the layer's again, once the blink is over.
     fn light_due(&self, blink: Option<[u8; 3]>) -> Option<[u8; 3]> {
+        if self.redo {
+            return blink.or(self.theirs);
+        }
         match blink {
             Some(b) => (self.shown != Some(b)).then_some(b),
             None => self.theirs.filter(|t| self.shown.is_some_and(|s| s != *t)),
@@ -592,6 +598,7 @@ impl Out {
         }
         self.late = None;
         self.shown = light.or(self.shown);
+        self.redo &= light.is_none();
         COUNTS[1].fetch_add(1, Relaxed);
         let mut r = if triggers {
             self.has = to.map(Some);
@@ -692,7 +699,7 @@ impl Out {
     /// The pad has the farewell.
     fn said_bye(&mut self) {
         self.has = self.has.map(|h| h.map(|_| FREE));
-        self.shown = self.theirs.or(self.shown);
+        (self.shown, self.redo) = (self.theirs.or(self.shown), false);
         (self.blink, self.alert, self.waits) = (None, None, false);
         self.leds = None;
     }
@@ -747,7 +754,7 @@ impl Out {
     fn lost(&mut self, r: &[u8]) {
         let Some(c) = common(r) else { return };
         if light_of(r, c).is_some() {
-            self.shown = self.theirs.map(|t| t.map(|v| !v));
+            self.redo = true;
         }
         if r[c + 1] & LEDS != 0 {
             self.leds = Some(!0);
@@ -761,7 +768,9 @@ impl Out {
         if self.own != 0 {
             self.old.push(self.own);
         }
-        // The light bar's colours stay: the layer's comes back on the next handle.
+        // The light bar's colours stay: the layer's comes back on the next handle, and ours
+        // is due again on it.
+        self.redo |= self.shown.is_some() && self.shown != self.theirs;
         (self.own, self.layer, self.asked, self.has, self.pid) = (0, 0, [FREE; 2], [None; 2], 0);
         self.set_up = false;
         self.leds = self.leds.map(|_| !0);
@@ -1260,6 +1269,14 @@ unsafe extern "system" fn terminate(process: HANDLE, code: u32) -> i32 {
 
 /// The layer's colour, from a copy that left this process to the next (`pid r g b`).
 const COLOUR: &str = "ENHANCED_TRIGGERS_COLOUR";
+/// The player lights as the layer had set them, told the same way (`pid lights`).
+const LIGHTS: &str = "ENHANCED_TRIGGERS_LIGHTS";
+fn told_leds() -> Option<u8> {
+    let told = std::env::var(LIGHTS).ok()?;
+    let (pid, leds) = told.split_once(' ')?;
+    (pid.parse() == Ok(std::process::id())).then(|| leds.parse().ok())?
+}
+
 fn told_colour() -> Option<[u8; 3]> {
     let told = std::env::var(COLOUR).ok()?;
     let mut n = told.split(' ').map(|n| n.parse::<u32>().ok());
@@ -1272,7 +1289,11 @@ fn told_colour() -> Option<[u8; 3]> {
 
 /// Looks at what the layer (and SDL) writes from now on; false when nothing can be.
 pub(crate) fn install() -> bool {
-    lock().theirs = told_colour();
+    {
+        let mut out = lock();
+        out.theirs = told_colour();
+        out.leds_theirs = told_leds().unwrap_or(0);
+    }
     // SAFETY: loaded images; each stand-in has its function's signature, and this
     // module stays while a slot leads to it (see unload.rs).
     let any = unsafe {
@@ -1313,6 +1334,8 @@ pub(crate) fn leave() {
         // SAFETY: the process's own environment, as any program sets it.
         unsafe { std::env::set_var(COLOUR, format!("{} {r} {g} {b}", std::process::id())) };
     }
+    // SAFETY: as above.
+    unsafe { std::env::set_var(LIGHTS, format!("{} {}", std::process::id(), out.leds_theirs)) };
     // The layer's colour back too, where it blinked.
     let Some(r) = out.ending() else { return };
     let r = r.leak();
@@ -1704,6 +1727,32 @@ mod tests {
         let mut out = lit_pad(2, 64, 1);
         assert!(sent(&mut out, 0, 1000, |ms| By { owner: Some("DualSense+"), ..stars(ms, 3, false) }).is_empty());
         assert!(sent(&mut out, 1000, 2000, |ms| By { now: feel::Now { paused: true, ..full(0).now }, ..stars(ms, 3, false) }).is_empty());
+    }
+
+    /// A steady colour is there again on a new handle, and after a report the pad did not
+    /// take; a pad whose bar was never touched stays so.
+    #[test]
+    fn a_steady_colour_comes_again_on_a_new_handle() {
+        let _one = serial();
+        let yellow = [255, 255, 0];
+        for base in [Some([0, 0, 255]), Some([0; 3]), None] {
+            let look = light::Look { base, ..light::Look::default() };
+            let idle = |ms| By { look, ..let_go(full(ms)) };
+            let mut out = lit_pad(2, 64, 1);
+            out.note(yellow);
+            out.shown = Some(yellow);
+            let first = sent(&mut out, 0, 500, idle);
+            assert_eq!(first.first().and_then(|r| light_of(&r.1, 1)), base);
+            out.close();
+            (out.own, out.layer, out.pid) = (1, 1, 0x0DF2);
+            let r = sent(&mut out, 500, 1500, idle);
+            assert_eq!((r.len(), r.first().and_then(|r| light_of(&r.1, 1))), (usize::from(base.is_some()), base), "a new handle");
+            if let Some((_, r)) = first.first() {
+                out.lost(r);
+                assert_eq!(sent(&mut out, 1500, 2500, idle).len(), 1, "lost");
+            }
+            assert!(sent(&mut out, 2500, 3500, idle).is_empty());
+        }
     }
 
     /// The police: two colours in turn, slower while they search; the player's order.

@@ -175,48 +175,9 @@ pub(crate) fn wrap(text: &str, most: f32) -> [String; 2] {
     }
 }
 
-/// Texts translated only into Polish so far; other languages follow later. Must be empty before a release.
+/// Texts only in Polish so far. Empty before a release.
 #[cfg(test)]
-pub(crate) const LATER: &[&str] = &[
-    "Police chase",
-    "Low health",
-    "Flashlight",
-    "Priority",
-    "Low health: light bar pulses",
-    "The bar pulses slowly while your health is under this share of its full amount. On its own it heals to about 50%.",
-    "Low health: colour",
-    "The colour it pulses in.",
-    "Police chase: light bar",
-    "Two colours in turn, like their lights: a few quick ones as it begins, then slower, and slower still while they have lost you.",
-    "First colour",
-    "Second colour",
-    "The two colours in turn while the police are after you.",
-    "Flashlight: light bar",
-    "The bar shines steadily while your flashlight is on.",
-    "Flashlight: colour",
-    "The colour while your flashlight is on.",
-    "1st place",
-    "2nd place",
-    "3rd place",
-    "4th place",
-    "What the bar shows when several effects have something to show: the first of them here. Choosing one swaps it with the one that was in this place.",
-    "low health",
-    "police chase",
-    "flashlight",
-    "driving",
-    "under 20%",
-    "under 30%",
-    "under 40%",
-    "Default colour",
-    "Wanted stars: small lights",
-    "The five small white lights under the touchpad show the stars; with six, the middle one blinks. All blink while the police have lost you.",
-    "lime",
-    "mint",
-    "sky blue",
-    "magenta",
-    "On: the effects below. Launcher's: this mod leaves the bar alone. Off: always dark. The last two whatever is chosen below.",
-    "What the bar shows while no effect does. Launcher's: the one your launcher shows.",
-];
+pub(crate) const LATER: &[&str] = &[];
 
 #[cfg(test)]
 mod tests {
