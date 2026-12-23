@@ -42,6 +42,10 @@ pub(crate) struct Seen {
     pub weak: bool,
     /// Just back at half the health.
     pub healed: bool,
+    /// An adrenaline shot works.
+    pub adrenaline: bool,
+    /// A lightning, just now: which, and whether it is a strong one.
+    pub bolt: Option<(u8, bool)>,
     /// The wanted stars (0 to 6), and whether the police search for the player.
     pub stars: u8,
     pub lost: bool,
@@ -62,6 +66,52 @@ fn police(wanted: i32, evasion: Option<i32>, was: Police) -> Police {
 /// Wanted from now on, or the police there now; not seen again after they lost the player.
 fn begins(was: Police, now: Police) -> bool {
     was == Police::None && now != Police::None || was == Police::Reported && now == Police::See
+}
+
+/// Stamina lasts twice as long while an adrenaline shot is active (in-game log: 0.5 for the
+/// 56 seconds of its effect, 1.0 before and after).
+const DEPLETION: u64 = 0xA65F_76A4_7DA0_922A;
+static ADRENALINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Current brightness of the lightning in the sky, next to the value that `FORCE_LIGHTNING_FLASH`
+/// sets, in build 1.0.2.1 (in-game log): 0 without lightning; 2500 to 7400 immediately with a bolt,
+/// back to 0 after one second; 0.3 to 1.3 for some frames with a faint flash in the clouds.
+const BRIGHTNESS: usize = 0x9AA_CAF4;
+/// The last lightning: when (ms), and its number, twice, and 1 more where it is strong.
+static BOLT_AT: AtomicU64 = AtomicU64::new(0);
+static BOLT: AtomicU8 = AtomicU8::new(0);
+
+/// Whether a lightning begins, and a strong one: from `was` to `now`, `since` the last (ms).
+/// Two a second at most.
+fn begins_bolt(was: f32, now: f32, since: u64) -> Option<bool> {
+    if !now.is_finite() || !was.is_finite() || since < 500 {
+        None
+    } else if (1000.0..1e6).contains(&now) && was < 1000.0 {
+        Some(true)
+    } else {
+        ((0.2..20.0).contains(&now) && (0.0..0.05).contains(&was)).then_some(false)
+    }
+}
+
+/// From the script, each frame: a faint one is over after three of them.
+fn storm(api: &Api, at: u64) {
+    static WAS: Mutex<f32> = Mutex::new(0.0);
+    static KNOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*KNOWN.get_or_init(|| api.game_version() == crate::BUILD) {
+        return;
+    }
+    let Some(now) = crate::loader::peek::<f32>(api.game_base() + BRIGHTNESS) else { return };
+    let mut was = WAS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(strong) = begins_bolt(*was, now, at.saturating_sub(BOLT_AT.load(Relaxed))) {
+        BOLT.store((BOLT.load(Relaxed) & !1).wrapping_add(2) | u8::from(strong), Relaxed);
+        BOLT_AT.store(at, Relaxed);
+        static SAID: AtomicU8 = AtomicU8::new(0);
+        if SAID.load(Relaxed) < 100 {
+            SAID.fetch_add(1, Relaxed);
+            tracing::info!("light bar: a {} lightning ({now:.1})", if strong { "strong" } else { "faint" });
+        }
+    }
+    *was = now;
 }
 
 /// How long the healing is shown (ms), and when it was done.
@@ -101,7 +151,7 @@ static READ_AT: AtomicU64 = AtomicU64::new(0);
 
 fn unpack(bits: u8) -> Seen {
     let police = match bits & 3 { 1 => Police::See, 2 => Police::Search, 3 => Police::Reported, _ => Police::None };
-    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, stars: bits >> 4, lost: police == Police::Search }
+    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, adrenaline: ADRENALINE.load(Relaxed), bolt: None, stars: bits >> 4, lost: police == Police::Search }
 }
 
 fn ticks() -> u64 {
@@ -127,6 +177,11 @@ pub(crate) fn now() -> Seen {
         torch: seen.torch && settings::torch_light(),
         weak: seen.weak && settings::weak_light().is_some(),
         healed: settings::healed_light() && ticks().saturating_sub(HEALED_AT.load(Relaxed)) < HEALED,
+        adrenaline: seen.adrenaline && settings::adrenaline_light(),
+        bolt: (settings::bolt_light() && ticks().saturating_sub(BOLT_AT.load(Relaxed)) < crate::light::BOLT.as_millis() as u64).then(|| {
+            let bolt = BOLT.load(Relaxed);
+            (bolt >> 1, bolt & 1 != 0)
+        }),
         stars: if settings::stars() { seen.stars } else { 0 },
         lost: seen.lost,
     }
@@ -159,8 +214,14 @@ pub(crate) fn poll(api: &Api) {
     let (chase, torch, limit) = (settings::police_light() || settings::stars(), settings::torch_light(), settings::weak_light());
     let at = ticks();
     tell_engine(at);
-    let heals = settings::healed_light();
-    if !(chase || torch || heals || limit.is_some()) || at.saturating_sub(READ_AT.load(Relaxed)) < 100 || !api.has(PLAYER_PED_ID) {
+    let (heals, shot) = (settings::healed_light(), settings::adrenaline_light());
+    if settings::bolt_light() {
+        storm(api, at);
+        if at.saturating_sub(READ_AT.load(Relaxed)) >= 100 && !(chase || torch || heals || shot || limit.is_some()) {
+            READ_AT.store(at, Relaxed);
+        }
+    }
+    if !(chase || torch || heals || shot || limit.is_some()) || at.saturating_sub(READ_AT.load(Relaxed)) < 100 || !api.has(PLAYER_PED_ID) {
         return;
     }
     let [a, b] = api.ask(PLAYER_PED_ID, &[]);
@@ -199,6 +260,10 @@ pub(crate) fn poll(api: &Api) {
             }
         }
     }
+    let works = shot && ask(DEPLETION, &[a, b]).is_some_and(|v| (0.0..0.75).contains(&f32::from_bits(v as u32)));
+    if works != ADRENALINE.swap(works, Relaxed) {
+        tracing::info!("light bar: the adrenaline shot {}", if works { "works" } else { "is over" });
+    }
     SEEN.store(bits, Relaxed);
     READ_AT.store(at, Relaxed);
     let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
@@ -230,6 +295,26 @@ mod tests {
         assert_eq!(begun.iter().filter(|b| **b).count(), 1);
         assert!(begun[1] && begins(R, S) && begins(N, S) && !begins(L, S) && !begins(S, L) && !begins(S, N));
         assert_eq!((police(2, None, N), police(-1, None, N), police(2, Some(2), N), police(2, Some(2), R)), (S, N, L, L));
+    }
+
+    /// Brightness values from an in-game log: bolts, faint flashes, and the values that follow them.
+    #[test]
+    fn a_lightning_is_told_once() {
+        let run = |values: &[f32]| {
+            let (mut was, mut at, mut last, mut all) = (0.0, 10_000u64, 0u64, Vec::new());
+            for &now in values {
+                if let Some(strong) = begins_bolt(was, now, at - last) {
+                    last = at;
+                    all.push(strong);
+                }
+                (was, at) = (now, at + 19);
+            }
+            all
+        };
+        assert_eq!(run(&[0.0, 0.0, 3710.8, 5701.3, 7399.2, 2898.3, 1196.8, 2363.3, 458.7, 1006.8, 33.6, 0.0]), [true], "one bolt, however it flickers");
+        assert_eq!(run(&[0.0, 0.742, 0.751, 0.0, 0.0, 1.261, 0.825, 0.0]), [false], "no more than two a second");
+        assert_eq!(run(&[0.0, 0.002, 0.002, 0.0, f32::NAN, 0.0, -5.0]), [], "nothing");
+        assert_eq!(run(&[0.0, 400.0, 2453.0]), [true]);
     }
 
     #[test]

@@ -87,6 +87,10 @@ pub(crate) enum Effect {
     /// Low health.
     Weak,
     Police,
+    /// Lightning in the sky.
+    Storm,
+    /// An adrenaline shot works.
+    Adrenaline,
     /// The flashlight is on.
     Torch,
     /// Full gas or brake, or the engine's speed.
@@ -94,7 +98,7 @@ pub(crate) enum Effect {
 }
 
 /// In the order of settings.rs' `LIGHTS`.
-pub(crate) const EFFECTS: [Effect; 4] = [Effect::Weak, Effect::Police, Effect::Torch, Effect::Drive];
+pub(crate) const EFFECTS: [Effect; 6] = [Effect::Weak, Effect::Police, Effect::Storm, Effect::Adrenaline, Effect::Torch, Effect::Drive];
 
 /// Each half as a chase begins (ms): 2.9 flashes a second, still under the 3 that can harm.
 pub(crate) const QUICK: u64 = 170;
@@ -111,6 +115,9 @@ pub(crate) enum Alert {
     Chase,
     /// The police are searching for the player.
     Search,
+    /// A lightning: which, and whether it is a strong one.
+    Bolt(u8, bool),
+    Adrenaline,
     Torch,
 }
 
@@ -126,6 +133,8 @@ impl Alert {
                 Police::See => Some(Alert::Chase),
                 Police::Search => Some(Alert::Search),
             },
+            Effect::Storm => seen.bolt.map(|(which, strong)| Alert::Bolt(which, strong)),
+            Effect::Adrenaline => seen.adrenaline.then_some(Alert::Adrenaline),
             Effect::Torch => seen.torch.then_some(Alert::Torch),
             Effect::Drive => None,
         }
@@ -138,19 +147,32 @@ impl Alert {
             Alert::Begins => Some(Duration::from_millis(QUICK)),
             Alert::Chase => Some(Duration::from_millis(250)),
             Alert::Search => Some(Duration::from_millis(500)),
-            Alert::Weak | Alert::Healed | Alert::Torch => None,
+            Alert::Weak | Alert::Healed | Alert::Bolt(..) | Alert::Adrenaline | Alert::Torch => None,
         }
     }
 
-    /// Its colour, in its second half or not, `since` it began.
-    pub fn colour(self, look: &Look, second: bool, since: Duration) -> [u8; 3] {
+    /// Its colour, in its second half or not, `since` it began, over what was shown before.
+    pub fn colour(self, look: &Look, second: bool, since: Duration, under: [u8; 3]) -> [u8; 3] {
         match self {
             Alert::Begins | Alert::Chase | Alert::Search => look.police[usize::from(second)],
             Alert::Torch => look.torch,
             Alert::Weak => pulse(look.weak, since),
             Alert::Healed => look.healed,
+            Alert::Adrenaline => look.adrenaline,
+            Alert::Bolt(_, strong) => fade(look.bolt, under, strong, since),
         }
     }
+}
+
+/// How long a lightning's light takes to fade.
+pub(crate) const BOLT: Duration = Duration::from_millis(720);
+
+/// `bolt` at once (half of it, where it is a faint one), fading into `under` in steps.
+fn fade(bolt: [u8; 3], under: [u8; 3], strong: bool, since: Duration) -> [u8; 3] {
+    const STEP: u128 = 60;
+    let t = ((since.as_millis() / STEP * STEP) as f32 / BOLT.as_millis() as f32).min(1.0);
+    let share = (1.0 - t) * (1.0 - t) * if strong { 1.0 } else { 0.5 };
+    std::array::from_fn(|i| (f32::from(under[i]) + (f32::from(bolt[i]) - f32::from(under[i])) * share).round() as u8)
 }
 
 /// `rgb` swelling and fading once in 1.6 s, in steps, bright first.
@@ -177,18 +199,20 @@ pub(crate) struct Look {
     pub revs: [[u8; 3]; 3],
     pub weak: [u8; 3],
     pub healed: [u8; 3],
+    pub bolt: [u8; 3],
+    pub adrenaline: [u8; 3],
     /// In turn while the police are after the player.
     pub police: [[u8; 3]; 2],
     pub torch: [u8; 3],
     /// While nothing else is shown; None: the launcher's own.
     pub base: Option<[u8; 3]>,
     /// What comes first.
-    pub order: [Effect; 4],
+    pub order: [Effect; 6],
 }
 
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, air: 0, shift: RED, shift_level: 2, revs: [PALETTE[4], PALETTE[2], RED], weak: RED, healed: PALETTE[4], police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, order: EFFECTS }
+        Look { gas: None, brake: None, air: 0, shift: RED, shift_level: 2, revs: [PALETTE[4], PALETTE[2], RED], weak: RED, healed: PALETTE[4], bolt: PALETTE[12], adrenaline: PALETTE[2], police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, order: EFFECTS }
     }
 }
 
@@ -409,6 +433,15 @@ mod tests {
         assert_eq!((of(0.0), of(0.45), of(0.72), of(0.92), of(1.0)), ([0, 60, 0], [0, 200, 0], [220, 150, 0], RED, RED));
         let other = [PALETTE[8], PALETTE[9], PALETTE[12]];
         assert_eq!((tint(0.0, other), tint(0.72, other), tint(1.0, other)), ([0, 0, 60], PALETTE[9], PALETTE[12]));
+    }
+
+    #[test]
+    fn a_lightning_fades_into_what_was_there() {
+        let at = |strong, ms| fade([200, 200, 200], [0, 100, 0], strong, Duration::from_millis(ms));
+        assert_eq!((at(true, 0), at(false, 0)), ([200; 3], [100, 150, 100]));
+        assert!(at(true, 180)[0] < 200 && at(true, 180)[0] > at(true, 360)[0]);
+        assert_eq!(at(true, 720), [0, 100, 0]);
+        assert_eq!(at(true, 5000), [0, 100, 0]);
     }
 
     #[test]

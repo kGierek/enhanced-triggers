@@ -174,6 +174,8 @@ struct Out {
     changed: Option<Instant>,
     /// What is shown instead of the driving, since when, and whether in its second half.
     alert: Option<(light::Alert, Instant, bool)>,
+    /// What was shown before it.
+    under: Option<[u8; 3]>,
     /// One waits to be shown (see [`light::APART`]), the driving's colour still on.
     waits: bool,
     /// The player lights as the layer last set them (0: never), ours while the pad has
@@ -212,6 +214,7 @@ impl Out {
             full: None,
             changed: None,
             alert: None,
+            under: None,
             waits: false,
             leds_theirs: 0,
             leds: None,
@@ -457,14 +460,20 @@ impl Out {
                 self.waits = self.alert.is_none();
                 return self.chosen.or(self.theirs).unwrap_or([0; 3]);
             }
-            _ => (by.at, false),
+            was => {
+                // One lightning after another: both fade into what was there before them.
+                if !matches!((was, a), (Some((light::Alert::Bolt(..), ..)), light::Alert::Bolt(..))) {
+                    self.under = self.chosen.or(self.theirs);
+                }
+                (by.at, false)
+            }
         };
         self.waits = false;
         if self.alert.is_none_or(|(was, _, half)| (was, half) != (a, second)) {
             self.changed = Some(by.at);
         }
         self.alert = Some((a, since, second));
-        a.colour(&by.look, second, by.at.saturating_duration_since(since))
+        a.colour(&by.look, second, by.at.saturating_duration_since(since), self.under.unwrap_or([0; 3]))
     }
 
     /// The driving's: the blink's while there is one, else the engine speed's.
@@ -1837,7 +1846,7 @@ mod tests {
             let mut out = lit_pad(id, len, c);
             let both = |ms| By { seen: torch(0).seen, ..full(ms) };
             assert_eq!(colours(&sent(&mut out, 0, 1000, both)), [white], "{len}");
-            let look = light::Look { gas: Some([0, 255, 0]), order: [Drive, Torch, Weak, light::Effect::Police], ..light::Look::default() };
+            let look = light::Look { gas: Some([0, 255, 0]), order: [Drive, Torch, Weak, light::Effect::Police, light::Effect::Storm, light::Effect::Adrenaline], ..light::Look::default() };
             let r = sent(&mut out, 1000, 1900, |ms| By { look, ..both(ms) });
             assert_eq!(colours(&r)[..3], [[0, 255, 0], dark, [0, 255, 0]], "{len}: the driving first");
             let r = sent(&mut out, 1900, 3000, |ms| By { look, ..torch(ms) });
@@ -1854,6 +1863,15 @@ mod tests {
         // Another mod has the bar; the layer sets no colour: the default blue comes back.
         let mut out = lit_pad(2, 64, 1);
         assert!(sent(&mut out, 0, 1000, |ms| By { owner: Some("DualSense+"), ..see(ms) }).is_empty());
+        // Lightning: at once and fading, over the colour there was; then that again.
+        let mut out = lit_pad(2, 64, 1);
+        let r = sent(&mut out, 0, 3000, |ms| By { seen: Seen { bolt: (1000..1720).contains(&ms).then_some((1, true)), adrenaline: ms < 2500, ..Seen::default() }, ..idle(ms) });
+        let all: Vec<_> = r.iter().map(|(ms, r)| (*ms, light_of(r, 1).unwrap())).collect();
+        let yellow = light::PALETTE[2];
+        assert_eq!((all[0].1, all[1].1), (yellow, white), "{all:?}");
+        assert!((1000..1020).contains(&all[1].0) && (10..=15).contains(&all.len()), "{all:?}");
+        assert_eq!(all.last().unwrap().1, [10, 20, 30]);
+        assert!(all[2..].windows(2).all(|w| w[1].1[2] <= w[0].1[2] || w[1].1 == [10, 20, 30]), "it only fades: {all:?}");
         // Healed: green, once, then theirs.
         let mut out = lit_pad(2, 64, 1);
         let r = sent(&mut out, 0, 3000, |ms| By { seen: Seen { healed: ms < 1500, police: Police::None, ..Seen::default() }, ..idle(ms) });
