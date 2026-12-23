@@ -86,16 +86,19 @@ const CLOUDS: usize = 0x9AA_BD00;
 const GROUPS: usize = 8;
 const GROUP: usize = 0x160 / 4;
 type Clouds = [u32; GROUPS * GROUP];
-/// Visibility thresholds of a flash, observed in game: brightness (divided by the square of the
-/// distance in kilometres), and angular offset from the camera direction (radians).
-const SEEN_FROM: f32 = 60.0;
-const BRIGHT_FROM: f32 = 120.0;
+/// Visibility thresholds of a flash, observed in game: brightness (divided by the square of the distance in
+/// kilometres), and angular offset from the camera direction (radians). From 60, all but a few of the
+/// observed flashes are reported, but a third of the reported ones were not observed; from 100, a quarter.
+const SEEN_FROM: f32 = 100.0;
+const BRIGHT_FROM: f32 = 200.0;
 const BESIDE: f32 = 0.9;
 /// Two a second at most.
 const BETWEEN: u64 = 500;
 const CAMERA: u64 = 0x13D4_BE90_ACAD_1FDA;
 /// In radians: the heading 0 to the north.
 const CAMERA_TURNED: u64 = 0x7A22_D935_9FD9_7A42;
+/// From the picture's top to its bottom.
+const CAMERA_FOV: u64 = 0xE1AF_7095_FB50_8868;
 /// The last lightnings, the newest last: when (ms), its number, and whether it is strong.
 /// Several, as each is shown only after the delay.
 static BOLTS: Mutex<[(u64, u8, bool); 12]> = Mutex::new([(0, 0, false); 12]);
@@ -131,6 +134,14 @@ fn flash(clouds: &Clouds, group: usize, n: u8, camera: [f32; 2], heading: f32) -
     if ahead >= BESIDE.cos() && bright.is_finite() { bright } else { 0.0 }
 }
 
+/// Whether there is sky in the picture: `up`, how far the camera looks over the horizon
+/// (radians); `fov` in radians or degrees, as the title has it.
+fn sky(up: f32, fov: f32) -> bool {
+    let fov = if fov > 4.0 { fov.to_radians() } else { fov };
+    let half = if (0.1..2.5).contains(&fov) { fov / 2.0 } else { 0.4 };
+    up + half > 0.05
+}
+
 /// From the script, each frame: a flash lasts some of them.
 fn storm(api: &Api, at: u64) {
     static WAS: Mutex<[u8; GROUPS]> = Mutex::new([0; GROUPS]);
@@ -148,7 +159,12 @@ fn storm(api: &Api, at: u64) {
     }
     let [low, _] = api.ask(CAMERA, &[]);
     let camera = [low as u32, (low >> 32) as u32].map(f32::from_bits);
-    let heading = f32::from_bits(api.ask(CAMERA_TURNED, &[2])[1] as u32);
+    let [turned, heading] = api.ask(CAMERA_TURNED, &[2]);
+    let (up, heading) = (f32::from_bits(turned as u32), f32::from_bits(heading as u32));
+    let fov = if api.has(CAMERA_FOV) { f32::from_bits(api.ask(CAMERA_FOV, &[])[0] as u32) } else { 0.0 };
+    if !sky(up, fov) {
+        return;
+    }
     let new = (0..GROUPS).filter(|&g| now[g] != 0 && now[g] != was[g]);
     let bright = new.map(|g| flash(&clouds, g, now[g], camera, heading)).fold(0.0, f32::max);
     if bright >= SEEN_FROM {
@@ -157,7 +173,7 @@ fn storm(api: &Api, at: u64) {
         static SAID: AtomicU8 = AtomicU8::new(0);
         if SAID.load(Relaxed) < 100 {
             SAID.fetch_add(1, Relaxed);
-            tracing::info!("light bar: a lightning ({bright:.0})");
+            tracing::info!("light bar: a lightning ({bright:.0}), the camera turned {:.0} and {:.0} up, fov {fov:.1}", heading.to_degrees(), up.to_degrees());
         }
     }
 }
@@ -382,6 +398,9 @@ mod tests {
         assert!(seen([3000.0, 3000.0], std::f32::consts::FRAC_PI_2) > 100.0 && seen([3000.0, 3000.0], -std::f32::consts::FRAC_PI_2) == 0.0);
         clouds[one + 6] = 1.09f32.to_bits();
         assert_eq!(lit(&clouds)[2], 0, "over");
+        // Straight ahead, the ground, and a view over the horizon with the field of view observed in game.
+        assert!(sky(0.0, 50.0) && sky(0.49, 0.87) && !sky(-0.6, 50.0) && !sky(-0.6, 0.87) && sky(-0.3, 50.0));
+        assert!(sky(0.0, f32::NAN) && !sky(-1.0, 0.0));
         clouds[at + 5] = 70_000;
         assert_eq!(lit(&clouds)[2], 0, "not as known");
         clouds[one + 7] = f32::NAN.to_bits();
