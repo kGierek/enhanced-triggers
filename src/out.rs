@@ -816,6 +816,7 @@ impl Reader {
 
 impl Drop for Reader {
     fn drop(&mut self) {
+        crate::pad::own_ended();
         // SAFETY: our own handles; a read still running is ended before its buffer goes.
         unsafe {
             if self.pending {

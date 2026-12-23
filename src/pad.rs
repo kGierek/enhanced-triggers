@@ -133,6 +133,13 @@ pub(crate) fn set(open: bool, (hold, press): (u32, u32)) {
     COMBO.store(u64::from(hold) << 32 | u64::from(press), Relaxed);
 }
 
+/// The mod's own reads have ended: ViceHook is asked at once, not after half a second.
+pub(crate) fn own_ended() {
+    if !layer_reads(500) {
+        SEEN.store(0, Relaxed);
+    }
+}
+
 /// L1 is held; L2 is at its end; how far L2 and R2 are pressed.
 /// When cross, square or triangle was last pressed on a PlayStation pad (ms).
 static FACE_AT: AtomicU64 = AtomicU64::new(0);
@@ -254,7 +261,8 @@ impl Others {
                         told = (new & !X, now, hold_back != 0);
                     }
                     self.strange = if own.is_some() && now != 0 { (self.strange + 1).min(SURE) } else { 0 };
-                    if self.strange == SURE {
+                    // Asked every frame already, quick taps are enough to go on.
+                    if self.strange == SURE || every && self.strange > 1 {
                         self.until = ms + BESIDE;
                     }
                 }
@@ -292,7 +300,7 @@ pub(crate) fn poll(api: &crate::vh::Api) -> (u32, u32) {
     if block {
         api.block_pad();
     }
-    (pressed | PRESSED.swap(0, Relaxed), held | own.map_or(0, |own| own.held))
+    (pressed | PRESSED.swap(0, Relaxed), held | own.map_or(0, |_| HELD.load(Relaxed)))
 }
 
 // ---- PlayStation pads ------------------------------------------------------
@@ -710,6 +718,11 @@ mod tests {
             let gas = Some(Pad { triggers: [0, 200], ..Pad::default() });
             r.frames(45, own(0), gas);
             assert_eq!(r.frames(100, own(0), gas).0, 100, "{hook:?}");
+            // Quick taps, two frames each, keep it known for longer than that minute.
+            r.frames(45, own(0), xbox(0x2000));
+            for i in 0..1200 {
+                assert_eq!(r.frames(2, own(0), xbox(0x1000)).1.len() + r.frames(2, own(0), xbox(0)).1.len(), 1, "{hook:?} {i}");
+            }
             // One frame of difference is not another pad.
             let mut r = Run::new(hook);
             for _ in 0..300 {
