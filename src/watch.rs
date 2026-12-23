@@ -264,6 +264,25 @@ const JOINT: [u32; 5] = [0x6130_5CC2, 0x0EE3_098C, 0x1AF2_1F22, 0xB7FA_B75E, 0x8
 /// Cocaine, from the same log: it works about 3 s after this begins.
 const COCAINE: u32 = 0x14E9_486F;
 static TAKES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The title's byte of whether a focus boost is on: `_SET_PLAYER_SPECIAL_ABILITY_BOOST_ACTIVE`
+/// keeps it there (before it those of the health and the stamina), from its code in the title.
+const FOCUS_ON: usize = 0x09E2_4BC3;
+/// Where it does, as a check of the version: `cmp byte [rip + ..], 0`.
+const FOCUS_CODE: (usize, [u8; 7]) = (0x044F_B8CF, [0x80, 0x3D, 0xED, 0x92, 0x92, 0x05, 0x00]);
+
+fn focus_marked() -> bool {
+    /// 0: not looked at yet; 1: another version of the title.
+    static AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let base = crate::title::base();
+    if base != 0 && AT.load(Relaxed) == 0 {
+        let known = crate::loader::peek::<[u8; 7]>(base + FOCUS_CODE.0) == Some(FOCUS_CODE.1);
+        tracing::info!("light bar: the title's focus boost {}", if known { "can be read" } else { "is not where it was" });
+        AT.store(if known { base + FOCUS_ON } else { 1 }, Relaxed);
+    }
+    let at = Some(AT.load(Relaxed)).filter(|&at| at > 1);
+    at.and_then(crate::loader::peek::<u8>) == Some(1)
+}
+
 /// A drag of it, and `smoke_joint_discard`.
 const DRAG: u32 = 0x1AF2_1F22;
 const DISCARD: u32 = 0x79EE_BF15;
@@ -505,13 +524,21 @@ pub(crate) fn poll(api: &Api) {
         }
     }
     let stamina = shot && !loads && ask(DEPLETION, &[a, b]).is_some_and(|v| (0.0..0.75).contains(&f32::from_bits(v as u32)));
-    // A joint gives focus: the game does not report that, only that the joint has been smoked.
+    // A joint gives focus: detected by the title's own marker or, if that is never seen, by a time
+    // counted from the moment the joint has been smoked.
     static SMOKE: Mutex<Smoke> = Mutex::new(Smoke { who: 0, puffed: false, until: None });
-    let focus = shot && api.has(crate::pace::TIMER) && {
+    let timed = shot && api.has(crate::pace::TIMER) && {
         let timer = api.ask(crate::pace::TIMER, &[])[0] as u32;
         SMOKE.lock().unwrap_or_else(|e| e.into_inner()).step(item, timer, PLAYS.load(Relaxed), loads)
     };
-    let works = stamina || focus;
+    let marked = shot && !loads && focus_marked();
+    static SEEN_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    static MARKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if marked != MARKED.swap(marked, Relaxed) {
+        tracing::info!("light bar: the title's focus boost {}", if marked { "is on" } else { "is off" });
+    }
+    let trusted = SEEN_ON.fetch_or(marked, Relaxed) || marked;
+    let works = stamina || if trusted { marked } else { timed };
     if works && !JOINT.contains(&item) {
         // It works: the joint's own colour does not come back after it.
         SMOKED_AT.store(0, Relaxed);
