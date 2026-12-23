@@ -506,9 +506,9 @@ impl Out {
             Some((was, since)) if was == p => (was, since),
             _ => (p, by.at),
         });
-        // In the air the throttle is full for most of the way.
+        // In a boat and in the air the throttle is full for most of the way.
         let p = p.filter(|_| match by.look.air {
-            _ if !matches!(by.now.kind, crate::ride::Kind::Plane | crate::ride::Kind::Helicopter) => true,
+            _ if !matches!(by.now.kind, crate::ride::Kind::Boat | crate::ride::Kind::Plane | crate::ride::Kind::Helicopter) => true,
             0 => false,
             1 => self.full.is_none_or(|(_, since)| by.at.saturating_duration_since(since) < light::FEW),
             _ => true,
@@ -1876,9 +1876,10 @@ mod tests {
             assert_eq!(colours(&r), [[10, 20, 30]], "{len}: theirs, once");
             all.extend(r);
             assert!(all.windows(2).all(|w| w[1].0 - w[0].0 >= 215), "{len}: {:?}", all.iter().map(|a| a.0).collect::<Vec<_>>());
-            // In the air three times, then not again until let go; or not at all.
+            // In a boat and in the air three times, then not again until let go; or not at all.
             let mut out = lit_pad(id, len, c);
-            let fly = |ms| By { now: feel::Now { kind: crate::ride::Kind::Plane, ..full(0).now }, ..gas(ms) };
+            let look = light::Look { air: 1, ..look };
+            let fly = |ms| By { look, now: feel::Now { kind: crate::ride::Kind::Plane, ..full(0).now }, ..gas(ms) };
             let few = [[0, 255, 0], [0; 3], [0, 255, 0], [0; 3], [0, 255, 0], [0; 3], [10, 20, 30]];
             assert_eq!(colours(&sent(&mut out, 0, 5000, fly)), few, "{len}");
             assert!(sent(&mut out, 5000, 6000, |ms| let_go(fly(ms))).is_empty());

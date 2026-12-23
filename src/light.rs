@@ -164,7 +164,7 @@ pub(crate) struct Look {
     /// At full gas and full brake; None: the launcher's own.
     pub gas: Option<[u8; 3]>,
     pub brake: Option<[u8; 3]>,
-    /// Full throttle in the air: 0 nothing, 1 a few blinks, 2 on and on.
+    /// Full throttle in boats and in the air: 0 nothing, 1 a few blinks, 2 on and on.
     pub air: u8,
     pub shift: [u8; 3],
     /// The shift light between its flashes, as [`shade`]'s: 1 dimmed, 2 dark.
@@ -183,7 +183,7 @@ pub(crate) struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, air: 1, shift: RED, shift_level: 2, revs: [PALETTE[4], PALETTE[2], RED], weak: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, order: EFFECTS }
+        Look { gas: None, brake: None, air: 0, shift: RED, shift_level: 2, revs: [PALETTE[4], PALETTE[2], RED], weak: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, order: EFFECTS }
     }
 }
 

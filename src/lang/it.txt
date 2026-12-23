@@ -282,5 +282,5 @@ New options above = Nuove opzioni sopra
 Sticky bomb: R2 button = Bomba adesiva: pulsante su R2
 Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = Libero, poi un clic a fine corsa quando la bomba si arma; dopo, R2 spinge indietro mentre lo rilasci, come la molla di un pulsante.
 The light bar is not on: turn it on at the top of its page. = La barra luminosa non è attiva: attivala in cima alla sua pagina.
-In the air: blink = In volo: lampeggio
-At full throttle in planes and helicopters. Short: it blinks three times, then not again until you let go. = A tutto gas su aerei ed elicotteri. Breve: lampeggia tre volte, poi più nulla finché non rilasci.
+Boats and aircraft: blink = Barche e aerei: lampeggio
+At full throttle in boats, planes and helicopters. Short: it blinks three times, then not again until you let go. = A tutto gas su barche, aerei ed elicotteri. Breve: lampeggia tre volte, poi più nulla finché non rilasci.

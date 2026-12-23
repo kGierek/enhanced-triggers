@@ -23,7 +23,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
   And off until you choose them:
   - **Police:** red and blue in turn: a few quick ones as it begins, then slower, and slower still while they have lost you
   - **Wanted stars** on the five small lights under the touchpad: with six, the middle one blinks; all blink while the police have lost you
-  - **Full gas or brake:** the bar blinks, dimmed or dark; in the air only three times. It takes the place of the engine speed: the bar shows one of the two
+  - **Full gas or brake:** the bar blinks, dimmed or dark; in boats and aircraft not at all, three times or all the time, as you like. It takes the place of the engine speed: the bar shows one of the two
 
   Thirteen colours, or dark, for every effect and for the bar without one, and you choose which effect comes first. Only the lights' colour is changed, never where DualSense PS5 or DualSense+ has the light bar
 - **Motorcycles and bicycles:** a throttle spring on motorcycles, light pedals and a light brake lever on bicycles

@@ -282,5 +282,5 @@ New options above = 위에 신규 옵션
 Sticky bomb: R2 button = 점착 폭탄: R2 버튼
 Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = 자유롭게 당기다가 맨 끝에서 폭탄이 활성화되며 딸깍. 그 뒤에는 놓을 때 R2가 버튼 스프링처럼 밀어냅니다.
 The light bar is not on: turn it on at the top of its page. = 라이트 바가 켜져 있지 않습니다. 해당 페이지 맨 위에서 켜세요.
-In the air: blink = 공중: 깜빡임
-At full throttle in planes and helicopters. Short: it blinks three times, then not again until you let go. = 비행기와 헬리콥터에서 풀 스로틀일 때. 짧게: 세 번 깜빡인 뒤 놓을 때까지 다시 깜빡이지 않습니다.
+Boats and aircraft: blink = 보트와 항공기: 깜빡임
+At full throttle in boats, planes and helicopters. Short: it blinks three times, then not again until you let go. = 보트, 비행기, 헬리콥터에서 풀 스로틀일 때. 짧게: 세 번 깜빡인 뒤 놓을 때까지 다시 깜빡이지 않습니다.

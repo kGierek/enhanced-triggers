@@ -282,5 +282,5 @@ New options above = ऊपर नए विकल्प
 Sticky bomb: R2 button = स्टिकी बम: R2 पर बटन
 Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = ढीला, फिर बिल्कुल अंत में बम चालू होने का क्लिक; उसके बाद छोड़ते समय R2 बटन की स्प्रिंग की तरह उँगली को वापस धकेलता है।
 The light bar is not on: turn it on at the top of its page. = लाइट बार चालू नहीं है: इसे इसके पेज पर सबसे ऊपर चालू करो।
-In the air: blink = हवा में: झपकना
-At full throttle in planes and helicopters. Short: it blinks three times, then not again until you let go. = विमानों और हेलीकॉप्टरों में पूरी गैस पर। छोटा: तीन बार झपकता है, फिर छोड़ने तक दोबारा नहीं।
+Boats and aircraft: blink = नावें और विमान: झपकना
+At full throttle in boats, planes and helicopters. Short: it blinks three times, then not again until you let go. = नावों, विमानों और हेलीकॉप्टरों में पूरी गैस पर। छोटा: तीन बार झपकता है, फिर छोड़ने तक दोबारा नहीं।

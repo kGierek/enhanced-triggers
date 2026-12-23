@@ -221,7 +221,7 @@ pub(crate) const CHOICES: [Choice; 91] = [
     choice("light_bar", "Light bar", &["on", "launcher's", "off"], 1, "On: the effects below. Launcher's: this mod leaves the bar alone. Off: always dark. The last two whatever is chosen below."),
     choice("wanted_stars", "Wanted stars: small lights", SWITCH, 0, "The five small white lights under the touchpad show the stars; with six, the middle one blinks. All blink while the police have lost you."),
     choice("sticky_bomb_button", "Sticky bomb: R2 button", SWITCH, 1, "Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring."),
-    choice("full_throttle_light_air", "In the air: blink", &["off", "short", "constant"], 1, "At full throttle in planes and helicopters. Short: it blinks three times, then not again until you let go."),
+    choice("boats_aircraft_light", "Boats and aircraft: blink", &["off", "short", "constant"], 0, "At full throttle in boats, planes and helicopters. Short: it blinks three times, then not again until you let go."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -809,7 +809,7 @@ mod tests {
         assert_eq!(light_look(), Look { gas: Some(PALETTE[4]), brake: Some(PALETTE[12]), shift: PALETTE[8], shift_level: 1, revs: [PALETTE[9], PALETTE[2], PALETTE[11]], ..Look::default() });
         read("light_bar_colour = off\r\npolice_second_colour = off\r\n");
         assert_eq!((light_look().base, light_look().police[1]), (Some([0; 3]), [0; 3]));
-        read("shift_light_blink = strong\r\nfull_throttle_light_air = constant\r\n");
+        read("shift_light_blink = strong\r\nboats_aircraft_light = constant\r\n");
         assert_eq!((light_look().shift_level, light_look().air), (2, 2));
         reset();
     }
@@ -898,7 +898,7 @@ mod tests {
         // Seen ones stay seen after saving; the others stay marked, the version now 0.2.5.
         assert!(see(GAS) && !see(GAS) && see(PEDAL_LIGHT));
         let kept = text();
-        assert!(kept.contains("\r\nunseen = boat_throttle, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button, full_throttle_light_air\r\n"), "{kept}");
+        assert!(kept.contains("\r\nunseen = boat_throttle, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button, boats_aircraft_light\r\n"), "{kept}");
         as_if_saved_and_loaded();
         assert_eq!(now(), sorted(vec![BOAT_GAS, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, AIR_LIGHT]));
         assert_eq!(marked(GAS), Some(Mark::Changed), "seen, still what it is");

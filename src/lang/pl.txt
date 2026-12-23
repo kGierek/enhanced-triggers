@@ -282,5 +282,5 @@ New options above = Nowe opcje wyżej
 Sticky bomb: R2 button = C4: przycisk na R2
 Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = Luźno, a na samym końcu klik, gdy ładunek się uzbraja. Potem przy puszczaniu R2 odpycha palec, jak sprężyna przycisku.
 The light bar is not on: turn it on at the top of its page. = Pasek świetlny nie jest włączony: włącz go na górze jego strony.
-In the air: blink = W powietrzu: miganie
-At full throttle in planes and helicopters. Short: it blinks three times, then not again until you let go. = Na pełnym gazie w samolotach i helikopterach. Krótko: miga trzy razy i potem już nie, dopóki nie puścisz.
+Boats and aircraft: blink = Łodzie i lotnictwo: miganie
+At full throttle in boats, planes and helicopters. Short: it blinks three times, then not again until you let go. = Na pełnym gazie w łodziach, samolotach i helikopterach. Krótko: miga trzy razy i potem już nie, dopóki nie puścisz.

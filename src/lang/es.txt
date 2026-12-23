@@ -282,5 +282,5 @@ New options above = Opciones nuevas arriba
 Sticky bomb: R2 button = Bomba lapa: botón en R2
 Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring. = Libre, y al final un clic al activar la bomba; después R2 empuja hacia fuera al soltarlo, como el muelle de un botón.
 The light bar is not on: turn it on at the top of its page. = La barra de luz no está activada: actívala arriba en su página.
-In the air: blink = En el aire: parpadeo
-At full throttle in planes and helicopters. Short: it blinks three times, then not again until you let go. = A todo gas en aviones y helicópteros. Corta: parpadea tres veces y no vuelve a hacerlo hasta que sueltas.
+Boats and aircraft: blink = Barcos y aeronaves: parpadeo
+At full throttle in boats, planes and helicopters. Short: it blinks three times, then not again until you let go. = A todo gas en barcos, aviones y helicópteros. Corta: parpadea tres veces y no vuelve a hacerlo hasta que sueltas.
