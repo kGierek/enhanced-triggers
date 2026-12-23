@@ -88,6 +88,8 @@ struct Blink {
     /// In its dark half; how dark (as `full_pedal_light`).
     dark: bool,
     level: u8,
+    /// Its own colour, taken over in the dark; None: what is shown without it.
+    lit: Option<[u8; 3]>,
 }
 
 /// What a report is made by, read once for it (tests give their own).
@@ -104,6 +106,7 @@ struct By {
     fresh: bool,
     /// The engine's speed, for the light bar (`rpm_light`).
     rev: Option<light::Rev>,
+    look: light::Look,
 }
 
 impl By {
@@ -111,7 +114,7 @@ impl By {
         let now = crate::now();
         let want = feel::wanted(&now, crate::settings::style(), crate::settings::options());
         let rev = light::rev(&now, crate::telemetry::engine(), crate::settings::rpm_light());
-        By { at, now, want, level: crate::settings::pedal_light(), owner: owner(), fresh: crate::pad::pulls_fresh(500), rev }
+        By { at, now, want, level: crate::settings::pedal_light(), owner: owner(), fresh: crate::pad::pulls_fresh(500), rev, look: crate::settings::light_look() }
     }
 }
 
@@ -337,7 +340,7 @@ impl Out {
             // For when it is over: what the bar goes back to.
             (self.theirs, self.assumed) = (Some(light::DEFAULT), true);
         }
-        let base = self.tint.map(|t| light::tint(t.0));
+        let base = self.tint.map(|t| light::tint(t.0, by.look.revs));
         self.blink_over(by, rev, base).or(base)
     }
 
@@ -363,8 +366,8 @@ impl Out {
             }
             (self.theirs, self.assumed) = (Some(light::DEFAULT), true);
         }
-        // What it blinks in: red for the shift light, else what is shown without it.
-        let own = if p == Some(Pedal::Shift) { Some(light::RED) } else { base.or(self.theirs) };
+        // What it blinks in: its own colour, else what is shown without it.
+        let own = p.and_then(|p| by.look.of(p)).or(base).or(self.theirs);
         let theirs = own.filter(|rgb| *rgb != [0; 3]);
         let p = match (p, theirs, by.owner) {
             (Some(_), _, Some(owner)) => {
@@ -387,11 +390,11 @@ impl Out {
             (None, None) => return None,
             (None, Some(_)) if !may => return None,
             (None, Some(pedal)) => {
-                self.blink = Some(Blink { pedal, dark: pedal != Pedal::Shift, level: by.level });
+                self.blink = Some(Blink { pedal, dark: by.look.of(pedal).is_none(), level: by.level, lit: by.look.of(pedal) });
                 self.changed = Some(by.at);
             }
             // In the bright half the layer's colour is on: it ends without a change.
-            (Some(b), None) if !b.dark && b.pedal != Pedal::Shift => {
+            (Some(b), None) if !b.dark && b.lit.is_none() => {
                 self.blink = None;
                 return None;
             }
@@ -406,14 +409,15 @@ impl Out {
                 b.pedal = pedal;
                 if since.is_none_or(|s| s >= light::half(pedal)) {
                     b.dark = !b.dark;
+                    // Another pedal's colour with the change, not between two.
+                    b.lit = by.look.of(pedal);
                     self.changed = Some(by.at);
                 }
                 self.blink = Some(b);
             }
         }
         let b = self.blink?;
-        let shift = b.pedal == Pedal::Shift;
-        let lit = if shift { light::RED } else { base.or(self.theirs).unwrap_or([0; 3]) };
+        let lit = b.lit.or(base).or(self.theirs).unwrap_or([0; 3]);
         // The shift light as strong as the pedals' blink is set to; dark where that is off.
         Some(light::shade(lit, if b.level == 0 { 2 } else { b.level }, b.dark))
     }
@@ -1283,7 +1287,7 @@ mod tests {
     /// own triggers: `ms` after `T0`.
     fn full(ms: u64) -> By {
         let now = feel::Now { in_vehicle: true, rolls: crate::ride::Rolls::Forward, pulls: [0, 255], ..feel::Now::default() };
-        By { at: t0() + Duration::from_millis(ms), now, want: [None; 2], level: 2, owner: None, fresh: true, rev: None }
+        By { at: t0() + Duration::from_millis(ms), now, want: [None; 2], level: 2, owner: None, fresh: true, rev: None, look: light::Look::default() }
     }
 
     fn let_go(by: By) -> By {
@@ -1456,6 +1460,34 @@ mod tests {
         // Another mod has the bar: nothing.
         let mut out = lit_pad(2, 64, 1);
         assert!(sent(&mut out, 0, 1000, |ms| By { owner: Some("DualSense+"), ..rev(ms, Some(1.0), Some(1.0)) }).is_empty());
+    }
+
+    /// Colours of one's own: lit first, in turn with dark, each pedal its own, then theirs.
+    #[test]
+    fn it_blinks_in_the_colours_chosen() {
+        let _one = serial();
+        let look = light::Look { gas: Some([0, 255, 0]), brake: Some([255, 0, 0]), ..light::Look::default() };
+        for (id, len, c) in SIZES {
+            let colours = |r: &[(u64, Vec<u8>)]| r.iter().map(|(_, r)| light_of(r, c).unwrap()).collect::<Vec<_>>();
+            let mut out = lit_pad(id, len, c);
+            let gas = |ms| By { look, ..full(ms) };
+            let mut all = sent(&mut out, 0, 600, gas);
+            assert_eq!(colours(&all), [[0, 255, 0], [0; 3], [0, 255, 0]], "{len}");
+            let brake = crate::trigger::Trigger::MultiFeedback([0, 0, 0, 0, 0, 0, 0, 2, 1, 1]);
+            let r = sent(&mut out, 600, 1200, |ms| By { now: feel::Now { pulls: [255, 0], titles: [Some(brake), None], ..full(0).now }, ..gas(ms) });
+            assert_eq!(colours(&r)[..2], [[0; 3], [255, 0, 0]], "{len}: the brake's from its next lit half");
+            all.extend(r);
+            let r = sent(&mut out, 1200, 2200, |ms| let_go(gas(ms)));
+            assert_eq!(colours(&r), [[10, 20, 30]], "{len}: theirs, once");
+            all.extend(r);
+            assert!(all.windows(2).all(|w| w[1].0 - w[0].0 >= 215), "{len}: {:?}", all.iter().map(|a| a.0).collect::<Vec<_>>());
+            // A bar the layer keeps black blinks too, and is black again.
+            let mut out = lit_pad(id, len, c);
+            out.note([0; 3]);
+            out.shown = Some([0; 3]);
+            assert_eq!(colours(&sent(&mut out, 0, 100, gas)), [[0, 255, 0]]);
+            assert_eq!(colours(&sent(&mut out, 100, 900, |ms| let_go(gas(ms)))), [[0; 3]]);
+        }
     }
 
     /// The pad did not take it: the colour and the triggers are due again.

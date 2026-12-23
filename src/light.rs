@@ -58,6 +58,39 @@ pub(crate) struct Rev {
 }
 
 pub(crate) const RED: [u8; 3] = [255, 0, 0];
+
+/// The colours to choose from, in the order of settings.rs' `COLOUR_NAMES`.
+pub(crate) const PALETTE: [[u8; 3]; 9] =
+    [RED, [255, 70, 0], [220, 150, 0], [0, 255, 0], [0, 200, 200], [0, 0, 255], [120, 0, 255], [255, 30, 120], [220, 220, 220]];
+
+/// The colours chosen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Look {
+    /// At full gas and full brake; None: the launcher's own.
+    pub gas: Option<[u8; 3]>,
+    pub brake: Option<[u8; 3]>,
+    pub shift: [u8; 3],
+    /// Low revs, the middle, near the redline.
+    pub revs: [[u8; 3]; 3],
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Look { gas: None, brake: None, shift: RED, revs: [PALETTE[3], PALETTE[2], RED] }
+    }
+}
+
+impl Look {
+    /// What it blinks in for `p`; None: in what is shown without it.
+    pub fn of(&self, p: Pedal) -> Option<[u8; 3]> {
+        match p {
+            Pedal::Gas => self.gas,
+            Pedal::Brake => self.brake,
+            Pedal::Shift => Some(self.shift),
+        }
+    }
+}
+
 /// The shift light comes on from this share of the redline, and goes under the second.
 const SHIFT: f32 = 0.92;
 const SHIFTED: f32 = 0.87;
@@ -81,11 +114,13 @@ pub(crate) fn shift(rev: Option<Rev>, was: bool) -> bool {
     rev.and_then(|r| r.near).is_some_and(|n| n >= if was { SHIFTED } else { SHIFT })
 }
 
-/// The colour of an engine speed (0 to 1): green, yellow, red near the redline.
-pub(crate) fn tint(t: f32) -> [u8; 3] {
-    const STOPS: [(f32, [f32; 3]); 4] = [(0.0, [0.0, 60.0, 0.0]), (0.45, [0.0, 200.0, 0.0]), (0.72, [220.0, 150.0, 0.0]), (0.92, [255.0, 0.0, 0.0])];
-    let Some(i) = STOPS.iter().position(|s| t < s.0) else { return RED };
-    let (a, b) = (STOPS[i.max(1) - 1], STOPS[i.max(1)]);
+/// The colour of an engine speed (0 to 1): the first of `revs`, dim at idle, by the second
+/// to the third near the redline.
+pub(crate) fn tint(t: f32, revs: [[u8; 3]; 3]) -> [u8; 3] {
+    let of = |i: usize, share: f32| revs[i].map(|v| f32::from(v) * share);
+    let stops = [(0.0, of(0, 0.236)), (0.45, of(0, 0.785)), (0.72, of(1, 1.0)), (0.92, of(2, 1.0))];
+    let Some(i) = stops.iter().position(|s| t < s.0) else { return revs[2] };
+    let (a, b) = (stops[i.max(1) - 1], stops[i.max(1)]);
     let k = ((t - a.0) / (b.0 - a.0)).clamp(0.0, 1.0);
     std::array::from_fn(|c| (a.1[c] + (b.1[c] - a.1[c]) * k).round() as u8)
 }
@@ -207,8 +242,10 @@ mod tests {
         for n in [Now { paused: true, ..now }, Now { in_vehicle: false, ..now }, Now { jetski: true, ..now }, Now { kind: Kind::Boat, ..now }, Now { kind: Kind::Plane, ..now }] {
             assert_eq!(rev(&n, e(4000.0, 2), 3), None);
         }
-        assert_eq!((tint(0.0), tint(0.45), tint(0.92), tint(1.0)), ([0, 60, 0], [0, 200, 0], RED, RED));
-        assert_eq!(tint(0.72), [220, 150, 0]);
+        let of = |t| tint(t, Look::default().revs);
+        assert_eq!((of(0.0), of(0.45), of(0.72), of(0.92), of(1.0)), ([0, 60, 0], [0, 200, 0], [220, 150, 0], RED, RED));
+        let other = [PALETTE[5], PALETTE[6], PALETTE[8]];
+        assert_eq!((tint(0.0, other), tint(0.72, other), tint(1.0, other)), ([0, 0, 60], PALETTE[6], PALETTE[8]));
     }
 
     #[test]
