@@ -190,8 +190,10 @@ pub(crate) fn poll(vehicle: usize) {
         // The gearbox may not be read (a layout of its own): the revolutions still are,
         // but the rev limiter then stays quiet, as the gear might be the top one.
         let gears = valid(trans).then_some(trans + 0x10);
-        let Some((rpm, redline, idle, gear, top)) = read_engine(engine, gears) else {
+        let air = matches!(crate::ride::kind(), Some(crate::ride::Kind::Plane | crate::ride::Kind::Helicopter));
+        let Some((rpm, redline, idle, gear, top)) = read_engine(engine, gears, air) else {
             drop(slot);
+            tell_raw(ecs, engine);
             note("its numbers are not read here");
             return;
         };
@@ -219,7 +221,7 @@ pub(crate) fn poll(vehicle: usize) {
     let gearbox = chain.gearbox;
     let rpm = read::<f32>(engine + 0x34)
         .map(|v| v * RPM_PER_RAD)
-        .filter(|r| (0.0..=40_000.0).contains(r));
+        .filter(|r| (0.0..=redline.max(20_000.0) * 2.0).contains(r));
     match rpm {
         Some(rpm) => {
             RPM.store(rpm.to_bits(), Relaxed);
@@ -239,6 +241,18 @@ pub(crate) fn poll(vehicle: usize) {
     }
 }
 
+/// What stands where the engine's numbers should: once a vehicle, for the log.
+fn tell_raw(ecs: u32, engine: usize) {
+    static TOLD: Mutex<(u32, u32)> = Mutex::new((0, 0));
+    let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
+    if told.0 == ecs || told.1 >= 20 {
+        return;
+    }
+    *told = (ecs, told.1 + 1);
+    let raw = [0x34, 0x70, 0x74].map(|at| read::<f32>(engine + at).unwrap_or(f32::NAN));
+    tracing::info!("engine: not believed: {raw:?} radians a second (now, redline, idle)");
+}
+
 /// Out of a vehicle: nothing of it carries over.
 pub(crate) fn clear() {
     KNOWN.store(false, Relaxed);
@@ -247,11 +261,13 @@ pub(crate) fn clear() {
 }
 
 /// (RPM, redline, idle, gear, top gear); the gearbox is optional, the engine
-/// numbers are not. Every number that is read has to make sense.
-fn read_engine(engine: usize, gears: Option<usize>) -> Option<(f32, f32, f32, i32, i32)> {
+/// numbers are not. Every number that is read has to make sense; `air`: a rotor turns far
+/// slower than a car's engine, a turbine faster.
+fn read_engine(engine: usize, gears: Option<usize>, air: bool) -> Option<(f32, f32, f32, i32, i32)> {
     let rpm = read::<f32>(engine + 0x34)? * RPM_PER_RAD;
     let redline = read::<f32>(engine + 0x70)? * RPM_PER_RAD;
-    if !(0.0..=40_000.0).contains(&rpm) || !(1000.0..=25_000.0).contains(&redline) {
+    let redlines = if air { 100.0..=100_000.0 } else { 1000.0..=25_000.0 };
+    if !(0.0..=redlines.end() * 1.6).contains(&rpm) || !redlines.contains(&redline) {
         return None;
     }
     let idle = read::<f32>(engine + 0x74).map_or(f32::NAN, |v| v * RPM_PER_RAD);
@@ -400,7 +416,7 @@ mod tests {
             (b.add(0xE4) as *mut i32).write(-1);
             (b.add(0xC4) as *mut i32).write(2);
         }
-        let (rpm, redline, idle, gear, top) = read_engine(engine.as_ptr() as usize, Some(gears.as_ptr() as usize)).unwrap();
+        let (rpm, redline, idle, gear, top) = read_engine(engine.as_ptr() as usize, Some(gears.as_ptr() as usize), false).unwrap();
         assert!((rpm - 5000.0).abs() < 0.1 && (redline - 7000.0).abs() < 0.1 && (idle - 800.0).abs() < 0.1);
         assert_eq!((gear, top), (3, 6));
         // Reverse is the reversing gear, whatever its index; no reverse lets a
@@ -411,19 +427,19 @@ mod tests {
             (b.add(0xE8) as *mut i32).write(1);
             (b.add(0xC4) as *mut i32).write(0);
         }
-        let (_, _, _, gear, top) = read_engine(engine.as_ptr() as usize, Some(gears.as_ptr() as usize)).unwrap();
+        let (_, _, _, gear, top) = read_engine(engine.as_ptr() as usize, Some(gears.as_ptr() as usize), false).unwrap();
         assert_eq!((gear, top), (-1, 5));
         // Without the car's gearbox (a motorcycle, or a gear out of the box)
         // the engine's own numbers are still read.
         // SAFETY: as above.
         unsafe { (b.add(0xC4) as *mut i32).write(6) };
-        let (rpm, _, _, gear, top) = read_engine(engine.as_ptr() as usize, Some(gears.as_ptr() as usize)).unwrap();
+        let (rpm, _, _, gear, top) = read_engine(engine.as_ptr() as usize, Some(gears.as_ptr() as usize), false).unwrap();
         assert!((rpm - 5000.0).abs() < 0.1 && (gear, top) == (0, 0));
-        let (rpm, _, _, gear, top) = read_engine(engine.as_ptr() as usize, None).unwrap();
+        let (rpm, _, _, gear, top) = read_engine(engine.as_ptr() as usize, None, false).unwrap();
         assert!((rpm - 5000.0).abs() < 0.1 && (gear, top) == (0, 0));
         // An impossible speed is still no reading.
         // SAFETY: as above.
         unsafe { (e.add(0x34) as *mut f32).write(-1.0) };
-        assert!(read_engine(engine.as_ptr() as usize, None).is_none());
+        assert!(read_engine(engine.as_ptr() as usize, None, false).is_none());
     }
 }

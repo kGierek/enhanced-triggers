@@ -163,6 +163,8 @@ struct Out {
     blink: Option<Blink>,
     /// The engine speed whose colour is shown, and since when.
     tint: Option<(f32, Instant)>,
+    /// The steady light near the redline of a vehicle without gears, and since when.
+    flat: Option<(bool, Instant)>,
     /// When the blink last changed the colour (see [`light::APART`]).
     changed: Option<Instant>,
     /// What is shown instead of the driving, since when, and whether in its second half.
@@ -201,6 +203,7 @@ impl Out {
             redo: false,
             blink: None,
             tint: None,
+            flat: None,
             changed: None,
             alert: None,
             waits: false,
@@ -472,7 +475,15 @@ impl Out {
             // For when it is over: what the bar goes back to.
             (self.theirs, self.assumed) = (Some(light::DEFAULT), true);
         }
-        let base = self.tint.map(|t| light::tint(t.0, by.look.revs));
+        let was = self.flat.is_some_and(|f| f.0);
+        self.flat = rev.and_then(|r| r.flat).map(|share| match self.flat {
+            Some((on, at)) if on == light::over(share, was) || by.at.saturating_duration_since(at) < light::APART => (on, at),
+            _ => (light::over(share, was), by.at),
+        });
+        let base = match self.flat {
+            Some((true, _)) => Some(by.look.shift),
+            _ => self.tint.map(|t| light::tint(t.0, by.look.revs)),
+        };
         self.blink_over(by, rev, base.or(by.look.base)).or(base)
     }
 
@@ -1607,7 +1618,7 @@ mod tests {
     #[test]
     fn the_bar_follows_the_engine() {
         let _one = serial();
-        let rev = |ms: u64, t: Option<f32>, near: Option<f32>| By { rev: Some(light::Rev { t, near }), ..full(ms) };
+        let rev = |ms: u64, t: Option<f32>, near: Option<f32>| By { rev: Some(light::Rev { t, near, flat: None }), ..full(ms) };
         for (id, len, c) in SIZES {
             // The colours, from idle to the redline in a second: green to red, in few reports.
             let mut out = lit_pad(id, len, c);
@@ -1627,6 +1638,14 @@ mod tests {
             assert_eq!(colours, [light::RED, [0; 3], light::RED, [0; 3]], "{len}");
             assert!(r.windows(2).all(|w| w[1].0 - w[0].0 >= 220), "{len}: under 3 a second");
             let r = sent(&mut out, 1400, 2500, |ms| rev(ms, None, Some(0.50)));
+            assert_eq!((r.len(), light_of(&r[0].1, c)), (1, Some([10, 20, 30])), "{len}");
+            // Without gears it shines steadily: once on, once off.
+            let mut out = lit_pad(id, len, c);
+            let flat = |ms: u64, share: f32| By { rev: Some(light::Rev { t: None, near: None, flat: Some(share) }), ..let_go(full(ms)) };
+            assert!(sent(&mut out, 0, 500, |ms| flat(ms, 0.8)).is_empty(), "{len}");
+            let r = sent(&mut out, 500, 2500, |ms| flat(ms, 0.97));
+            assert_eq!((r.len(), light_of(&r[0].1, c)), (1, Some(light::RED)), "{len}");
+            let r = sent(&mut out, 2500, 3500, |ms| flat(ms, 0.5));
             assert_eq!((r.len(), light_of(&r[0].1, c)), (1, Some([10, 20, 30])), "{len}");
             // It only dims where that is chosen, whatever the pedals' blink is set to.
             let mut out = lit_pad(id, len, c);

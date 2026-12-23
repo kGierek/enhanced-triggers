@@ -56,6 +56,9 @@ pub(crate) struct Rev {
     /// How near the redline it is, while the shift light is chosen and there is a gear to
     /// shift up to; None else (in the top gear it would blink for as long as you drive).
     pub near: Option<f32>,
+    /// How near the redline a vehicle without gears to shift is, while the shift light is
+    /// chosen: there it shines steadily (it would blink for as long as you go flat out).
+    pub flat: Option<f32>,
 }
 
 pub(crate) const RED: [u8; 3] = [255, 0, 0];
@@ -204,16 +207,24 @@ pub(crate) const STEP: Duration = Duration::from_millis(60);
 pub(crate) fn rev(now: &Now, engine: Option<Engine>, mode: u8) -> Option<Rev> {
     let drives = now.in_vehicle && !now.paused && !now.kayak && !now.inflatable && now.kind != Kind::Bicycle;
     let e = engine.filter(|e| mode != 0 && drives && e.rpm > 0.0 && e.redline > e.idle && e.redline > 0.0)?;
-    let up = (1..e.top).contains(&e.gear);
+    let geared = matches!(now.kind, Kind::Other | Kind::Motorcycle) && !now.jetski && e.top != 1;
+    let up = geared && (1..e.top).contains(&e.gear);
+    let share = e.rpm / e.redline;
     Some(Rev {
         t: (mode >= 2).then(|| ((e.rpm - e.idle) / (e.redline - e.idle)).clamp(0.0, 1.0)),
-        near: (mode != 2 && up).then_some(e.rpm / e.redline),
+        near: (mode != 2 && up).then_some(share),
+        flat: (mode != 2 && !geared).then_some(share),
     })
 }
 
 /// Whether the shift light is on; `was`: it is already.
 pub(crate) fn shift(rev: Option<Rev>, was: bool) -> bool {
-    rev.and_then(|r| r.near).is_some_and(|n| n >= if was { SHIFTED } else { SHIFT })
+    rev.and_then(|r| r.near).is_some_and(|n| over(n, was))
+}
+
+/// Near the redline, or still.
+pub(crate) fn over(share: f32, was: bool) -> bool {
+    share >= if was { SHIFTED } else { SHIFT }
 }
 
 /// The colour of an engine speed (0 to 1): the first of `revs`, dim at idle, by the second
@@ -355,7 +366,7 @@ mod tests {
         assert_eq!(rev(&now, e(4000.0, 2), 0), None);
         assert_eq!(rev(&now, None, 3), None);
         assert_eq!(rev(&now, e(0.0, 1), 3), None, "the engine is off");
-        assert_eq!(rev(&now, e(4000.0, 2), 2), Some(Rev { t: Some(0.5), near: None }));
+        assert_eq!(rev(&now, e(4000.0, 2), 2), Some(Rev { t: Some(0.5), near: None, flat: None }));
         let near = |rpm, gear, mode, was| shift(rev(&now, e(rpm, gear), mode), was);
         assert!(!near(6300.0, 2, 1, false) && near(6500.0, 2, 1, false) && near(6300.0, 2, 3, true) && !near(6000.0, 2, 3, true));
         assert!(!near(7000.0, 5, 1, false), "the top gear: nothing to shift to");
@@ -365,7 +376,10 @@ mod tests {
         }
         // A boat has one gear: the colours, never the shift light.
         let boat = rev(&Now { kind: Kind::Boat, ..now }, Some(Engine { rpm: 7900.0, redline: 8000.0, idle: 500.0, gear: 1, top: 1 }), 3).unwrap();
-        assert!(boat.t.unwrap() > 0.9 && boat.near.is_none());
+        assert!(boat.t.unwrap() > 0.9 && boat.near.is_none() && boat.flat.unwrap() > 0.9, "{boat:?}");
+        // A plane's gears are nothing to shift; a car in its top gear has some.
+        assert!(rev(&Now { kind: Kind::Plane, ..now }, e(6800.0, 1), 1).unwrap().near.is_none());
+        assert!(rev(&now, e(6800.0, 5), 1).unwrap().flat.is_none());
         let of = |t| tint(t, Look::default().revs);
         assert_eq!((of(0.0), of(0.45), of(0.72), of(0.92), of(1.0)), ([0, 60, 0], [0, 200, 0], [220, 150, 0], RED, RED));
         let other = [PALETTE[8], PALETTE[9], PALETTE[12]];
