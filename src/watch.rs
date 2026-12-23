@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed};
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 
 use crate::ammo::PLAYER_PED_ID;
-use crate::light::Flash;
+use crate::light::{Effect, Flash};
 use crate::settings;
 use crate::vh::Api;
 
@@ -244,13 +244,6 @@ const CAMERAS: [u64; 2] = [0xB7CB_1BED_799F_158E, 0x7989_721D_EFD1_FBB7];
 /// It is waited for so long (ms) and no longer: a scene's camera is none of its business.
 const AWAITED: u64 = 15_000;
 
-/// Whether anything shown now would go unseen: the game is loading, a switch is in progress or the
-/// screen is dark; or, where the `camera` counts, the player's camera is not active yet.
-pub(crate) fn away(api: &Api, camera: bool) -> bool {
-    let tells = |id: &u64| api.has(*id) && api.ask(*id, &[0])[0] as i32 & 0xFF != 0;
-    TAKEN.iter().any(tells) || camera && !CAMERAS.iter().any(tells)
-}
-
 /// The character currently played, and whether it has changed: `was` is the last known one, None
 /// where any character counts as a change.
 fn switched(was: Option<bool>, now: u32) -> (Option<bool>, bool) {
@@ -316,6 +309,18 @@ const PROFILE_OF: [u32; 2] = [0x257E_5BAC, 0x2FE5_AF54];
 /// relationship.cpp): Running on Empty, Not So Hot, Crazy in Love, Hot Together.
 const LOVE: u64 = 0x90E7_41FD_01D3_9097;
 const LOVE_LEVELS: [f32; 3] = [21.0, 61.0, 86.0];
+
+/// The Criminal Profile of that level ([`PROFILE`]'s second, 0 where its third is 3).
+fn rank(level: i32) -> Option<Flash> {
+    Some(match level {
+        7 => Flash::Professional,
+        5 => Flash::Hardened,
+        4 => Flash::Violent,
+        2 => Flash::Psycho,
+        0 => Flash::Irredeemable,
+        _ => return None,
+    })
+}
 
 /// What the game stores for the character: a value, and the level that results from it.
 type Kept = (f32, i32);
@@ -492,7 +497,7 @@ pub(crate) fn poll(api: &Api) {
     let wet = settings::wet_light();
     let (joint, cocaine) = (settings::joint_light(), settings::cocaine_light());
     let who = settings::who_light(false) || settings::who_light(true);
-    let [hits, profile, love] = [[Flash::Down, Flash::Killed], [Flash::ProfileDown, Flash::ProfileUp], [Flash::LoveDown, Flash::LoveUp]].map(|f| f.into_iter().any(settings::flash_light));
+    let [hits, profile, love] = [Effect::Hits, Effect::Profile, Effect::Love].map(|e| Flash::ALL.into_iter().any(|f| f.effect() == e && settings::flash_light(f)));
     if settings::bolt_light() || settings::storm_dark() {
         storm(api, at);
         if at.saturating_sub(READ_AT.load(Relaxed)) >= 100 && !(chase || torch || heals || shot || death || wet || who || profile || love || hits || joint || cocaine || limit.is_some()) {
@@ -580,7 +585,11 @@ pub(crate) fn poll(api: &Api) {
                 tracing::info!("light bar: {} {:.2}, level {} (before: {was:?})", ["criminal profile", "relationship"][n], now.0, now.1);
             }
             if let Some((up, level)) = moved(was, now) {
-                crate::hits::add([[Flash::ProfileDown, Flash::ProfileUp], [Flash::LoveDown, Flash::LoveUp]][n][usize::from(up)], level);
+                let small = [[Flash::ProfileDown, Flash::ProfileUp], [Flash::LoveDown, Flash::LoveUp]][n][usize::from(up)];
+                match rank(now.1).filter(|&r| n == 0 && level && settings::flash_light(r)) {
+                    Some(rank) => crate::hits::add(rank, true),
+                    None => crate::hits::add(small, level && n == 1),
+                }
             }
         }
     }
@@ -704,6 +713,13 @@ mod tests {
         assert_eq!(lit(&clouds)[2], 0, "not as known");
         clouds[one + 7] = f32::NAN.to_bits();
         assert_eq!(flash(&clouds, 2, 4, [0.0, 0.0], 0.0), 0.0);
+    }
+
+    #[test]
+    fn each_profile_has_a_flash_of_its_own() {
+        assert_eq!([7, 5, 4, 2, 0].map(rank), [Flash::Professional, Flash::Hardened, Flash::Violent, Flash::Psycho, Flash::Irredeemable].map(Some));
+        assert_eq!(rank(3), None);
+        assert!(Flash::ALL.iter().enumerate().all(|(n, &f)| f as usize == n));
     }
 
     #[test]

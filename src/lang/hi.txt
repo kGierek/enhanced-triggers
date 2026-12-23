@@ -196,7 +196,6 @@ A motorcycle's engine held at its redline with the gas down. = थ्रॉट�
 Full gas or brake: light bar blinks = पूरा थ्रॉटल या ब्रेक: झपकना
 Check for updates = अपडेट जाँचें
 At start-up, asks GitHub once whether a newer version is out. If so, a short notice is shown in the game. = शुरू होने पर एक बार GitHub से पूछता है कि नया संस्करण आया है या नहीं। आया हो, तो गेम में छोटी सूचना दिखती है।
-Enhanced Triggers {} is available (installed {}) = Enhanced Triggers {} उपलब्ध है (इंस्टॉल: {})
 NEW = नया
 CHANGED = परिवर्तित
 New default: {} = नया डिफ़ॉल्ट: {}

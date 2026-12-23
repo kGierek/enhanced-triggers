@@ -196,7 +196,6 @@ A motorcycle's engine held at its redline with the gas down. = محرك دراج
 Full gas or brake: light bar blinks = أقصى تسارع أو فرملة: شريط الإضاءة يومض
 Check for updates = التحقق من التحديثات
 At start-up, asks GitHub once whether a newer version is out. If so, a short notice is shown in the game. = عند بدء اللعبة يسأل GitHub مرة واحدة عن إصدار أحدث. إن وُجد، يظهر تنبيه قصير في اللعبة.
-Enhanced Triggers {} is available (installed {}) = يتوفر Enhanced Triggers {} (المثبّت: {})
 NEW = جديد
 CHANGED = تغيّر
 New default: {} = الافتراضي الجديد: {}

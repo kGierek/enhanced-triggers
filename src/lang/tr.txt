@@ -196,7 +196,6 @@ A motorcycle's engine held at its redline with the gas down. = Gaz basılıyken 
 Full gas or brake: light bar blinks = Tam gaz/fren: yanıp sönme
 Check for updates = Güncellemeleri denetle
 At start-up, asks GitHub once whether a newer version is out. If so, a short notice is shown in the game. = Açılışta GitHub'a bir kez yeni sürüm çıkıp çıkmadığını sorar. Çıktıysa oyunda kısa bir bildirim görünür.
-Enhanced Triggers {} is available (installed {}) = Enhanced Triggers {} çıktı (yüklü: {})
 NEW = YENİ
 CHANGED = DEĞİŞTİ
 New default: {} = Yeni varsayılan: {}

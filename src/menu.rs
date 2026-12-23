@@ -62,6 +62,7 @@ impl Page {
             Page::Part(8..=16) => Page::Part(7),
             Page::Part(17..=19) => Page::Part(1),
             Page::Part(23 | 24) => Page::Part(7),
+            Page::Part(25) => Page::Part(24),
             Page::Part(20..) => Page::Part(2),
             _ => Page::Main,
         }
@@ -73,7 +74,7 @@ impl Page {
 const MAIN_ROWS: [Row; 10] =
     [Row::Choice(s::STYLE), Row::Open(Page::Part(0)), Row::Open(Page::Part(7)), Row::Open(Page::Part(1)), Row::Open(Page::Part(2)), Row::Open(Page::Part(3)), Row::Open(Page::Part(4)), Row::Open(Page::Part(5)), Row::Open(Page::Part(6)), Row::Open(Page::Menu)];
 /// A page each, by its name.
-const PARTS: [(&str, &[Row]); 25] = [
+const PARTS: [(&str, &[Row]); 26] = [
     ("Weapons", &[
         Row::Choice(s::WEAPON_STRENGTH),
         Row::Choice(s::PULL),
@@ -119,7 +120,7 @@ const PARTS: [(&str, &[Row]); 25] = [
     ("Police chase", &[Row::Choice(s::POLICE_LIGHT), Row::Choice(s::POLICE_FIRST), Row::Choice(s::POLICE_SECOND), Row::Choice(s::STARS)]),
     ("Health", &[Row::Choice(s::WEAK_LIGHT), Row::Choice(s::WEAK_COLOUR), Row::Choice(s::HEALED), Row::Choice(s::ADRENALINE), Row::Choice(s::JOINT), Row::Choice(s::COCAINE), Row::Choice(s::DEATH)]),
     ("Flashlight", &[Row::Choice(s::TORCH_LIGHT), Row::Choice(s::TORCH_COLOUR)]),
-    ("Priority", &[Row::Choice(s::PLACE_1), Row::Choice(s::PLACE_2), Row::Choice(s::PLACE_3), Row::Choice(s::PLACE_4), Row::Choice(s::PLACE_5), Row::Choice(s::PLACE_6)]),
+    ("Priority", &[Row::Choice(s::PLACE_1), Row::Choice(s::PLACE_2), Row::Choice(s::PLACE_3), Row::Choice(s::PLACE_4), Row::Choice(s::PLACE_5), Row::Choice(s::PLACE_6), Row::Choice(s::PLACE_7), Row::Choice(s::PLACE_8), Row::Choice(s::PLACE_9), Row::Choice(s::PLACE_10), Row::Choice(s::PLACE_11), Row::Choice(s::PLACE_12), Row::Choice(s::PLACE_13)]),
     ("Weather", &[Row::Choice(s::BOLT), Row::Choice(s::STORM_DARK)]),
     ("Boats, planes, helicopters", &[Row::Choice(s::BOAT_LIGHT), Row::Choice(s::PLANE_LIGHT), Row::Choice(s::HELI_LIGHT), Row::Choice(s::THROTTLE_R2), Row::Choice(s::THROTTLE_L2), Row::Choice(s::BEACON)]),
     ("Underwater", &[Row::Choice(s::WATER_LIGHT), Row::Choice(s::WATER_COLOUR), Row::Choice(s::WATER_SWIM), Row::Choice(s::WATER_BOAT)]),
@@ -153,7 +154,16 @@ const PARTS: [(&str, &[Row]); 25] = [
     ("Brake", &[Row::Choice(s::BIKE_BRAKE), Row::Choice(s::BIKE_BRAKE_FROM), Row::Choice(s::BIKE_ABS)]),
     ("Engine and gears", &[Row::Choice(s::START_BIKE), Row::Choice(s::BIKE_GEAR_SHIFT), Row::Choice(s::BIKE_GEAR_BRAKE), Row::Choice(s::BIKE_REV_LIMIT)]),
     ("Character switch", &[Row::Choice(s::JASON), Row::Choice(s::LUCIA), Row::Choice(s::STAYS)]),
-    ("Flashes", &[Row::Choice(s::DOWNED), Row::Choice(s::KILLED), Row::Choice(s::PROFILE_DOWN), Row::Choice(s::PROFILE_UP), Row::Choice(s::LOVE_DOWN), Row::Choice(s::LOVE_UP), Row::Choice(s::FLASH_LEVEL)]),
+    ("Flashes", &[Row::Choice(s::DOWNED), Row::Choice(s::KILLED), Row::Choice(s::LOVE_DOWN), Row::Choice(s::LOVE_UP), Row::Open(Page::Part(25)), Row::Choice(s::FLASH_LEVEL)]),
+    ("Criminal profile", &[
+        Row::Choice(s::PROFILE_DOWN),
+        Row::Choice(s::PROFILE_UP),
+        Row::Choice(s::PROFESSIONAL),
+        Row::Choice(s::HARDENED),
+        Row::Choice(s::VIOLENT),
+        Row::Choice(s::PSYCHO),
+        Row::Choice(s::IRREDEEMABLE),
+    ]),
 ];
 const MENU_ROWS: [Row; 9] = [
     Row::Choice(s::LANGUAGE),
@@ -217,7 +227,7 @@ struct Menu {
     /// Reset was pressed once: the next press does it.
     sure: bool,
     /// The light bar's order as it is shown on its page and not saved yet; None: as it is.
-    draft: Option<[u8; 6]>,
+    draft: Option<settings::Order>,
     /// A pad direction held: since when it repeats.
     repeat: Option<(u32, Instant)>,
     /// An arrow key held, as `repeat`; None once ViceHook tells its repeats itself.
@@ -388,7 +398,8 @@ impl Menu {
             _ => {
                 let twice = settings::twice(&order);
                 if !twice.is_empty() {
-                    self.say(TWICE, &twice);
+                    // As many as there is room for.
+                    self.say(TWICE, &twice[..twice.len().min(4)]);
                     return;
                 }
                 if order != used {
@@ -668,15 +679,6 @@ pub(crate) fn close_for_pause() {
         menu.land(Instant::now());
         pad::set(false, inputs::pad().1);
         tracing::info!("menu: closed, the game is paused");
-    }
-}
-
-/// Whether the menu is open now; as open while another thread has it. From any thread.
-pub(crate) fn is_open() -> bool {
-    match MENU.try_lock() {
-        Ok(menu) => menu.open,
-        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner().open,
-        Err(std::sync::TryLockError::WouldBlock) => true,
     }
 }
 
@@ -1045,7 +1047,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 4), (Page::Part(2), 5), (Page::Part(3), 4), (Page::Part(4), 7), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 14), (Page::Part(23), 3), (Page::Part(24), 7), (Page::Part(8), 3), (Page::Part(9), 7), (Page::Part(10), 4), (Page::Part(11), 7), (Page::Part(12), 2), (Page::Part(13), 6), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Part(17), 7), (Page::Part(18), 4), (Page::Part(19), 11), (Page::Part(20), 4), (Page::Part(21), 3), (Page::Part(22), 4), (Page::Menu, 9)] {
+            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 4), (Page::Part(2), 5), (Page::Part(3), 4), (Page::Part(4), 7), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 14), (Page::Part(23), 3), (Page::Part(24), 6), (Page::Part(25), 7), (Page::Part(8), 3), (Page::Part(9), 7), (Page::Part(10), 4), (Page::Part(11), 7), (Page::Part(12), 2), (Page::Part(13), 13), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Part(17), 7), (Page::Part(18), 4), (Page::Part(19), 11), (Page::Part(20), 4), (Page::Part(21), 3), (Page::Part(22), 4), (Page::Menu, 9)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();
@@ -1056,7 +1058,7 @@ mod tests {
             for said in [NOT_TOGETHER, ON_AGAIN, NEEDS, NEEDS_AS, TWICE, SAVED, NOT_YET, "save", "Back to the default.", "Everything is as on the first start.", "Press again to reset all settings of this mod."] {
                 tr(said);
             }
-            lang::fill(crate::update::NOTICE, &["v1.0.0", "v0.1.0"]);
+            lang::fill(crate::update::NOTICE, &["1.0.0", "0.1.0"]);
             mark_word(Mark::New);
             mark_word(Mark::Changed);
             lang::fill(NEW_DEFAULT, &["on"]);
@@ -1381,35 +1383,42 @@ mod tests {
         settings::step(s::LANGUAGE, 1);
         let mut m = Menu { open: true, page: Page::Part(13), ..CLOSED };
         let first = settings::order();
-        assert_eq!(first, [0, 1, 4, 3, 5, 2]);
+        assert_eq!(first, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        let but = |of: &[(usize, u8)]| {
+            let mut order = first;
+            of.iter().for_each(|&(n, v)| order[n] = v);
+            order
+        };
         let all = shot(&mut m, "as_it_is");
         assert!(all.contains("Enter / X: save") && !all.contains(NOT_YET), "{all}");
         // Any effect in any place, by any number of steps; cycling back to the existing value leaves nothing to save.
         (0..4).for_each(|_| m.act(Do::Right));
-        assert_eq!((m.draft, m.said, settings::order()), (Some([4, 1, 4, 3, 5, 2]), "", first));
-        (0..2).for_each(|_| m.act(Do::Right));
+        assert_eq!((m.draft, m.said, settings::order()), (Some(but(&[(0, 4)])), "", first));
+        (0..9).for_each(|_| m.act(Do::Right));
         assert_eq!(m.draft, None);
-        (0..8).for_each(|_| m.act(Do::Left));
-        assert_eq!(m.draft, Some([4, 1, 4, 3, 5, 2]));
+        (0..9).for_each(|_| m.act(Do::Left));
+        assert_eq!(m.draft, Some(but(&[(0, 4)])));
         // On another row it stays.
         m.act(Do::Down);
         m.act(Do::Left);
         m.act(Do::Left);
-        assert_eq!((m.sel, m.draft), (1, Some([4, 5, 4, 3, 5, 2])));
+        assert_eq!((m.sel, m.draft), (1, Some(but(&[(0, 4), (1, 12)]))));
         let all = shot(&mut m, "not_yet");
-        assert!(all.contains(NOT_YET) && all.matches("driving").count() == 2, "{all}");
-        // Two of the same, twice: said where, not saved, and still there to be put right.
+        assert!(all.contains(NOT_YET) && all.matches("character switch").count() == 2, "{all}");
+        // Two of the same, twice: said where the first are, not saved, and still there to be put right.
         m.act(Do::Ok);
-        assert_eq!((m.said, &m.said_of[..]), (TWICE, &[s::PLACE_1, s::PLACE_2, s::PLACE_3, s::PLACE_5][..]));
-        assert_eq!((m.draft, settings::order()), (Some([4, 5, 4, 3, 5, 2]), first));
+        assert_eq!((m.said, &m.said_of[..]), (TWICE, &[s::PLACE_1, s::PLACE_5][..]));
+        assert_eq!((m.draft, settings::order()), (Some(but(&[(0, 4), (1, 12)])), first));
         let all = shot(&mut m, "twice");
-        assert!(all.contains("1st place, 2nd place") && all.contains("5th place"), "{all}");
+        assert!(all.contains("1st place, 5th place"), "{all}");
         m.act(Do::Default);
-        assert_eq!((m.said, m.draft), ("", Some([4, 1, 4, 3, 5, 2])), "that row's default");
-        m.act(Do::Down);
-        (0..2).for_each(|_| m.act(Do::Right));
+        assert_eq!((m.said, m.draft), ("", Some(but(&[(0, 4)]))), "that row's default");
+        // Down to the fifth, which gets what the first had.
+        (0..3).for_each(|_| m.act(Do::Down));
+        (0..4).for_each(|_| m.act(Do::Left));
         m.act(Do::Ok);
-        assert_eq!((m.said, m.draft, settings::order()), (SAVED, None, [4, 1, 0, 3, 5, 2]));
+        let saved = but(&[(0, 4), (4, 0)]);
+        assert_eq!((m.sel, m.said, m.draft, settings::order()), (4, SAVED, None, saved));
         assert!(shot(&mut m, "saved").contains(SAVED));
         // Left, or the menu closed: as it was.
         for (what, page) in [(Do::Back, Page::Part(7)), (Do::Toggle, Page::Part(13))] {
@@ -1417,8 +1426,14 @@ mod tests {
             m.act(Do::Right);
             assert!(m.draft.is_some());
             m.act(what);
-            assert_eq!((m.page, m.draft, settings::order()), (page, None, [4, 1, 0, 3, 5, 2]));
+            assert_eq!((m.page, m.draft, settings::order()), (page, None, saved));
         }
+        // All of them the same: as many places named as there is room for.
+        settings::reset();
+        (m.open, m.page, m.sel, m.draft) = (true, Page::Part(13), 12, Some([7; 13]));
+        m.act(Do::Ok);
+        assert_eq!((m.said, m.said_of.len()), (TWICE, 4));
+        shot(&mut m, "all_the_same");
         settings::reset();
     }
 

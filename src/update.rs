@@ -21,8 +21,9 @@ use crate::vh::Api;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// "pid version": this game has been told about this version already (a reload).
 const MARKER: &str = "ENHANCED_TRIGGERS_UPDATE";
-/// The notice, in the menu's language: the newer version, then the one installed.
-pub(crate) const NOTICE: &str = "Enhanced Triggers {} is available (installed {})";
+/// The notice, in the menu's language: the newer version, then the installed one. The related mods
+/// use the same wording.
+pub(crate) const NOTICE: &str = "Enhanced Triggers {} is out. You have {}.";
 /// More of an answer than this is not read.
 const MOST: usize = 512 * 1024;
 /// Each of WinHTTP's steps: resolving, connecting, sending, receiving (ms).
@@ -30,7 +31,7 @@ const TIMEOUT: i32 = 5000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Outcome {
-    /// The newer version, as "v1.2.3".
+    /// The newer version, as "1.2.3".
     Newer(String),
     Current,
     /// Why not: "offline or unavailable", "HTTP 403", ...
@@ -69,7 +70,7 @@ fn run() {
         Ok(body) => match tag_name(&body).and_then(|t| Some((t, parse(t)?))) {
             None => Outcome::Skipped("its version tag is not understood".into()),
             Some((tag, latest)) => match parse(VERSION) {
-                Some(installed) if latest > installed => Outcome::Newer(format!("v{}", tag.trim_start_matches(['v', 'V']))),
+                Some(installed) if latest > installed => Outcome::Newer(tag.trim_start_matches(['v', 'V']).to_owned()),
                 _ => Outcome::Current,
             },
         },
@@ -78,7 +79,7 @@ fn run() {
         return;
     }
     match &outcome {
-        Outcome::Newer(v) => tracing::info!("update available: {v} (installed: v{VERSION})"),
+        Outcome::Newer(v) => tracing::info!("update available: v{v} (installed: v{VERSION})"),
         Outcome::Current => tracing::info!("up to date (v{VERSION})"),
         Outcome::Skipped(why) => tracing::info!("update check skipped ({why})"),
     }
@@ -191,41 +192,59 @@ pub(crate) fn parse(tag: &str) -> Option<[u32; 3]> {
     parts.next().is_none().then_some(out)
 }
 
-/// How long, counted from the first frame, the notice waits for the camera to be the player's (ms):
-/// the script also runs while the game is loading, and it takes 21 s until the player is present
-/// (from in-game logs).
-const CAMERA_FOR: u64 = 180_000;
+/// Delay from when the game has a player until the notice is shown, its display time, and the fade-out time
+/// at the end (ms). The same in all related mods.
+const AFTER: u64 = 8_000;
+const SHOWN: u64 = 6_500;
+const FADES: u64 = 400;
+/// Its position: ViceHook's own notifications start at 0.86 and extend upwards, and each of the related mods
+/// has its own line: 0 Fire Rate Fix, 1 this mod, 2 Dynamic Weather & Seasons.
+const LINE: f32 = 1.0;
+const Y: f32 = 0.86 - 0.046 * LINE;
 
-/// When the notice may be shown: well into the game, with the script running steadily.
+/// When the notice is shown: once.
 #[derive(Default)]
-struct Gate {
-    /// The first frame, the last one and when the frames last ran steadily from (ms).
-    first: u64,
-    last: u64,
-    steady: u64,
+struct Turn {
+    /// The game had a player for the first time; the notice began (ms).
+    player: Option<u64>,
+    begun: Option<u64>,
 }
 
-impl Gate {
-    /// Called every frame: whether the notice is due (regardless of the player and the menu).
-    /// `away`: the notice would not be visible now.
-    fn tick(&mut self, ms: u64, away: bool) -> bool {
-        if self.first == 0 {
-            (self.first, self.steady) = (ms, ms);
-        } else if away || ms.saturating_sub(self.last) > 400 {
-            // Held (the pause menu, a loading screen): steady from now on.
-            self.steady = ms;
+impl Turn {
+    /// From each frame: for how long it is still shown (ms), None where it is not. `player`: there
+    /// is one; `news`: there is something to tell, and the game is in front.
+    fn step(&mut self, ms: u64, player: bool, news: bool) -> Option<u64> {
+        if player {
+            self.player.get_or_insert(ms);
         }
-        self.last = ms;
-        ms.saturating_sub(self.first) >= 20_000 && ms.saturating_sub(self.steady) >= 10_000
+        if news && self.player.is_some_and(|at| ms.saturating_sub(at) >= AFTER) {
+            self.begun.get_or_insert(ms);
+        }
+        self.begun.map(|at| SHOWN.saturating_sub(ms.saturating_sub(at))).filter(|&left| left > 0)
     }
 }
 
+/// The colours of its ground, its bar and its text (RRGGBBAA) with `left` ms to go: ViceHook's own.
+fn colours(left: u64) -> [u32; 3] {
+    let fade = (left as f32 / FADES as f32).min(1.0);
+    [0x0E11_18E8, 0xFF3E_9AFF, 0xF2F2_F7FFu32].map(|c| c & 0xFFFF_FF00 | ((c & 0xFF) as f32 * fade) as u32)
+}
+
+/// As ViceHook draws a notification of its own, whose time cannot be chosen.
+fn draw(api: &Api, text: &str, left: u64) {
+    let [ground, bar, words] = colours(left);
+    api.rect(0.015, Y, 0.30, 0.040, ground);
+    api.rect(0.015, Y, 0.004, 0.040, bar);
+    api.text(text, 0.026, Y + 0.009, 0.019, words, 0);
+}
+
 struct Pending {
-    gate: Gate,
+    turn: Turn,
+    /// The newer version.
     notice: Option<String>,
 }
 
-static PENDING: Mutex<Pending> = Mutex::new(Pending { gate: Gate { first: 0, last: 0, steady: 0 }, notice: None });
+static PENDING: Mutex<Pending> = Mutex::new(Pending { turn: Turn { player: None, begun: None }, notice: None });
 
 fn mark() {
     // SAFETY: the process's own environment, as any program sets it; from the script.
@@ -235,11 +254,9 @@ fn mark() {
 /// From the script, each frame.
 pub(crate) fn poll(api: &Api) {
     let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    let Pending { turn, notice } = &mut *pending;
     // SAFETY: a plain query.
     let ms = unsafe { GetTickCount64() };
-    // The game is asked only where there is something to tell.
-    let away = pending.notice.is_some() && crate::watch::away(api, ms.saturating_sub(pending.gate.first) < CAMERA_FOR);
-    let ready = pending.gate.tick(ms, away);
     let outcome = match OUTCOME.try_lock() {
         Ok(mut o) => o.take(),
         Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner().take(),
@@ -247,10 +264,8 @@ pub(crate) fn poll(api: &Api) {
     };
     match outcome {
         Some(Outcome::Newer(v)) => {
-            api.log(&format!("{}: update available: {v} (installed: v{VERSION})", crate::NAME));
-            pending.notice = Some(v);
-            // From the next frame on: by then it is known whether the notice would be visible.
-            return;
+            api.log(&format!("{}: update available: v{v} (installed: v{VERSION})", crate::NAME));
+            *notice = Some(v);
         }
         Some(Outcome::Current) => {
             api.log(&format!("{}: up to date", crate::NAME));
@@ -262,20 +277,21 @@ pub(crate) fn poll(api: &Api) {
         }
         None => {}
     }
-    if pending.notice.is_none() {
-        return;
-    }
     if !crate::settings::check_updates() {
-        pending.notice = None;
-        return;
+        *notice = None;
     }
     let ped = crate::ammo::PLAYER_PED_ID;
-    if !ready || crate::menu::is_open() || !api.has(ped) || api.ask(ped, &[]) == [0, 0] {
-        return;
-    }
-    if let Some(v) = pending.notice.take() {
-        api.notify(&crate::lang::fill(NOTICE, &[&v, &format!("v{VERSION}")]));
+    let player = turn.player.is_none() && api.has(ped) && api.ask(ped, &[]) != [0, 0];
+    let begun = turn.begun.is_some();
+    let left = turn.step(ms, player, !begun && notice.is_some() && api.in_view());
+    if !begun && turn.begun.is_some() {
         mark();
+        tracing::info!("update: told in the game");
+    }
+    match (left, &*notice) {
+        (Some(left), Some(v)) => draw(api, &crate::lang::fill(NOTICE, &[v, VERSION]), left),
+        (None, Some(_)) if begun => *notice = None,
+        _ => {}
     }
 }
 
@@ -352,45 +368,29 @@ mod tests {
     }
 
     #[test]
-    fn the_notice_waits_for_a_steady_game() {
-        let mut g = Gate::default();
-        let mut ms = 1_000;
-        assert!(!g.tick(ms, false));
-        // 20 s of frames at 30 ms: not before.
-        while ms < 1_000 + 19_980 {
-            ms += 30;
-            assert!(!g.tick(ms, false), "{ms}");
+    fn the_notice_is_shown_once_a_while_after_the_player_is_there() {
+        let mut t = Turn::default();
+        for ms in (1_000..20_000).step_by(20) {
+            assert_eq!(t.step(ms, false, true), None, "no player yet");
         }
-        ms += 30;
-        assert!(g.tick(ms, false), "20 s in, steady all along");
-        // Paused for a second: 10 s steady again first.
-        ms += 1_000;
-        assert!(!g.tick(ms, false));
-        let held = ms;
-        while ms < held + 9_990 {
-            ms += 30;
-            assert!(!g.tick(ms, false), "{ms}");
+        assert_eq!(t.step(20_000, true, true), None);
+        for ms in (20_020..28_000).step_by(20) {
+            assert_eq!(t.step(ms, ms % 40 == 0, true), None, "{ms}");
         }
-        ms += 30;
-        assert!(g.tick(ms, false));
-        // A long load early on: 20 s from the first frame are not enough alone.
-        let mut g = Gate::default();
-        assert!(!g.tick(1, false));
-        assert!(!g.tick(15_001, false), "a gap");
-        let mut ms = 15_001;
-        while ms < 24_981 {
-            ms += 20;
-            assert!(!g.tick(ms, false), "{ms}");
-        }
-        assert!(g.tick(25_001, false), "10 s steady, 25 s in");
-        // The script runs steadily while the game loads: 10 s from when the notice would be visible.
-        let mut g = Gate::default();
-        for ms in (1..40_000).step_by(20) {
-            assert!(!g.tick(ms, true), "{ms}");
-        }
-        for ms in (40_001..49_980).step_by(20) {
-            assert!(!g.tick(ms, false), "{ms}");
-        }
-        assert!(g.tick(50_001, false));
+        assert_eq!([28_000, 28_020, 34_499, 34_500, 34_520, 90_000].map(|ms| t.step(ms, false, true)), [Some(6_500), Some(6_480), Some(1), None, None, None]);
+        // Told later, or in front later: at once then, and for as long.
+        let mut t = Turn::default();
+        t.step(1_000, true, false);
+        assert_eq!((t.step(60_000, false, false), t.step(61_000, false, true), t.step(67_499, false, false), t.step(67_500, false, true)), (None, Some(6_500), Some(1), None));
+    }
+
+    #[test]
+    fn the_notice_looks_like_vicehooks() {
+        assert_eq!(colours(SHOWN), [0x0E1118E8, 0xFF3E9AFF, 0xF2F2F7FF]);
+        assert_eq!(colours(400), colours(SHOWN));
+        assert_eq!(colours(200), [0x0E111874, 0xFF3E9A7F, 0xF2F2F77F]);
+        assert_eq!(colours(0), [0x0E111800, 0xFF3E9A00, 0xF2F2F700]);
+        assert!((Y - 0.814).abs() < 1e-6, "{Y}");
+        assert_eq!(crate::lang::fill(NOTICE, &["0.2.6", "0.2.5"]), "Enhanced Triggers 0.2.6 is out. You have 0.2.5.");
     }
 }

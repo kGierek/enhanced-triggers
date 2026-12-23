@@ -196,7 +196,6 @@ A motorcycle's engine held at its redline with the gas down. = アクセルを�
 Full gas or brake: light bar blinks = アクセル全開・フルブレーキ:点滅
 Check for updates = アップデートを確認
 At start-up, asks GitHub once whether a newer version is out. If so, a short notice is shown in the game. = 起動時に一度だけ、新しいバージョンがあるかGitHubに問い合わせます。あれば、ゲーム内で短く知らせます。
-Enhanced Triggers {} is available (installed {}) = Enhanced Triggers {} が公開されています（インストール済み {}）
 NEW = 新規
 CHANGED = 変更
 New default: {} = 新しい標準:{}

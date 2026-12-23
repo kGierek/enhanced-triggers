@@ -196,7 +196,6 @@ A motorcycle's engine held at its redline with the gas down. = Egy motorkerékp�
 Full gas or brake: light bar blinks = Teljes gáz vagy fék: villogás
 Check for updates = Frissítések keresése
 At start-up, asks GitHub once whether a newer version is out. If so, a short notice is shown in the game. = Indításkor egyszer megkérdezi a GitHubot, van-e újabb verzió. Ha van, a játékban megjelenik egy rövid értesítés.
-Enhanced Triggers {} is available (installed {}) = Elérhető az Enhanced Triggers {} (telepítve: {})
 NEW = ÚJ
 CHANGED = VÁLTOZOTT
 New default: {} = Új alapértelmezett: {}

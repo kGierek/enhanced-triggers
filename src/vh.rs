@@ -41,6 +41,8 @@ pub(crate) struct Api {
     game_base: unsafe extern "C" fn() -> *mut c_void,
     native: (unsafe extern "C" fn(u64), unsafe extern "C" fn(u64), unsafe extern "C" fn() -> *const u64),
     exists: Option<unsafe extern "C" fn(u64) -> i32>,
+    /// Since ViceHook 0.9.1: whether the game is visible to the player.
+    in_view: Option<unsafe extern "C" fn() -> i32>,
     /// Since ViceHook 0.10.0: a function to run before a reload unloads the plugin.
     pub unload_register: Option<unsafe extern "C" fn(HMODULE, unsafe extern "C" fn())>,
 }
@@ -91,6 +93,8 @@ pub(crate) fn api() -> Option<&'static Api> {
                 native: (get!("nativeInit"), get!("nativePush64"), get!("nativeCall")),
                 exists: GetProcAddress(module, c"nativeExists".as_ptr().cast())
                     .map(|f| std::mem::transmute::<_, unsafe extern "C" fn(u64) -> i32>(f)),
+                in_view: GetProcAddress(module, c"gameInView".as_ptr().cast())
+                    .map(|f| std::mem::transmute::<_, unsafe extern "C" fn() -> i32>(f)),
                 unload_register: GetProcAddress(module, c"unloadHandlerRegister".as_ptr().cast())
                     .map(|f| std::mem::transmute::<_, unsafe extern "C" fn(HMODULE, unsafe extern "C" fn())>(f)),
             })
@@ -154,6 +158,10 @@ impl Api {
     }
     pub fn has(&self, id: u64) -> bool {
         self.exists.is_none_or(|f| unsafe { f(id) } != 0)
+    }
+    /// Whether the game is in front (or in plain view); true where ViceHook does not tell.
+    pub fn in_view(&self) -> bool {
+        self.in_view.is_none_or(|f| unsafe { f() } != 0)
     }
     pub fn game_version(&self) -> u32 {
         unsafe { (self.game_version)() }
@@ -225,6 +233,7 @@ pub(crate) mod fake {
             game_base: p,
             native: (c64, c64, none),
             exists: None,
+            in_view: None,
             unload_register: None,
         }
     }

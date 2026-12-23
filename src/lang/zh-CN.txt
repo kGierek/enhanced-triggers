@@ -196,7 +196,6 @@ A motorcycle's engine held at its redline with the gas down. = 油门踩住时�
 Full gas or brake: light bar blinks = 全油门或刹车到底:灯条闪烁
 Check for updates = 检查更新
 At start-up, asks GitHub once whether a newer version is out. If so, a short notice is shown in the game. = 启动时向 GitHub 查询一次是否有新版本。如果有，游戏中会显示一条简短提示。
-Enhanced Triggers {} is available (installed {}) = Enhanced Triggers {} 已发布（已安装 {}）
 NEW = 新
 CHANGED = 已更改
 New default: {} = 新默认值:{}

@@ -542,11 +542,12 @@ impl Out {
 
     fn choose(&mut self, by: &By) -> Option<[u8; 3]> {
         let alerts = self.own != 0 && by.owner.is_none() && !by.now.paused;
-        let at = by.look.order.iter().position(|e| *e == light::Effect::Drive).unwrap_or(0);
+        // In the water its colour is there without an effect: nothing of what comes after it is.
+        let order = by.look.order.split(|e| by.water.is_some() && *e == light::Effect::Water).next().unwrap_or(&[]);
+        let drive = order.iter().position(|e| *e == light::Effect::Drive);
         let first = |of: &[light::Effect]| if alerts { of.iter().find_map(|e| light::Alert::of(*e, by.seen)) } else { None };
-        let (before, after) = (first(&by.look.order[..at]), first(&by.look.order[at..]));
-        // Whatever the player's order is.
-        let before = if alerts && by.seen.dead { Some(light::Alert::Death) } else if alerts && let Some((n, flash, long)) = by.seen.flash { Some(light::Alert::Flash(n, flash, long)) } else if alerts && let Some((lucia, over)) = by.seen.who { Some(light::Alert::Who(lucia, over)) } else { before };
+        let (before, after) = order.split_at(drive.unwrap_or(order.len()));
+        let (before, after) = (first(before), first(after));
         if let Some(a) = before {
             return Some(self.alarm(by, a));
         }
@@ -558,7 +559,9 @@ impl Out {
         if after.is_none() && (self.alert.take().is_some() || waited) {
             self.changed = Some(by.at);
         }
-        if let Some(rgb) = self.driving(by) {
+        if drive.is_none() {
+            (self.blink, self.tint, self.beacon) = (None, None, None);
+        } else if let Some(rgb) = self.driving(by) {
             if self.alert.take().is_some() {
                 self.changed = Some(by.at);
             }
@@ -2239,14 +2242,14 @@ mod tests {
             let white = light::PALETTE[12];
             let some = |d: u64| light::PALETTE[d as usize % light::PALETTE.len()];
             let mut order = light::EFFECTS;
-            for i in 0..6 {
-                order.swap(i, dice(6) as usize);
+            for i in 0..order.len() {
+                order.swap(i, dice(13) as usize);
             }
             let bright = [100, 100, 60][dice(3) as usize];
             let look = light::Look {
                 base: [None, Some([0; 3]), Some(white), Some(some(dice(15)))][dice(4) as usize],
                 gas: Some(white), brake: Some(some(dice(15))), throttle: [white, some(dice(15))], beacon: [white, light::RED][dice(2) as usize],
-                flash: std::array::from_fn(|_| some(dice(15))), who: [some(dice(15)), some(dice(15))], joint: some(dice(15)), cocaine: white,
+                flash: std::array::from_fn(|_| some(dice(15))), death: some(dice(15)), who: [some(dice(15)), some(dice(15))], joint: some(dice(15)), cocaine: white,
                 shift_level: 1 + dice(2) as u8, bright, order, ..light::Look::default()
             };
             let craft = [None, None, Some(Craft::Throttle), Some(Craft::Beacon)][dice(4) as usize];
@@ -2254,7 +2257,8 @@ mod tests {
             let mut out = lit_pad(2, 64, 1);
             (out.theirs, out.shown) = (Some([0, 0, 64]), Some([0, 0, 64]));
             // Each input holds for a while of its own, short ones too.
-            let mut until = [0u64; 13];
+            let mut until = [0u64; 14];
+            let mut dead = false;
             let mut flashes = crate::hits::Flashes::NONE;
             let (mut police, mut torch, mut weak, mut adrenaline, mut water, mut pulls, mut t, mut healed_at) = (Police::None, false, false, false, None, [0u8; 2], 0.2f32, 0u64);
             let (mut bolt_at, mut bolt_no, mut storm_at) = (0u64, 0u8, 0u64);
@@ -2279,7 +2283,8 @@ mod tests {
                         9 => cocaine = dice(4) == 0,
                         10 => if dice(4) == 0 { smoked_at = ms },
                         11 => if dice(4) == 0 { (who, who_at) = (dice(2) == 0, ms) },
-                        _ => if dice(3) == 0 { flashes.add(ms, [light::Flash::Down, light::Flash::Killed, light::Flash::ProfileDown, light::Flash::LoveUp][dice(4) as usize], dice(4) == 0) },
+                        12 => dead = dice(8) == 0,
+                        _ => if dice(3) == 0 { flashes.add(ms, light::Flash::ALL[dice(11) as usize], dice(4) == 0) },
                     }
                 }
                 // As watch.rs tells them: two lightnings a second at most.
@@ -2290,7 +2295,7 @@ mod tests {
                     police, torch, weak, adrenaline, healed: healed_at > 0 && ms - healed_at < 1500, storm: storm_at > 0 && ms - storm_at < 3000,
                     bolt: (bolt_at > 0 && ms - bolt_at < 720).then_some((bolt_no, bolt_no % 2 == 0)),
                     flash: flashes.at(ms), who: (who_at > 0).then(|| light::who_over(ms - who_at)).flatten().map(|over| (who, over)),
-                    joint: (smoked_at > 0).then(|| crate::watch::joint_over(ms - smoked_at)).flatten(), cocaine, ..Seen::default()
+                    dead, joint: (smoked_at > 0).then(|| crate::watch::joint_over(ms - smoked_at)).flatten(), cocaine, ..Seen::default()
                 };
                 let rev = revs.then_some(light::Rev { t: Some(t), near: Some(t), flat: None });
                 let by = By { look, craft, rev, water, seen, now: feel::Now { pulls, ..full(0).now }, ..full(ms) };
@@ -2418,6 +2423,50 @@ mod tests {
         }
     }
 
+    /// `first` in this order, then all the others in theirs.
+    fn order(first: &[light::Effect]) -> [light::Effect; light::EFFECTS.len()] {
+        let mut all = first.iter().copied().chain(light::EFFECTS.into_iter().filter(|e| !first.contains(e)));
+        std::array::from_fn(|_| all.next().unwrap())
+    }
+
+    /// Every effect in its place: what is higher is shown, the water's colour too.
+    #[test]
+    fn the_player_puts_every_effect_in_its_place() {
+        use crate::watch::{Police, Seen};
+        use light::Effect::*;
+        let _one = serial();
+        let all = Seen {
+            police: Police::See, torch: true, weak: true, adrenaline: true, dead: true, who: Some((true, 0)),
+            flash: Some((1, light::Flash::Killed, false)), bolt: Some((1, true)), ..Seen::default()
+        };
+        let (cyan, magenta, white, red, yellow) = (light::PALETTE[6], light::PALETTE[10], light::PALETTE[12], light::RED, light::PALETTE[2]);
+        let look = |first: &[light::Effect]| light::Look { order: order(first), who: [white, magenta], ..light::Look::default() };
+        // What is shown after a second of `seen`, in the water or not.
+        let shown = |first: &[light::Effect], seen: Seen, water: bool| {
+            let mut out = lit_pad(2, 64, 1);
+            let r = sent(&mut out, 0, 1500, |ms| By { look: look(first), seen, water: water.then_some((cyan, true)), ..let_go(full(ms)) });
+            r.iter().map(|(_, r)| light_of(r, 1).unwrap()).collect::<Vec<_>>()
+        };
+        assert_eq!(shown(&[Who], all, false), [magenta]);
+        assert_eq!(shown(&[Torch], all, false), [white]);
+        assert_eq!(shown(&[Adrenaline], all, false), [yellow]);
+        assert_eq!(shown(&[Hits], all, false)[0], red);
+        assert_eq!(shown(&[Profile, Love, Joint, Torch], all, false), [white], "it is a hit, and no joint: neither has anything to show");
+        assert_eq!(shown(&[Police], all, true)[..2], [red, light::PALETTE[8]], "before the water");
+        assert_eq!(shown(&[Water], all, true).last(), Some(&cyan), "the water before all of them");
+        assert_eq!(shown(&[Water], all, false)[0], shown(&[Dying], all, false)[0], "on land it is no matter");
+        assert_eq!(shown(&[Torch, Water], Seen { torch: false, ..all }, true).last(), Some(&cyan));
+        assert_eq!(shown(&[Torch, Water], all, true), [white]);
+        // In a boat: the driving, or the water's.
+        let drive = |first: &[light::Effect]| {
+            let mut out = lit_pad(2, 64, 1);
+            let r = sent(&mut out, 0, 1500, |ms| By { look: light::Look { gas: Some(magenta), ..look(first) }, water: Some((cyan, false)), ..full(ms) });
+            r.iter().map(|(_, r)| light_of(r, 1).unwrap()).collect::<Vec<_>>()
+        };
+        assert!(drive(&[Drive]).contains(&magenta) && !drive(&[Water]).contains(&magenta));
+        assert_eq!(drive(&[Water]).last(), Some(&cyan));
+    }
+
     /// The police: two colours in turn, slower while they search; the player's order.
     #[test]
     fn the_first_effect_with_something_to_show_is_shown() {
@@ -2457,7 +2506,7 @@ mod tests {
             let mut out = lit_pad(id, len, c);
             let both = |ms| By { seen: torch(0).seen, ..full(ms) };
             assert_eq!(colours(&sent(&mut out, 0, 1000, both)), [white], "{len}");
-            let look = light::Look { gas: Some([0, 255, 0]), order: [Drive, Torch, Weak, light::Effect::Police, light::Effect::Storm, light::Effect::Adrenaline], ..light::Look::default() };
+            let look = light::Look { gas: Some([0, 255, 0]), order: order(&[Drive, Torch, Weak]), ..light::Look::default() };
             let r = sent(&mut out, 1000, 1900, |ms| By { look, ..both(ms) });
             assert_eq!(colours(&r)[..3], [[0, 255, 0], dark, [0, 255, 0]], "{len}: the driving first");
             let r = sent(&mut out, 1900, 3000, |ms| By { look, ..torch(ms) });
@@ -2476,7 +2525,8 @@ mod tests {
         assert!(sent(&mut out, 0, 1000, |ms| By { owner: Some("DualSense+"), ..see(ms) }).is_empty());
         // Lightning: at once and fading, over the colour there was; then that again.
         let mut out = lit_pad(2, 64, 1);
-        let r = sent(&mut out, 0, 3000, |ms| By { seen: Seen { bolt: (1000..1720).contains(&ms).then_some((1, true)), adrenaline: ms < 2500, ..Seen::default() }, ..idle(ms) });
+        let look = light::Look { order: order(&[light::Effect::Storm]), ..light::Look::default() };
+        let r = sent(&mut out, 0, 3000, |ms| By { look, seen: Seen { bolt: (1000..1720).contains(&ms).then_some((1, true)), adrenaline: ms < 2500, ..Seen::default() }, ..idle(ms) });
         let all: Vec<_> = r.iter().map(|(ms, r)| (*ms, light_of(r, 1).unwrap())).collect();
         let yellow = light::PALETTE[2];
         assert_eq!((all[0].1, all[1].1), (yellow, white), "{all:?}");

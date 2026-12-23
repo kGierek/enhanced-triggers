@@ -196,7 +196,6 @@ A motorcycle's engine held at its redline with the gas down. = Motor motocyklu d
 Full gas or brake: light bar blinks = Plný plyn nebo brzda: blikání
 Check for updates = Hledat aktualizace
 At start-up, asks GitHub once whether a newer version is out. If so, a short notice is shown in the game. = Při spuštění se jednou zeptá GitHubu, zda vyšla novější verze. Pokud ano, ve hře se ukáže krátké oznámení.
-Enhanced Triggers {} is available (installed {}) = Je k dispozici Enhanced Triggers {} (nainstalováno: {})
 NEW = NOVÉ
 CHANGED = ZMĚNĚNO
 New default: {} = Nová výchozí hodnota: {}

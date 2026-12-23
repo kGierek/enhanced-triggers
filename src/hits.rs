@@ -103,15 +103,27 @@ pub(crate) struct Flashes {
     n: u8,
     is: Option<(Flash, bool, u64)>,
     /// By [`Flash`]: whether one waits, and a long one.
-    waits: [Option<bool>; 6],
+    waits: [Option<bool>; Flash::ALL.len()],
 }
 
 impl Flashes {
-    pub(crate) const NONE: Flashes = Flashes { n: 0, is: None, waits: [None; 6] };
+    pub(crate) const NONE: Flashes = Flashes { n: 0, is: None, waits: [None; Flash::ALL.len()] };
     /// How long one is shown while another waits (ms): its colour, and into the dark.
     const SHORT: u64 = 450;
     /// What comes first where several wait.
-    const ORDER: [Flash; 6] = [Flash::Killed, Flash::Down, Flash::ProfileDown, Flash::ProfileUp, Flash::LoveDown, Flash::LoveUp];
+    const ORDER: [Flash; Flash::ALL.len()] = [
+        Flash::Killed,
+        Flash::Down,
+        Flash::Irredeemable,
+        Flash::Psycho,
+        Flash::Violent,
+        Flash::Hardened,
+        Flash::Professional,
+        Flash::ProfileDown,
+        Flash::ProfileUp,
+        Flash::LoveDown,
+        Flash::LoveUp,
+    ];
 
     fn begin(&mut self, at: u64, flash: Flash, long: bool) {
         self.n = self.n.wrapping_add(1);

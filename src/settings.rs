@@ -152,6 +152,18 @@ pub(crate) const PROFILE_UP: usize = 121;
 pub(crate) const LOVE_DOWN: usize = 122;
 pub(crate) const LOVE_UP: usize = 123;
 pub(crate) const FLASH_LEVEL: usize = 124;
+pub(crate) const PLACE_7: usize = 125;
+pub(crate) const PLACE_8: usize = 126;
+pub(crate) const PLACE_9: usize = 127;
+pub(crate) const PLACE_10: usize = 128;
+pub(crate) const PLACE_11: usize = 129;
+pub(crate) const PLACE_12: usize = 130;
+pub(crate) const PLACE_13: usize = 131;
+pub(crate) const PROFESSIONAL: usize = 132;
+pub(crate) const HARDENED: usize = 133;
+pub(crate) const VIOLENT: usize = 134;
+pub(crate) const PSYCHO: usize = 135;
+pub(crate) const IRREDEEMABLE: usize = 136;
 
 /// The gas pedal's resistance only while the car pulls away: a choice of [`GAS`].
 const PULLING_AWAY: u8 = 3;
@@ -160,7 +172,7 @@ const GAMES_GAS: u8 = 4;
 const GAMES_GRIP: u8 = 5;
 
 /// As `light::PALETTE`.
-const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "dark red", "off"];
+const COLOUR_NAMES: &[&str] = &["red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "grey-blue", "off"];
 /// The light bar's brightness, every 5%.
 const LEVELS: &[&str] = &[
     "0%", "5%", "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%", "50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%",
@@ -172,10 +184,15 @@ const BOLT_COLOURS: [usize; BOLT_NAMES.len()] = [12, 7, 8, 9, 14];
 const WATER_NAMES: &[&str] = &["cyan", "sky blue", "blue"];
 const WATER_COLOURS: [usize; WATER_NAMES.len()] = [6, 7, 8];
 /// The light bar's effects, in the order of light.rs' `EFFECTS`.
-const LIGHTS: &[&str] = &["low health", "police chase", "lightning", "adrenaline", "flashlight", "driving"];
-const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "dark red", "off"];
+const LIGHTS: &[&str] = &[
+    "dying", "hits", "criminal profile", "relationship", "character switch", "low health", "police chase", "flashlight", "adrenaline", "joint and cocaine", "driving", "lightning", "underwater",
+];
+const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "grey-blue", "off"];
 
-pub(crate) const CHOICES: [Choice; 125] = [
+const ORDER_HELP: &str = "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving.";
+const RANK_HELP: &str = "Three flashes when the criminal profile becomes this one. Off: one flash, as for any other action.";
+
+pub(crate) const CHOICES: [Choice; 137] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
@@ -267,18 +284,18 @@ pub(crate) const CHOICES: [Choice; 125] = [
     choice("police_second_colour", "Second colour", COLOUR_NAMES, 8, "The two colours in turn while the police are after you."),
     choice("flashlight_light", "Flashlight: light bar", SWITCH, 1, "The bar shines steadily while your flashlight is on."),
     choice("flashlight_colour", "Flashlight: colour", COLOUR_NAMES, 12, "The colour while your flashlight is on."),
-    choice("light_priority_1", "1st place", LIGHTS, 0, "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving."),
-    choice("light_priority_2", "2nd place", LIGHTS, 1, "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving."),
-    choice("light_priority_3", "3rd place", LIGHTS, 4, "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving."),
-    choice("light_priority_4", "4th place", LIGHTS, 3, "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving."),
+    choice("light_priority_1", "1st place", LIGHTS, 0, ORDER_HELP),
+    choice("light_priority_2", "2nd place", LIGHTS, 1, ORDER_HELP),
+    choice("light_priority_3", "3rd place", LIGHTS, 2, ORDER_HELP),
+    choice("light_priority_4", "4th place", LIGHTS, 3, ORDER_HELP),
     choice("light_bar_colour", "Default colour", WITH_LAUNCHER, 15, "The bar's colour when no effect is on. Launcher's: the one your launcher shows."),
     choice("light_bar", "Light bar", &["on", "launcher's", "off"], 0, "On: the effects below. Launcher's: this mod leaves the bar alone. Off: always dark, whatever is set below."),
     choice("wanted_stars", "Wanted stars: small lights", SWITCH, 1, "The five small white lights under the touchpad show the stars; at six the middle one blinks. All blink once the police lose you."),
     choice("sticky_bomb_button", "Sticky bomb: R2 button", SWITCH, 1, "Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring."),
     choice("boat_light", "Boats: light bar", &["off", "engine speed", "speed", "throttle"], 0, "Engine speed, speed: the Engine speed page's colours. Throttle: the further you pull, the brighter. Off: the default colour."),
     choice("healed_colour", "Healed to half: colour", COLOUR_NAMES, 4, "Shown for a moment when your health is back at 50% after it was under 40%. Off: nothing is shown."),
-    choice("light_priority_5", "5th place", LIGHTS, 5, "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving."),
-    choice("light_priority_6", "6th place", LIGHTS, 2, "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving."),
+    choice("light_priority_5", "5th place", LIGHTS, 4, ORDER_HELP),
+    choice("light_priority_6", "6th place", LIGHTS, 5, ORDER_HELP),
     choice("lightning_colour", "Lightning: colour", BOLT_NAMES, 0, "With each flash of lightning in the sky the bar flashes and fades. Off: it does not."),
     choice("adrenaline_colour", "Adrenaline: colour", COLOUR_NAMES, 2, "Shown for as long as an adrenaline shot, cocaine or a joint works. Off: nothing is shown."),
     choice("death_colour", "Death: heartbeat colour", COLOUR_NAMES, 0, "Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown."),
@@ -306,11 +323,23 @@ pub(crate) const CHOICES: [Choice; 125] = [
     choice("cocaine_colour", "Cocaine: colour", COLOUR_NAMES, 12, "Shown while you take it, until the adrenaline sets in. Off: nothing is shown."),
     choice("downed_colour", "Shot down: colour", COLOUR_NAMES, 2, "A flash when someone you shot can no longer fight but lives, as the mark at the crosshair. Off: nothing is shown."),
     choice("killed_colour", "Killed: colour", COLOUR_NAMES, 0, "A flash when you kill someone you aimed at, as the mark at the crosshair. Off: nothing is shown."),
-    choice("profile_down_colour", "Criminal profile down: colour", COLOUR_NAMES, 9, "The game's purple devil: a violent action. Down a whole level: longer. Off: nothing is shown."),
-    choice("profile_up_colour", "Criminal profile up: colour", COLOUR_NAMES, 2, "The game's yellow devil: a professional action. Up a whole level: longer. Off: nothing is shown."),
-    choice("relationship_down_colour", "Relationship down: colour", COLOUR_NAMES, 13, "The broken heart: Jason and Lucia drift apart. Down a whole level: longer. Off: nothing is shown."),
-    choice("relationship_up_colour", "Relationship up: colour", COLOUR_NAMES, 11, "The pink heart: Jason and Lucia grow closer. Up a whole level: longer. Off: nothing is shown."),
+    choice("profile_down_colour", "Criminal profile down: colour", COLOUR_NAMES, 9, "The game's purple devil: a violent action. Off: nothing is shown."),
+    choice("profile_up_colour", "Criminal profile up: colour", COLOUR_NAMES, 2, "The game's yellow devil: a professional action. Off: nothing is shown."),
+    choice("relationship_down_colour", "Relationship down: colour", COLOUR_NAMES, 13, "The broken heart: Jason and Lucia drift apart. Down a whole level: three flashes. Off: nothing is shown."),
+    choice("relationship_up_colour", "Relationship up: colour", COLOUR_NAMES, 11, "The pink heart: Jason and Lucia grow closer. Up a whole level: three flashes. Off: nothing is shown."),
     choice("flash_brightness", "Flashes: brightness", LEVELS, 20, "How bright these flashes are, as a share of the bar's brightness."),
+    choice("light_priority_7", "7th place", LIGHTS, 6, ORDER_HELP),
+    choice("light_priority_8", "8th place", LIGHTS, 7, ORDER_HELP),
+    choice("light_priority_9", "9th place", LIGHTS, 8, ORDER_HELP),
+    choice("light_priority_10", "10th place", LIGHTS, 9, ORDER_HELP),
+    choice("light_priority_11", "11th place", LIGHTS, 10, ORDER_HELP),
+    choice("light_priority_12", "12th place", LIGHTS, 11, ORDER_HELP),
+    choice("light_priority_13", "13th place", LIGHTS, 12, ORDER_HELP),
+    choice("professional_colour", "Professional: colour", COLOUR_NAMES, 2, RANK_HELP),
+    choice("hardened_colour", "Hardened: colour", COLOUR_NAMES, 1, RANK_HELP),
+    choice("violent_colour", "Violent: colour", COLOUR_NAMES, 9, RANK_HELP),
+    choice("psycho_colour", "Psycho: colour", COLOUR_NAMES, 12, RANK_HELP),
+    choice("irredeemable_colour", "Irredeemable: colour", COLOUR_NAMES, 13, RANK_HELP),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -413,7 +442,7 @@ pub(crate) fn needs_as(i: usize) -> Option<&'static str> {
 
 /// Every choice of the light bar's pages but its own switch, the first there.
 pub(crate) fn on_the_bar(i: usize) -> bool {
-    matches!(i, PEDAL_LIGHT | RPM_LIGHT..=LIGHT_BASE | STARS | BOAT_LIGHT..=WATER_BOAT | LOW_LEVEL..=FLASH_LEVEL)
+    matches!(i, PEDAL_LIGHT | RPM_LIGHT..=LIGHT_BASE | STARS | BOAT_LIGHT..=WATER_BOAT | LOW_LEVEL..=IRREDEEMABLE)
 }
 
 /// Whether the light bar goes by one of these in a boat, a plane or a helicopter.
@@ -430,7 +459,9 @@ pub(crate) fn to_default(i: usize) -> (bool, Off) {
 }
 
 /// The light bar's order: each effect is in one place.
-const PLACES: [usize; 6] = [PLACE_1, PLACE_2, PLACE_3, PLACE_4, PLACE_5, PLACE_6];
+const PLACES: [usize; LIGHTS.len()] = [PLACE_1, PLACE_2, PLACE_3, PLACE_4, PLACE_5, PLACE_6, PLACE_7, PLACE_8, PLACE_9, PLACE_10, PLACE_11, PLACE_12, PLACE_13];
+/// An effect in each place.
+pub(crate) type Order = [u8; PLACES.len()];
 
 /// Which place of the light bar's order the choice `i` is; None: another choice.
 pub(crate) fn place(i: usize) -> Option<usize> {
@@ -438,17 +469,37 @@ pub(crate) fn place(i: usize) -> Option<usize> {
 }
 
 /// The effect in each place.
-pub(crate) fn order() -> [u8; 6] {
+pub(crate) fn order() -> Order {
     PLACES.map(value)
 }
 
-/// The choices of the places whose effect is in another place of `order` too.
-pub(crate) fn twice(order: &[u8; 6]) -> Vec<usize> {
-    (0..6).filter(|&n| order.iter().filter(|&&v| v == order[n]).count() > 1).map(|n| PLACES[n]).collect()
+/// The choices of the places that have the same effect in `order`: of the first one that is there
+/// more than once.
+pub(crate) fn twice(order: &Order) -> Vec<usize> {
+    let of = |v: u8| (0..order.len()).filter(move |&n| order[n] == v);
+    order.iter().find(|&&v| of(v).count() > 1).map(|&v| of(v).map(|n| PLACES[n]).collect()).unwrap_or_default()
+}
+
+/// The order of an ini that has not every effect once: its own where it has one, each other effect
+/// right after the one that it comes after by default.
+fn whole(saved: [Option<u8>; PLACES.len()]) -> Order {
+    let mut all: Vec<u8> = Vec::new();
+    for v in saved.into_iter().flatten() {
+        if !all.contains(&v) {
+            all.push(v);
+        }
+    }
+    for v in 0..PLACES.len() as u8 {
+        if !all.contains(&v) {
+            let at = v.checked_sub(1).and_then(|before| all.iter().position(|&a| a == before)).map_or(0, |at| at + 1);
+            all.insert(at, v);
+        }
+    }
+    std::array::from_fn(|n| all[n])
 }
 
 /// The whole order at once, of effects that are each there once.
-pub(crate) fn set_order(order: [u8; 6]) {
+pub(crate) fn set_order(order: Order) {
     debug_assert!(twice(&order).is_empty());
     PLACES.iter().zip(order).for_each(|(&p, v)| VALUES[p].store(v, Relaxed));
 }
@@ -630,7 +681,7 @@ pub(crate) fn light_look() -> crate::light::Look {
         torch: of(TORCH_COLOUR),
         base: who_stays(crate::watch::lucia()).or(light_base()),
         bright: light_level(),
-        order: PLACES.map(|p| crate::light::EFFECTS[usize::from(value(p)).min(5)]),
+        order: PLACES.map(|p| crate::light::EFFECTS[usize::from(value(p)).min(PLACES.len() - 1)]),
     }
 }
 
@@ -719,7 +770,7 @@ pub(crate) fn joint_light() -> bool {
 }
 
 /// In the order of light.rs' `Flash`.
-const FLASHES: [usize; 6] = [DOWNED, KILLED, PROFILE_DOWN, PROFILE_UP, LOVE_DOWN, LOVE_UP];
+const FLASHES: [usize; crate::light::Flash::ALL.len()] = [DOWNED, KILLED, PROFILE_DOWN, PROFILE_UP, LOVE_DOWN, LOVE_UP, PROFESSIONAL, HARDENED, VIOLENT, PSYCHO, IRREDEEMABLE];
 
 /// A flash for what the game marks on its screen.
 pub(crate) fn flash_light(flash: crate::light::Flash) -> bool {
@@ -769,7 +820,7 @@ pub(crate) enum Mark {
 /// What each release added or changed against the one before (0.2.5 against
 /// 0.2.4), oldest first. An ini written by an older version than the release
 /// shows the mark; a first start shows none.
-const MARKS: [(usize, Mark, &str); 78] = [
+const MARKS: [(usize, Mark, &str); 90] = [
     (GAS, Mark::Changed, "0.2.5"),
     (PLACE, Mark::Changed, "0.2.5"),
     (BOAT_GAS, Mark::Changed, "0.2.5"),
@@ -827,6 +878,18 @@ const MARKS: [(usize, Mark, &str); 78] = [
     (LOVE_DOWN, Mark::New, "0.2.5"),
     (LOVE_UP, Mark::New, "0.2.5"),
     (FLASH_LEVEL, Mark::New, "0.2.5"),
+    (PLACE_7, Mark::New, "0.2.5"),
+    (PLACE_8, Mark::New, "0.2.5"),
+    (PLACE_9, Mark::New, "0.2.5"),
+    (PLACE_10, Mark::New, "0.2.5"),
+    (PLACE_11, Mark::New, "0.2.5"),
+    (PLACE_12, Mark::New, "0.2.5"),
+    (PLACE_13, Mark::New, "0.2.5"),
+    (PROFESSIONAL, Mark::New, "0.2.5"),
+    (HARDENED, Mark::New, "0.2.5"),
+    (VIOLENT, Mark::New, "0.2.5"),
+    (PSYCHO, Mark::New, "0.2.5"),
+    (IRREDEEMABLE, Mark::New, "0.2.5"),
     (PLACE_5, Mark::New, "0.2.5"),
     (PLACE_6, Mark::New, "0.2.5"),
     (BOLT, Mark::New, "0.2.5"),
@@ -942,6 +1005,7 @@ fn read(text: &str) -> Wrote {
     // Gone in 0.2.5: the buzz at the end of the brake, a car's and a motorcycle's, and pulling
     // away as its own switch.
     let (mut end_buzz, mut abs, mut away) = ([None; 2], [false; 2], false);
+    let mut saved = [None; PLACES.len()];
     for line in text.lines().map(str::trim).filter(|l| !l.starts_with([';', '#'])) {
         let Some((key, val)) = line.split_once('=').map(|(k, v)| (k.trim(), v.trim())) else { continue };
         if key == "version" {
@@ -984,6 +1048,9 @@ fn read(text: &str) -> Wrote {
             && let Some(v) = CHOICES[i].choices.iter().position(|&c| c == val)
         {
             VALUES[i].store(v as u8, Relaxed);
+            if let Some(n) = place(i) {
+                saved[n] = Some(v as u8);
+            }
         }
     }
     // The ABS has the buzz's place: off for whoever had that off, strong where it was that.
@@ -1003,10 +1070,12 @@ fn read(text: &str) -> Wrote {
     if !others_off(RPM_LIGHT).is_empty() {
         tracing::info!("settings: full_pedal_light and rpm_light were both on; the light bar shows one, so full_pedal_light is off");
     }
-    // Written by hand, one twice: then as on the first start.
-    if !twice(&order()).is_empty() {
-        tracing::warn!("settings: light_priority_1 to 6 must each be another effect; kept the default order");
-        PLACES.iter().for_each(|&p| VALUES[p].store(CHOICES[p].default, Relaxed));
+    // Written by hand, one twice; or by a version with fewer effects.
+    if !twice(&order()).is_empty() || saved.iter().any(Option::is_none) {
+        set_order(whole(saved));
+        if saved.iter().any(Option::is_some) {
+            tracing::info!("settings: the light bar's order did not have every effect once: the others are put in");
+        }
     }
     wrote
 }
@@ -1317,7 +1386,7 @@ mod tests {
         for i in [LIGHT_BAR, LIGHT_BASE, LIGHT_GAS, LIGHT_BRAKE, RPM_LIGHT, WEAK_LIGHT, TORCH_LIGHT, POLICE_LIGHT, STARS, STORM_DARK, WATER_LIGHT] {
             VALUES[i].store(0, Relaxed);
         }
-        [HEALED, BOLT, ADRENALINE, DEATH, JASON, LUCIA, JOINT, COCAINE, DOWNED, KILLED, PROFILE_DOWN, PROFILE_UP, LOVE_DOWN, LOVE_UP].iter().for_each(|&i| VALUES[i].store(CHOICES[i].choices.len() as u8 - 1, Relaxed));
+        [HEALED, BOLT, ADRENALINE, DEATH, JASON, LUCIA, JOINT, COCAINE, DOWNED, KILLED, PROFILE_DOWN, PROFILE_UP, LOVE_DOWN, LOVE_UP, PROFESSIONAL, HARDENED, VIOLENT, PSYCHO, IRREDEEMABLE].iter().for_each(|&i| VALUES[i].store(CHOICES[i].choices.len() as u8 - 1, Relaxed));
         assert!(!any_light());
     }
 
@@ -1330,7 +1399,7 @@ mod tests {
         }
         lit();
         // The blink of the shift light only dims by default.
-        let none = Look { shift_level: 1, healed: [0; 3], who: [[0; 3]; 2], bolt: [0; 3], adrenaline: [0; 3], joint: [0; 3], cocaine: [0; 3], flash: [[0; 3]; 6], death: [0; 3], order: light_look().order, ..Look::default() };
+        let none = Look { shift_level: 1, healed: [0; 3], who: [[0; 3]; 2], bolt: [0; 3], adrenaline: [0; 3], joint: [0; 3], cocaine: [0; 3], flash: [[0; 3]; 11], death: [0; 3], order: light_look().order, ..Look::default() };
         assert_eq!(light_look(), none);
         read("gas_light_colour = green\r\nbrake_light_colour = white\r\nshift_light_colour = blue\r\nrevs_low_colour = purple\r\nrevs_high_colour = pink\r\nlightning_colour = purple\r\n");
         assert_eq!(light_look(), Look { gas: Some(PALETTE[4]), brake: Some(PALETTE[12]), shift: PALETTE[8], revs: [crate::light::dim(PALETTE[9], 70), PALETTE[1], PALETTE[11]], bolt: PALETTE[9], ..none });
@@ -1345,23 +1414,38 @@ mod tests {
 
     #[test]
     fn each_light_effect_has_one_place() {
-        use crate::light::Effect::{Adrenaline, Drive, Police, Storm, Torch, Weak};
+        use crate::light::EFFECTS;
+        use crate::light::Effect::*;
         reset();
-        let order = || light_look().order;
-        let first = [Weak, Police, Torch, Adrenaline, Drive, Storm];
-        assert_eq!(order(), first);
-        assert_eq!((super::order(), twice(&super::order())), ([0, 1, 4, 3, 5, 2], vec![]));
-        assert_eq!(twice(&[4, 1, 4, 3, 5, 3]), [PLACE_1, PLACE_3, PLACE_4, PLACE_6]);
-        assert_eq!((place(PLACE_1), place(PLACE_6), place(LIGHT_BASE)), (Some(0), Some(5), None));
-        set_order([2, 1, 4, 3, 5, 0]);
-        assert_eq!(order(), [Storm, Police, Torch, Adrenaline, Drive, Weak]);
+        let looks = || light_look().order;
+        assert_eq!((looks(), order(), twice(&order())), (EFFECTS, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], vec![]));
+        let named = |e: crate::light::Effect| LIGHTS[EFFECTS.iter().position(|&f| f == e).unwrap()];
+        assert_eq!([Dying, Weak, Torch, Joint, Drive, Water].map(named), ["dying", "low health", "flashlight", "joint and cocaine", "driving", "underwater"]);
+        // The first one that is there more than once, and all its places.
+        let mut other = order();
+        (other[3], other[7], other[9]) = (6, 6, 10);
+        assert_eq!(twice(&other), [PLACE_4, PLACE_7, PLACE_8]);
+        assert_eq!((place(PLACE_1), place(PLACE_13), place(LIGHT_BASE)), (Some(0), Some(12), None));
+        let mut other = order();
+        other.reverse();
+        set_order(other);
+        let mut back = EFFECTS;
+        back.reverse();
+        assert_eq!(looks(), back);
         let kept = text();
         reset();
-        assert_eq!(order(), first);
         read(&kept);
-        assert_eq!(order(), [Storm, Police, Torch, Adrenaline, Drive, Weak]);
-        read("light_priority_1 = flashlight\r\n");
-        assert_eq!(order(), first, "one twice: the default");
+        assert_eq!(looks(), back);
+        // One twice, and the others not there: what is there first, the others where they are by default.
+        reset();
+        read("light_priority_2 = flashlight\r\nlight_priority_3 = flashlight\r\nlight_priority_4 = nonsense\r\n");
+        assert_eq!(looks(), [Dying, Hits, Profile, Love, Who, Weak, Police, Torch, Adrenaline, Joint, Drive, Storm, Water]);
+        // A priority order from when there were six effects: the effects that preceded all six still do, the
+        // joint effect is adjacent to the adrenaline effect, and the water effect comes last.
+        reset();
+        read("light_priority_1 = adrenaline\r\nlight_priority_2 = police chase\r\nlight_priority_3 = flashlight\r\nlight_priority_4 = low health\r\nlight_priority_5 = driving\r\nlight_priority_6 = lightning\r\n");
+        assert_eq!(looks(), [Dying, Hits, Profile, Love, Who, Adrenaline, Joint, Police, Torch, Weak, Drive, Storm, Water]);
+        reset();
         // On from the start, and there is something to see.
         assert_eq!((weak_light(), torch_light(), rpm_light(), pedal_light(), police_light(), stars(), healed_light() && bolt_light() && adrenaline_light() && death_light()), (Some(40), true, 3, 0, true, true, true));
         assert_eq!(light_look().base, Some([0; 3]), "dark while there is nothing");
@@ -1385,9 +1469,9 @@ mod tests {
             "revs_low_colour = yellow", "revs_low_brightness = 70%", "revs_middle_colour = orange", "revs_high_colour = red", "shift_light_blink = light",
             "low_health_light = under 40%", "low_health_colour = red", "police_light = on", "police_first_colour = red", "police_second_colour = blue",
             "flashlight_light = on", "flashlight_colour = white", "light_bar_colour = off", "wanted_stars = on", "boat_light = off", "plane_light = off", "helicopter_light = off",
-            "healed_colour = green", "jason_colour = sky blue", "lucia_colour = magenta", "character_colour_stays = off", "lightning_colour = white", "adrenaline_colour = yellow", "joint_colour = green", "cocaine_colour = white", "downed_colour = yellow", "killed_colour = red", "profile_down_colour = purple", "profile_up_colour = yellow", "relationship_down_colour = dark red", "relationship_up_colour = pink", "flash_brightness = 100%", "death_colour = red",
-            "light_priority_1 = low health", "light_priority_2 = police chase", "light_priority_3 = flashlight", "light_priority_4 = adrenaline",
-            "light_priority_5 = driving", "light_priority_6 = lightning", "light_bar_brightness = 100%", "storm_dark = on",
+            "healed_colour = green", "jason_colour = sky blue", "lucia_colour = magenta", "character_colour_stays = off", "lightning_colour = white", "adrenaline_colour = yellow", "joint_colour = green", "cocaine_colour = white", "downed_colour = yellow", "killed_colour = red", "profile_down_colour = purple", "profile_up_colour = yellow", "relationship_down_colour = grey-blue", "relationship_up_colour = pink", "flash_brightness = 100%", "death_colour = red",
+            "light_priority_1 = dying", "light_priority_2 = hits", "light_priority_3 = criminal profile", "light_priority_4 = relationship",
+            "light_priority_5 = character switch", "light_priority_6 = low health", "light_priority_7 = police chase", "light_priority_8 = flashlight", "light_priority_9 = adrenaline", "light_priority_10 = joint and cocaine", "light_priority_11 = driving", "light_priority_12 = lightning", "light_priority_13 = underwater", "professional_colour = yellow", "hardened_colour = orange", "violent_colour = purple", "psycho_colour = white", "irredeemable_colour = grey-blue", "light_bar_brightness = 100%", "storm_dark = on",
             "underwater_light = on", "underwater_colour = cyan", "underwater_swimming = off", "underwater_boat = off",
             // Its page is the third row of the menu, so that whoever does not want it finds the switch.
             "light_bar = on",
@@ -1540,7 +1624,7 @@ mod tests {
     #[test]
     fn new_and_changed_wait_until_seen() {
         let now = || (0..CHOICES.len()).filter(|&i| mark(i).is_some()).collect::<Vec<_>>();
-        let all = vec![GAS, PLACE, GRIP, PEDALS, BIKE_STRENGTH, BIKE_BRAKE, BIKE_ABS, BOAT_GAS, GYM_STRENGTH, PLANE_ENGINE, HELI_UP, HELI_DOWN, REV_LIMIT, BIKE_REV_LIMIT, INFLATABLE, KAYAK, BIKE_BRAKE_FROM, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, JASON, LUCIA, STAYS, JOINT, COCAINE, DOWNED, KILLED, PROFILE_DOWN, PROFILE_UP, LOVE_DOWN, LOVE_UP, FLASH_LEVEL, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, LOW_LEVEL, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT];
+        let all = vec![GAS, PLACE, GRIP, PEDALS, BIKE_STRENGTH, BIKE_BRAKE, BIKE_ABS, BOAT_GAS, GYM_STRENGTH, PLANE_ENGINE, HELI_UP, HELI_DOWN, REV_LIMIT, BIKE_REV_LIMIT, INFLATABLE, KAYAK, BIKE_BRAKE_FROM, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, JASON, LUCIA, STAYS, JOINT, COCAINE, DOWNED, KILLED, PROFILE_DOWN, PROFILE_UP, LOVE_DOWN, LOVE_UP, FLASH_LEVEL, PLACE_7, PLACE_8, PLACE_9, PLACE_10, PLACE_11, PLACE_12, PLACE_13, PROFESSIONAL, HARDENED, VIOLENT, PSYCHO, IRREDEEMABLE, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, LOW_LEVEL, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT];
         let sorted = |mut v: Vec<usize>| { v.sort(); v };
         // A first start: nothing is marked, and the file says what wrote it.
         as_if_loaded(None);
@@ -1558,9 +1642,9 @@ mod tests {
         // Seen ones stay seen after saving; the others stay marked, the version now 0.2.5.
         assert!(see(GAS) && !see(GAS) && see(PEDAL_LIGHT));
         let kept = text();
-        assert!(kept.contains("\r\nunseen = abs_pulse, menu_place, motorcycle_throttle, brake_free_travel, bicycle_pedals, motorcycle_strength, motorcycle_brake, motorcycle_abs_pulse, boat_throttle, boat_engine_buzz, gym_strength, plane_engine_buzz, helicopter_up, helicopter_down, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatables, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button, boat_light, healed_colour, light_priority_5, light_priority_6, lightning_colour, adrenaline_colour, death_colour, light_bar_brightness, storm_dark, plane_light, helicopter_light, throttle_r2_colour, throttle_l2_colour, beacon_colour, underwater_light, underwater_colour, underwater_swimming, underwater_boat, parachute_lines, parachute_jolt, kayak, motorcycle_brake_free_travel, revs_low_brightness, jason_colour, lucia_colour, character_colour_stays, joint_colour, cocaine_colour, downed_colour, killed_colour, profile_down_colour, profile_up_colour, relationship_down_colour, relationship_up_colour, flash_brightness\r\n"), "{kept}");
+        assert!(kept.contains("\r\nunseen = abs_pulse, menu_place, motorcycle_throttle, brake_free_travel, bicycle_pedals, motorcycle_strength, motorcycle_brake, motorcycle_abs_pulse, boat_throttle, boat_engine_buzz, gym_strength, plane_engine_buzz, helicopter_up, helicopter_down, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatables, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button, boat_light, healed_colour, light_priority_5, light_priority_6, lightning_colour, adrenaline_colour, death_colour, light_bar_brightness, storm_dark, plane_light, helicopter_light, throttle_r2_colour, throttle_l2_colour, beacon_colour, underwater_light, underwater_colour, underwater_swimming, underwater_boat, parachute_lines, parachute_jolt, kayak, motorcycle_brake_free_travel, revs_low_brightness, jason_colour, lucia_colour, character_colour_stays, joint_colour, cocaine_colour, downed_colour, killed_colour, profile_down_colour, profile_up_colour, relationship_down_colour, relationship_up_colour, flash_brightness, light_priority_7, light_priority_8, light_priority_9, light_priority_10, light_priority_11, light_priority_12, light_priority_13, professional_colour, hardened_colour, violent_colour, psycho_colour, irredeemable_colour\r\n"), "{kept}");
         as_if_saved_and_loaded();
-        assert_eq!(now(), sorted(vec![PLACE, GRIP, PEDALS, BIKE_STRENGTH, BIKE_BRAKE, BIKE_ABS, BOAT_GAS, GYM_STRENGTH, PLANE_ENGINE, HELI_UP, HELI_DOWN, REV_LIMIT, BIKE_REV_LIMIT, INFLATABLE, KAYAK, BIKE_BRAKE_FROM, CHECK_UPDATES, RPM_LIGHT, JASON, LUCIA, STAYS, JOINT, COCAINE, DOWNED, KILLED, PROFILE_DOWN, PROFILE_UP, LOVE_DOWN, LOVE_UP, FLASH_LEVEL, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, LOW_LEVEL, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT]));
+        assert_eq!(now(), sorted(vec![PLACE, GRIP, PEDALS, BIKE_STRENGTH, BIKE_BRAKE, BIKE_ABS, BOAT_GAS, GYM_STRENGTH, PLANE_ENGINE, HELI_UP, HELI_DOWN, REV_LIMIT, BIKE_REV_LIMIT, INFLATABLE, KAYAK, BIKE_BRAKE_FROM, CHECK_UPDATES, RPM_LIGHT, JASON, LUCIA, STAYS, JOINT, COCAINE, DOWNED, KILLED, PROFILE_DOWN, PROFILE_UP, LOVE_DOWN, LOVE_UP, FLASH_LEVEL, PLACE_7, PLACE_8, PLACE_9, PLACE_10, PLACE_11, PLACE_12, PLACE_13, PROFESSIONAL, HARDENED, VIOLENT, PSYCHO, IRREDEEMABLE, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, LOW_LEVEL, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT]));
         assert_eq!(marked(GAS), Some(Mark::Changed), "seen, still what it is");
         // Written by this version: only what it lists; unknown and unmarked keys are nothing.
         as_if_loaded(Some("version = 0.2.5\r\nunseen = throttle, brake, nonsense\r\n"));

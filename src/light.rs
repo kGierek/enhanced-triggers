@@ -95,28 +95,56 @@ pub(crate) const PALETTE: [[u8; 3]; 15] = [
     [255, 0, 255],
     [255, 30, 120],
     [220, 220, 220],
-    [90, 0, 0],
+    [70, 110, 170],
     [0; 3],
 ];
 
 /// What the light bar can show; the first that has something to show does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Effect {
-    /// Low health.
+    /// The player's last heartbeats.
+    Dying,
+    /// People shot down or killed by the player.
+    Hits,
+    /// The Criminal Profile, and the relationship.
+    Profile,
+    Love,
+    /// The player switches to Jason or Lucia.
+    Who,
+    /// Low health, and healed.
     Weak,
     Police,
-    /// Lightning in the sky.
-    Storm,
-    /// An adrenaline shot works.
-    Adrenaline,
     /// The flashlight is on.
     Torch,
+    /// An adrenaline shot works.
+    Adrenaline,
+    /// A joint, or cocaine, until it works.
+    Joint,
     /// Full gas or brake, or the engine's speed.
     Drive,
+    /// Lightning in the sky.
+    Storm,
+    /// The player is in the water: this is the bar's colour without an effect, so nothing of lower
+    /// priority is shown there.
+    Water,
 }
 
 /// In the order of settings.rs' `LIGHTS`.
-pub(crate) const EFFECTS: [Effect; 6] = [Effect::Weak, Effect::Police, Effect::Storm, Effect::Adrenaline, Effect::Torch, Effect::Drive];
+pub(crate) const EFFECTS: [Effect; 13] = [
+    Effect::Dying,
+    Effect::Hits,
+    Effect::Profile,
+    Effect::Love,
+    Effect::Who,
+    Effect::Weak,
+    Effect::Police,
+    Effect::Torch,
+    Effect::Adrenaline,
+    Effect::Joint,
+    Effect::Drive,
+    Effect::Storm,
+    Effect::Water,
+];
 
 /// Each half as a chase begins (ms): 2.9 flashes a second, still under the 3 that can harm.
 pub(crate) const QUICK: u64 = 170;
@@ -125,7 +153,7 @@ pub(crate) const QUICK: u64 = 170;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Alert {
     Weak,
-    /// The player is dead: the last heartbeats, then dark. Takes priority over everything else.
+    /// The player is dead: the last heartbeats, then dark.
     Death,
     /// Back at half the health.
     Healed,
@@ -154,6 +182,9 @@ impl Alert {
     /// What `effect` has to show now.
     pub fn of(effect: Effect, seen: Seen) -> Option<Alert> {
         match effect {
+            Effect::Dying => seen.dead.then_some(Alert::Death),
+            Effect::Hits | Effect::Profile | Effect::Love => seen.flash.filter(|f| f.1.effect() == effect).map(|(n, flash, long)| Alert::Flash(n, flash, long)),
+            Effect::Who => seen.who.map(|(lucia, over)| Alert::Who(lucia, over)),
             Effect::Weak if seen.healed => Some(Alert::Healed),
             Effect::Weak => seen.weak.then_some(Alert::Weak),
             Effect::Police => match seen.police {
@@ -163,11 +194,12 @@ impl Alert {
                 Police::Search => Some(Alert::Search),
             },
             Effect::Storm => seen.bolt.map(|(which, strong)| Alert::Bolt(which, strong)),
-            Effect::Adrenaline if seen.joint.is_some() && !seen.adrenaline => seen.joint.map(Alert::Joint),
-            Effect::Adrenaline if seen.cocaine && !seen.adrenaline => Some(Alert::Cocaine),
             Effect::Adrenaline => seen.adrenaline.then_some(Alert::Adrenaline),
+            // Until it works: the adrenaline's then.
+            Effect::Joint if seen.adrenaline => None,
+            Effect::Joint => seen.joint.map(Alert::Joint).or(seen.cocaine.then_some(Alert::Cocaine)),
             Effect::Torch => seen.torch.then_some(Alert::Torch),
-            Effect::Drive => None,
+            Effect::Drive | Effect::Water => None,
         }
     }
 
@@ -246,6 +278,36 @@ pub(crate) enum Flash {
     /// Jason and Lucia's relationship: the broken heart, or the pink one.
     LoveDown,
     LoveUp,
+    /// The Criminal Profile is another one now, each with a devil of its own colour.
+    Professional,
+    Hardened,
+    Violent,
+    Psycho,
+    Irredeemable,
+}
+
+impl Flash {
+    pub const ALL: [Flash; 11] = [
+        Flash::Down,
+        Flash::Killed,
+        Flash::ProfileDown,
+        Flash::ProfileUp,
+        Flash::LoveDown,
+        Flash::LoveUp,
+        Flash::Professional,
+        Flash::Hardened,
+        Flash::Violent,
+        Flash::Psycho,
+        Flash::Irredeemable,
+    ];
+
+    pub fn effect(self) -> Effect {
+        match self {
+            Flash::Down | Flash::Killed => Effect::Hits,
+            Flash::LoveDown | Flash::LoveUp => Effect::Love,
+            _ => Effect::Profile,
+        }
+    }
 }
 
 /// How long such a one lasts (ms); and a long one, for a whole level: three in a row.
@@ -325,7 +387,7 @@ pub(crate) struct Look {
     pub weak: [u8; 3],
     pub healed: [u8; 3],
     /// By [`Flash`].
-    pub flash: [[u8; 3]; 6],
+    pub flash: [[u8; 3]; Flash::ALL.len()],
     /// The colours of Jason and Lucia, shown when the player switches to them.
     pub who: [[u8; 3]; 2],
     pub bolt: [u8; 3],
@@ -341,12 +403,12 @@ pub(crate) struct Look {
     /// The bar's brightness in percent, whatever it shows (see [`dim`]).
     pub bright: u8,
     /// What comes first.
-    pub order: [Effect; 6],
+    pub order: [Effect; EFFECTS.len()],
 }
 
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [dim(PALETTE[2], 70), PALETTE[1], RED], weak: RED, healed: PALETTE[4], joint: PALETTE[4], cocaine: PALETTE[12], flash: [PALETTE[2], RED, PALETTE[9], PALETTE[2], PALETTE[13], PALETTE[11]], who: [PALETTE[7], PALETTE[10]], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: EFFECTS }
+        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [dim(PALETTE[2], 70), PALETTE[1], RED], weak: RED, healed: PALETTE[4], joint: PALETTE[4], cocaine: PALETTE[12], flash: [PALETTE[2], RED, PALETTE[9], PALETTE[2], PALETTE[13], PALETTE[11], PALETTE[2], PALETTE[1], PALETTE[9], PALETTE[12], PALETTE[13]], who: [PALETTE[7], PALETTE[10]], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: EFFECTS }
     }
 }
 

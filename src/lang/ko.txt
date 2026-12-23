@@ -196,7 +196,6 @@ A motorcycle's engine held at its redline with the gas down. = 가속 페달을 
 Full gas or brake: light bar blinks = 풀 가속 또는 풀 브레이크: 라이트 바 깜빡임
 Check for updates = 업데이트 확인
 At start-up, asks GitHub once whether a newer version is out. If so, a short notice is shown in the game. = 시작할 때 GitHub에 새 버전이 있는지 한 번 확인합니다. 있으면 게임 안에 짧은 알림이 표시됩니다.
-Enhanced Triggers {} is available (installed {}) = Enhanced Triggers {} 출시 (설치됨 {})
 NEW = 신규
 CHANGED = 변경
 New default: {} = 새 기본값: {}

@@ -196,7 +196,6 @@ A motorcycle's engine held at its redline with the gas down. = Двигун мо
 Full gas or brake: light bar blinks = Повний газ/гальмо: блимання
 Check for updates = Перевіряти оновлення
 At start-up, asks GitHub once whether a newer version is out. If so, a short notice is shown in the game. = Під час запуску один раз питає GitHub, чи є новіша версія. Якщо так, у грі з'явиться коротке сповіщення.
-Enhanced Triggers {} is available (installed {}) = Доступна версія Enhanced Triggers {} (встановлено: {})
 NEW = НОВЕ
 CHANGED = ЗМІНЕНО
 New default: {} = Нове типове значення: {}
