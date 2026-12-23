@@ -153,16 +153,19 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         Style::Off => return [Some(FREE); 2],
         Style::Enhanced => {}
     }
-    // Craft paddled by hand: each has its own option; off keeps the game's behaviour.
-    // A resistance on both triggers; or, in the inflatables, R2 pulses while held, as the water is
-    // pushed. Not with a weapon in hand or in the pause menu (the triggers are free there).
-    let paddled = now.in_vehicle && !now.paused && !matches!(now.titles[1], Some(Trigger::Weapon { .. } | Trigger::Vibration { .. }));
+    // Craft paddled by hand: each has its own option; off keeps the game's behaviour (the game's own
+    // effects, as the layer may send none). A resistance on both triggers; or, in the inflatables, R2
+    // pulses while held, as the water is pushed. Not with a gun that is aimed or firing, nor in the
+    // pause menu (the triggers are free there).
+    let aims = t::weapon_profile(now.group).is_some() && now.titles[0].is_some_and(|e| matches!(e, Trigger::MultiFeedback(_)) && !t::is_vehicle_brake(e));
+    let paddled = now.in_vehicle && !now.paused && !aims && !matches!(now.titles[1], Some(Trigger::Weapon { .. } | Trigger::Vibration { .. }));
     if paddled && (now.kayak || now.inflatable) {
+        let own = now.titles.map(|title| title.map(t::encode));
         return match if now.kayak { options.kayak } else { options.inflatable } {
-            0 => [None; 2],
+            0 => own,
             level @ 1..=4 => [Some(t::encode(t::paddle(level))); 2],
-            level if now.pulls[1] > 20 => [None, Some(t::encode(t::buzz(t::PADDLE, level - 3)))],
-            _ => [None, Some(FREE)],
+            level if now.pulls[1] > 20 => [own[0], Some(t::encode(t::buzz(t::PADDLE, level - 3)))],
+            _ => [own[0], Some(FREE)],
         };
     }
     // The title has let go of both there. With an effect of its own it only hangs for a
@@ -333,7 +336,7 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         }
         // The PS5 speed limiter's notch on a car's R2, where R2 is a pedal.
         let pedal = t::throttle(options).map(t::encode);
-        if now.in_vehicle && now.kind == Kind::Other && (idle(&raw[1]) || raw[1] == pedal)
+        if now.in_vehicle && now.kind == Kind::Other && now.titles[1] != Some(t::STARTING) && (idle(&raw[1]) || raw[1] == pedal)
             && let Some(notch) = t::notch(t::throttle(options), options)
         {
             raw[1] = Some(t::encode(if now.kickdown && options.kickdown > 0 { t::kickdown(options.kickdown) } else { notch }));
@@ -347,7 +350,7 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
             raw[0] = Some(t::encode(pedal));
         }
         // L2 driving a car backwards: a notch too, if chosen.
-        if !braking && options.reverse && now.in_vehicle && now.kind == Kind::Other && (idle(&raw[0]) || raw[0] == pedal)
+        if !braking && options.reverse && now.in_vehicle && now.kind == Kind::Other && now.titles[0] != Some(t::STARTING) && (idle(&raw[0]) || raw[0] == pedal)
             && let Some(notch) = t::notch(t::throttle(options), Options { notch: options.reverse_notch, notch_zone: options.reverse_zone, ..options })
         {
             raw[0] = Some(t::encode(notch));
@@ -1174,22 +1177,29 @@ mod tests {
         // own, whatever the boats' lever is.
         let push = |position, strength| [Some(t::encode(Trigger::Feedback { position, strength })); 2];
         let levels = [push(5, 1), push(1, 1), push(1, 3), push(1, 5)];
+        let game = [BRAKE, NOTCH].map(|title| Some(t::encode(title)));
         assert_eq!([canoe, float].map(enhanced), [levels[0]; 2], "light from half by default");
         for (level, both) in (1..).zip(levels) {
             let (one, other) = (Options { kayak: level, inflatable: 0, ..made() }, Options { inflatable: level, kayak: 0, ..made() });
-            assert_eq!((wanted(&canoe, Style::Enhanced, one), wanted(&float, Style::Enhanced, one)), (both, [None; 2]));
-            assert_eq!((wanted(&canoe, Style::Enhanced, other), wanted(&float, Style::Enhanced, other)), ([None; 2], both));
+            assert_eq!((wanted(&canoe, Style::Enhanced, one), wanted(&float, Style::Enhanced, one)), (both, game));
+            assert_eq!((wanted(&canoe, Style::Enhanced, other), wanted(&float, Style::Enhanced, other)), (game, both));
         }
+        let off = Options { kayak: 0, inflatable: 0, ..made() };
+        assert_eq!(wanted(&Now { titles: [None; 2], ..canoe }, Style::Enhanced, off), [None; 2]);
         // The inflatables' buzz: R2 held throbs, let go it is free; L2 the game's.
         let throb = |level, now: &Now| wanted(now, Style::Enhanced, Options { inflatable: level, ..made() });
-        assert_eq!([5, 6].map(|level| throb(level, &float)), [2, 3].map(|n| [None, Some(t::encode(t::buzz(t::PADDLE, n)))]));
-        assert_eq!(throb(5, &Now { pulls: [0; 2], ..float }), [None, Some(FREE)]);
+        assert_eq!([5, 6].map(|level| throb(level, &float)), [2, 3].map(|n| [game[0], Some(t::encode(t::buzz(t::PADDLE, n)))]));
+        assert_eq!(throb(5, &Now { pulls: [0; 2], ..float }), [game[0], Some(FREE)]);
         // A weapon there: as in any boat.
         let gun = Trigger::Weapon { start: 2, end: 6, strength: 3 };
         let armed = Now { titles: [Some(AIM), Some(gun)], ..boat };
-        for now in [Now { kayak: true, ..armed }, Now { inflatable: true, ..armed }] {
-            assert_eq!(wanted(&now, Style::Enhanced, Options { kayak: 4, inflatable: 5, ..made() }), enhanced(armed));
+        // Also between two shots, when the title lets R2 go but L2 aims.
+        let between = Now { titles: [Some(AIM), Some(Trigger::Off)], group: t::group::SHOTGUN, pulls: [255, 200], ..boat };
+        for (now, as_boat) in [armed, between].into_iter().flat_map(|now| [(Now { kayak: true, ..now }, now), (Now { inflatable: true, ..now }, now)]) {
+            assert_eq!(wanted(&now, Style::Enhanced, Options { kayak: 4, inflatable: 5, ..made() }), enhanced(as_boat));
         }
+        // With no gun in hand such an effect on L2 is the kayak's own: the option goes over it.
+        assert_eq!(enhanced(Now { titles: [Some(AIM), Some(Trigger::Off)], ..canoe }), levels[0]);
         let o = made();
         let r2 = wanted(&Now { airboat: true, ..boat }, Style::Enhanced, o)[1];
         assert_eq!(r2, Some(t::encode(t::long_lever(o.boat_throttle).unwrap())));

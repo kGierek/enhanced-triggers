@@ -2002,10 +2002,10 @@ mod tests {
             assert_eq!(colours(&sent(&mut out, 6000, 6300, |ms| fly(ms, Some(Throttle), [255, 0])), c).last(), Some(&[200, 0, 0]), "{len}");
             let r = colours(&sent(&mut out, 6300, 9000, |ms| fly(ms, Some(Throttle), [0, 0])), c);
             assert!(r.last() == Some(&[0; 3]) && r.len() > 10, "{len}: {r:?}");
-            // The beacon: a flash every 1.2 seconds, dark in between.
+            // The beacon: a flash a second, dark in between.
             let r = sent(&mut out, 10_000, 16_000, |ms| fly(ms, Some(Beacon), [0, 255]));
             let rises: Vec<_> = r.iter().filter(|(_, r)| light_of(r, c) == Some([240, 0, 0])).map(|(ms, _)| *ms).collect();
-            assert!(rises.len() == 5 && rises.windows(2).all(|w| (1190..=1215).contains(&(w[1] - w[0]))), "{len}: {rises:?}");
+            assert!(rises.len() == 6 && rises.windows(2).all(|w| (990..=1015).contains(&(w[1] - w[0]))), "{len}: {rises:?}");
             // Another mod's bar.
             assert!(sent(&mut lit_pad(id, len, c), 0, 3000, |ms| By { owner: Some("DualSense+"), ..fly(ms, Some(Beacon), [0, 255]) }).is_empty(), "{len}");
         }

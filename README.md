@@ -41,7 +41,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Fishing:** the rod pulls back harder the further you wind up, a light tremble is a nibble and a strong jolt is the bite, the fish jerks L2 when you hook it, and cutting the line gives two snips
 - **Free when it should be:** no resistance in the weapon wheel, the pause menu's map or the petrol station's menu, and the car-starting minigame keeps the game's own triggers
 - **Everything is optional:** each effect can be switched off, and the menu's first row gives both triggers back to the game or leaves them free; weapons, cars, motorcycles and the gym each have their own strength, and so do most vibrations
-- **Menu for keyboard and controller:** 5 colour themes, adjustable size, position and background; long pages tell you there are more options below, and options that do nothing with your other settings are dimmed and tell you what they need
+- **Menu for keyboard and controller:** 5 colour themes, adjustable size, position and background; long pages tell you there are more options below, and an option that needs another one is dimmed until that is on, and tells you which
 - **Update check:** a short notice in the game when a newer version is out (one request to GitHub at start-up; can be turned off)
 - **17 languages:** English, Spanish, Portuguese (Brazil), French, German, Italian, Polish, Czech, Hungarian, Ukrainian, Russian, Turkish, Arabic, Simplified Chinese, Japanese, Korean and Hindi
 

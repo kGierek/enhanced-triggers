@@ -80,7 +80,7 @@ pub(crate) fn rate(hash: u32) -> Option<u8> {
 
 /// So many gaps between rounds tell the pace; the last [`GAPS`] count.
 const ENOUGH: usize = 6;
-const GAPS: usize = 12;
+const GAPS: usize = 16;
 
 /// Counts the rounds of the weapon in hand. The game fires a round only on a frame, so fewer frames
 /// mean fewer rounds: in an in-game log at 32 frames per second, the Vatra fires 12 rounds per second
@@ -94,6 +94,11 @@ struct Meter {
     last: Option<u32>,
     gaps: [u32; GAPS],
     n: usize,
+    /// Frames since the last round, and in each of the gaps (for the log).
+    since: u32,
+    frames: [u32; GAPS],
+    /// What the gaps come to, and the pace that the buzz has.
+    told: Option<f32>,
     rate: Option<u8>,
     /// What the others came to.
     known: Vec<(u32, u8)>,
@@ -106,29 +111,48 @@ impl Meter {
             let mut known = std::mem::take(&mut self.known);
             known.retain(|k| k.0 != self.weapon);
             known.extend(self.rate.map(|rate| (self.weapon, rate)));
-            let rate = known.iter().find(|k| k.0 == weapon).map(|k| k.1);
+            let rate = known.iter().find(|k| k.0 == weapon).map(|k| k.1).or(listed(weapon));
             *self = Self { weapon, rate, known, ..Self::default() };
         }
         let round = shot && !self.was;
         self.was = shot;
+        self.since += 1;
         if !held {
             self.last = None;
+            // The gaps are whole frames, so what they come to is never quite steady. The buzz
+            // changes between two bursts only, and then not for a trifle.
+            if let Some(told) = self.told.filter(|told| self.rate.is_some_and(|was| (told - f32::from(was)).abs() > 0.8)) {
+                self.rate = Some(told.round() as u8);
+            }
         } else if round {
             let at = timer();
             // A longer one is a pause: the magazine was empty.
             if let Some(gap) = self.last.map(|last| at.wrapping_sub(last)).filter(|gap| (20..=450).contains(gap)) {
                 self.gaps[self.n % GAPS] = gap;
+                self.frames[self.n % GAPS] = self.since;
                 self.n += 1;
                 let n = self.n.min(GAPS);
-                let rate = n as f32 * 1000.0 / self.gaps[..n].iter().sum::<u32>() as f32;
-                // Kept unless it is clearly another: the gaps are whole frames.
-                if n >= ENOUGH && self.rate.is_none_or(|was| (rate - f32::from(was)).abs() > 0.8) {
-                    self.rate = Some(rate.round() as u8);
+                let told = n as f32 * 1000.0 / self.gaps[..n].iter().sum::<u32>() as f32;
+                if n >= ENOUGH {
+                    self.told = Some(told);
+                    // Far off, it changes at once.
+                    if self.rate.is_none_or(|was| (told - f32::from(was)).abs() > 2.5) {
+                        self.rate = Some(told.round() as u8);
+                    }
                 }
             }
             self.last = Some(at);
         }
+        if round {
+            self.since = 0;
+        }
         self.rate
+    }
+
+    /// Frames from one round to the next.
+    fn apart(&self) -> f32 {
+        let n = self.n.min(GAPS);
+        self.frames[..n].iter().sum::<u32>() as f32 / n.max(1) as f32
     }
 }
 
@@ -147,7 +171,7 @@ fn count(api: &Api, weapon: u32, shot: bool) {
         && *lines < 100
     {
         *lines += 1;
-        tracing::info!("weapon: {weapon:#010x} fires {rate} rounds a second{}", was.or(listed(weapon)).map_or(String::new(), |r| format!(" (before: {r})")));
+        tracing::info!("weapon: {weapon:#010x} fires {rate} rounds a second, one every {:.1} frames{}", meter.apart(), was.map_or(String::new(), |r| format!(" (before: {r})")));
     }
 }
 
@@ -209,8 +233,14 @@ mod tests {
     /// A gun as the game's: a round with the first frame once `gap` ms are over since the last,
     /// `pace` the game's time in percent. The rounds a second it fired and what the meter said.
     fn fired(meter: &mut Meter, weapon: u32, gap: f64, frame: f64, pace: f64, rounds: usize) -> (f64, Option<u8>) {
-        let (mut now, mut last, mut left, mut n) = (1000.0, -1e9, rounds, 0u32);
-        let (mut first, mut end, mut said) = (0.0, 0.0, None);
+        let (real, said, _) = burst(meter, weapon, gap, frame, pace, rounds, 0);
+        (real, said)
+    }
+
+    /// Also how often the pace changed while R2 was held; `n`: another run of the same.
+    fn burst(meter: &mut Meter, weapon: u32, gap: f64, frame: f64, pace: f64, rounds: usize, mut n: u32) -> (f64, Option<u8>, usize) {
+        let (mut now, mut last, mut left) = (1000.0, -1e9, rounds);
+        let (mut first, mut end, mut said, mut changes) = (0.0, 0.0, meter.step(weapon, false, false, || unreachable!()), 0);
         while left > 0 {
             // Frames are never quite even.
             n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -222,10 +252,11 @@ mod tests {
                 }
                 (last, end, left) = (now, now, left - 1);
             }
-            said = meter.step(weapon, shot, true, || now as u32);
+            let is = meter.step(weapon, shot, true, || now as u32);
+            changes += usize::from(is != said);
+            said = is;
         }
-        meter.step(weapon, false, false, || unreachable!());
-        ((rounds - 1) as f64 * 1000.0 / (end - first), said)
+        ((rounds - 1) as f64 * 1000.0 / (end - first), meter.step(weapon, false, false, || unreachable!()), changes)
     }
 
     #[test]
@@ -247,6 +278,27 @@ mod tests {
             let (_, said) = fired(&mut Meter::default(), 1, gap, 31.0, 1.0, 30);
             assert!(rate.contains(&said.unwrap()), "{gap}: {said:?}");
         }
+        // How many frames that is, for the log.
+        let mut meter = Meter::default();
+        fired(&mut meter, 1, 98.0, 31.0, 1.0, 30);
+        assert!((3.5..=4.0).contains(&meter.apart()), "{}", meter.apart());
+    }
+
+    /// Between two whole numbers of frames the gaps are now the one, now the other: the buzz
+    /// stays as it is while R2 is held.
+    #[test]
+    fn the_buzz_does_not_waver() {
+        for (gap, fps) in [(63.5, 32.0), (59.5, 34.0), (57.0, 35.0), (97.0, 31.0), (85.0, 47.0), (63.5, 60.0)] {
+            let mut meter = Meter::default();
+            let run = |meter: &mut Meter, n| burst(meter, 1, gap, 1000.0 / fps, 1.0, 30, n);
+            run(&mut meter, 7);
+            let changes: usize = (0..200).map(|n| run(&mut meter, n * 7919).2).sum();
+            assert!(changes <= 6, "{gap} ms at {fps} fps: {changes} in 200 bursts");
+        }
+        // From the list, the Vatra's 15 come down to its 12 in the first burst, and only once.
+        let mut meter = Meter::default();
+        let (_, said, changes) = burst(&mut meter, 0x5EA6_E528, 63.5, 31.0, 1.0, 20, 0);
+        assert!(changes <= 1 && (11..=13).contains(&said.unwrap()), "{changes}, {said:?}");
     }
 
     #[test]

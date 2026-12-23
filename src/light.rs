@@ -343,8 +343,8 @@ pub(crate) fn throttle(pulled: [f32; 2], top: usize, colours: [[u8; 3]; 2], unde
     (share != [0.0; 2]).then(|| rgb.map(|v| v.round() as u8))
 }
 
-/// From one flash of the beacon to the next (ms): fifty a minute, as on an aircraft.
-pub(crate) const TURN: u64 = 1200;
+/// From one flash of the beacon to the next (ms): one a second, as the menu says.
+pub(crate) const TURN: u64 = 1000;
 
 /// The beacon `ms` after it was turned on, over what the bar shows without it.
 pub(crate) fn beacon(rgb: [u8; 3], under: [u8; 3], ms: u64) -> [u8; 3] {
@@ -663,11 +663,11 @@ mod tests {
     }
 
     #[test]
-    fn the_beacon_flashes_fifty_times_a_minute() {
+    fn the_beacon_flashes_once_a_second() {
         let at = |ms| beacon([200, 0, 0], [0; 3], ms)[0];
         let rises: Vec<_> = (0..12_000).step_by(20).filter(|&ms| at(ms) == 200 && (ms == 0 || at(ms - 20) == 0)).collect();
-        assert_eq!(rises, (0..10).map(|i| i * 1200).collect::<Vec<_>>());
-        assert_eq!((at(500), at(1100)), (0, 0));
+        assert_eq!(rises, (0..12).map(|i| i * 1000).collect::<Vec<_>>());
+        assert_eq!((at(500), at(900)), (0, 0));
     }
 
     #[test]
