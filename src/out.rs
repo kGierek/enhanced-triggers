@@ -160,10 +160,25 @@ const GONE: Bytes = [!0; 11];
 /// How often a trigger had lost ours.
 static LOST: AtomicU32 = AtomicU32::new(0);
 
+/// Logs what would be on the triggers under a parachute without the line effect: a resistance was
+/// observed there with the lines off, and its source is not yet known.
+fn tell_chute(now: &feel::Now) {
+    static TOLD: Mutex<(u32, [Option<Bytes>; 2])> = Mutex::new((0, [None; 2]));
+    let without = feel::wanted(&feel::Now { chute: false, opens: false, ..*now }, crate::trigger::Style::Enhanced, crate::settings::options());
+    let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
+    if told.0 < 40 && (told.0 == 0 || told.1 != without) {
+        *told = (told.0 + 1, without);
+        tracing::info!("parachute: without its lines L2 and R2 would have {without:02x?}; the game asks for {:?}, weapon {:#010x}, gym {}, hit {}, fishing {}, refuel {}", now.titles, now.hash, now.gym.is_some(), now.hit, now.fishing.is_some(), now.refuel);
+    }
+}
+
 impl By {
     fn live(at: Instant) -> By {
         let now = crate::now();
         let want = feel::wanted(&now, crate::settings::style(), crate::settings::options());
+        if now.chute {
+            tell_chute(&now);
+        }
         let engine = crate::telemetry::engine();
         let (flown, craft) = light::craft(&now, engine, crate::ride::speed_share(), crate::settings::craft_light(&now));
         let rev = light::rev(&now, engine, crate::settings::rpm_light()).or(flown);

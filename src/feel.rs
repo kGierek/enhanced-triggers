@@ -194,14 +194,14 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
             _ => now.titles.map(|title| title.map(t::encode)),
         };
     }
-    // Under a parachute the title gives the triggers nothing. L1 opens no weapon wheel there.
+    // Under a parachute L2 and R2 act as its lines and nothing else: with the lines off both triggers
+    // are free, whatever other effect would apply (a resistance was observed there with the option
+    // off). L1 does not open the weapon wheel there.
     if now.chute && !now.in_vehicle {
         if now.opens && options.chute_jolt > 0 {
             return [Some(t::encode(t::canopy(options.chute_jolt))); 2];
         }
-        if let Some(line) = t::line(options.chute) {
-            return [Some(t::encode(line)); 2];
-        }
+        return [Some(t::line(options.chute).map_or(FREE, t::encode)); 2];
     }
     // The tank is full: the nozzle shuts off with a knock.
     if now.shut_off && !now.in_vehicle && (options.refuel > 0 || options.refuel_lever > 0) {
@@ -1297,6 +1297,10 @@ mod tests {
         assert_eq!(get(Now { paused: true, opens: true, ..hangs }, o), free);
         assert_eq!(get(Now { opens: true, ..hangs }, Options { chute: 0, chute_jolt: 0, ..o }), free);
         assert_eq!(get(hangs, Options { chute: 0, ..o }), free);
+        let asked = Now { titles: [Some(Trigger::Feedback { position: 2, strength: 4 }); 2], ..hangs };
+        assert_eq!(get(asked, Options { chute: 0, ..o }), free, "off is off, whatever the title asks");
+        assert_eq!(get(Now { group: t::group::SMG, ..asked }, Options { chute: 0, ..o }), free);
+        assert_eq!(get(asked, o), lines[0]);
         let car = Now { in_vehicle: true, titles: [Some(BRAKE), Some(NOTCH)], ..Now::default() };
         assert_eq!(get(Now { chute: true, opens: true, ..car }, o), get(car, o));
         assert_eq!(wanted(&hangs, Style::Off, o), free);

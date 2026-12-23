@@ -110,7 +110,7 @@ pub(crate) fn poll(api: &Api, driving: bool) {
     static TOLD: Mutex<Told> = Mutex::new(Told { lines: 0, openings: 0, speeds: Vec::new(), done: false, seen: 0, had: [(0, [0; 2]); 5], said: (0, [[0; 2]; 2]) });
     let o = crate::settings::options();
     let mut canopy = CANOPY.lock().unwrap_or_else(|e| e.into_inner());
-    if driving || o.chute == 0 && o.chute_jolt == 0 || !api.has(STATE) {
+    if driving || !api.has(STATE) {
         if canopy.state != -1 {
             *canopy = Canopy::new();
         }
