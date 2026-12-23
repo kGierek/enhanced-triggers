@@ -159,7 +159,7 @@ impl Alert {
                 Police::Search => Some(Alert::Search),
             },
             Effect::Storm => seen.bolt.map(|(which, strong)| Alert::Bolt(which, strong)),
-            Effect::Adrenaline if seen.joint.is_some() => seen.joint.map(Alert::Joint),
+            Effect::Adrenaline if seen.joint.is_some() && !seen.adrenaline => seen.joint.map(Alert::Joint),
             Effect::Adrenaline if seen.cocaine && !seen.adrenaline => Some(Alert::Cocaine),
             Effect::Adrenaline => seen.adrenaline.then_some(Alert::Adrenaline),
             Effect::Torch => seen.torch.then_some(Alert::Torch),

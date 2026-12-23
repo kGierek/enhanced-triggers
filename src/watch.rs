@@ -258,18 +258,21 @@ fn switched(was: Option<bool>, now: u32) -> (Option<bool>, bool) {
 }
 
 /// (ped) -> the state of the ped's interaction with an item (u32). The states of a joint, in the
-/// order observed in game; the last one is `smoke_joint_discard`, the names of the others are unknown.
+/// order observed in game. Without `smoke_joint_discard` (0x79EEBF15), in which the joint is thrown away.
 const ITEM_STATE: u64 = 0x390A_1492_955C_235D;
-const JOINT: [u32; 6] = [0x6130_5CC2, 0x0EE3_098C, 0x1AF2_1F22, 0xB7FA_B75E, 0x88C6_7AC9, 0x79EE_BF15];
+const JOINT: [u32; 5] = [0x6130_5CC2, 0x0EE3_098C, 0x1AF2_1F22, 0xB7FA_B75E, 0x88C6_7AC9];
 /// Cocaine, from the same log: it works about 3 s after this begins.
 const COCAINE: u32 = 0x14E9_486F;
 static TAKES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// (ped) -> whether the ped is under the influence of a drug.
+const HIGH: u64 = 0x9E8C_9020_C250_ADBF;
+static WAS_HIGH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static SMOKED_AT: AtomicU64 = AtomicU64::new(0);
 
-/// How far a joint's colour has given way `ms` after it was last smoked, in tenths: in the last 2
-/// of its 10 s. None: over.
+/// How far a joint's colour has given way `ms` after it was last smoked, in tenths: in the last
+/// second of 1.5 s. None: over.
 pub(crate) fn joint_over(ms: u64) -> Option<u8> {
-    (ms < 10_000).then(|| (ms.saturating_sub(8000) / 200) as u8)
+    (ms < 1500).then(|| (ms.saturating_sub(500) / 100) as u8)
 }
 
 /// How long the healing is shown (ms), and when it was done.
@@ -465,9 +468,19 @@ pub(crate) fn poll(api: &Api) {
             tracing::info!("light bar: he smokes a joint");
         }
     }
-    let works = shot && ask(DEPLETION, &[a, b]).is_some_and(|v| (0.0..0.75).contains(&f32::from_bits(v as u32)));
+    let stamina = shot && ask(DEPLETION, &[a, b]).is_some_and(|v| (0.0..0.75).contains(&f32::from_bits(v as u32)));
+    // A joint or cocaine: the game itself reports that the player is under the influence of a drug.
+    let high = shot && ask(HIGH, &[a, b]).is_some_and(|v| v & 0xFF != 0);
+    if high != WAS_HIGH.swap(high, Relaxed) {
+        tracing::info!("light bar: he is {}", if high { "high" } else { "no longer high" });
+    }
+    let works = stamina || high;
+    if works && !JOINT.contains(&item) {
+        // It works: the joint's own colour does not come back after it.
+        SMOKED_AT.store(0, Relaxed);
+    }
     if works != ADRENALINE.swap(works, Relaxed) {
-        tracing::info!("light bar: the adrenaline shot {}", if works { "works" } else { "is over" });
+        tracing::info!("light bar: the boost {}", if works { "works" } else { "is over" });
     }
     let dead = death && ask(IS_DEAD, &[a, b]).is_some_and(|v| v & 0xFF == 1);
     if dead != DEAD.swap(dead, Relaxed) {

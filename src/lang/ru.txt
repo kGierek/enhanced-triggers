@@ -281,7 +281,6 @@ Health = Здоровье
 Lightning: colour = Молнии: цвет
 With each flash of lightning in the sky the bar flashes and fades. Off: it does not. = С каждой молнией в небе панель вспыхивает и гаснет. Выкл.: не вспыхивает.
 Adrenaline: colour = Адреналин: цвет
-Shown for as long as an adrenaline shot works. Off: nothing is shown. = Светится, пока действует адреналин. Выкл.: ничего.
 Death: heartbeat colour = Смерть: цвет сердцебиения
 Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown. = Три последних удара сердца, когда персонаж умирает, каждый слабее предыдущего. Выкл.: ничего.
 Weather = Погода

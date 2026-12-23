@@ -273,7 +273,7 @@ pub(crate) const CHOICES: [Choice; 118] = [
     choice("light_priority_5", "5th place", LIGHTS, 5, "Left / right: browse the effects. Enter or X: put this one here. The bar shows the highest one that is active."),
     choice("light_priority_6", "6th place", LIGHTS, 2, "Left / right: browse the effects. Enter or X: put this one here. The bar shows the highest one that is active."),
     choice("lightning_colour", "Lightning: colour", BOLT_NAMES, 0, "With each flash of lightning in the sky the bar flashes and fades. Off: it does not."),
-    choice("adrenaline_colour", "Adrenaline: colour", COLOUR_NAMES, 2, "Shown for as long as an adrenaline shot works. Off: nothing is shown."),
+    choice("adrenaline_colour", "Adrenaline: colour", COLOUR_NAMES, 2, "Shown for as long as an adrenaline shot, cocaine or a joint works. Off: nothing is shown."),
     choice("death_colour", "Death: heartbeat colour", COLOUR_NAMES, 0, "Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown."),
     choice("light_bar_brightness", "Brightness", LEVELS, 20, "How bright the light bar is, with an effect or without one. 0%: always dark."),
     choice("storm_dark", "Storm: bar goes dark", SWITCH, 1, "While there is lightning in the sky the default colour goes dark, so the flashes stand out. It is back 20 seconds after the last one."),
@@ -295,7 +295,7 @@ pub(crate) const CHOICES: [Choice; 118] = [
     choice("jason_colour", "Switch to Jason: colour", COLOUR_NAMES, 7, "Shown for a moment when you switch to this character, or load a game with it. Off: nothing is shown."),
     choice("lucia_colour", "Switch to Lucia: colour", COLOUR_NAMES, 11, "Shown for a moment when you switch to this character, or load a game with it. Off: nothing is shown."),
     choice("character_colour_stays", "Keep the colour", SWITCH, 0, "The character's colour stays, in place of the default colour. Every other effect goes before it."),
-    choice("joint_colour", "Joint: colour", COLOUR_NAMES, 4, "Shown while you smoke a joint and for 10 seconds after it. Off: nothing is shown."),
+    choice("joint_colour", "Joint: colour", COLOUR_NAMES, 4, "Shown while you smoke it, until it works. Off: nothing is shown."),
     choice("cocaine_colour", "Cocaine: colour", COLOUR_NAMES, 12, "Shown while you take it, until the adrenaline sets in. Off: nothing is shown."),
 ];
 

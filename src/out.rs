@@ -2351,7 +2351,7 @@ mod tests {
             ("healed", &|ms| idle(ms, Seen { healed: ms % 3000 < 1500, ..Seen::default() })),
             ("death", &|ms| idle(ms, Seen { dead: true, ..Seen::default() })),
             ("cocaine", &|ms| idle(ms, Seen { cocaine: ms % 9000 < 6500, adrenaline: ms % 9000 >= 3000, ..Seen::default() })),
-            ("a joint", &|ms| idle(ms, Seen { joint: crate::watch::joint_over(ms % 13_000), ..Seen::default() })),
+            ("a joint", &|ms| idle(ms, Seen { joint: crate::watch::joint_over(ms % 4_000), ..Seen::default() })),
             ("switched", &|ms| idle(ms, Seen { who: light::who_over(ms % 5000).map(|over| (ms % 10_000 < 5000, over)), ..Seen::default() })),
             ("adrenaline", &|ms| idle(ms, Seen { adrenaline: true, ..Seen::default() })),
             ("full gas", &full),

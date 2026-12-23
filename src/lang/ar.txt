@@ -281,7 +281,6 @@ Health = الصحة
 Lightning: colour = البرق: اللون
 With each flash of lightning in the sky the bar flashes and fades. Off: it does not. = مع كل برق في السماء يومض الشريط ثم يخفت. إيقاف: لا يومض.
 Adrenaline: colour = الأدرينالين: اللون
-Shown for as long as an adrenaline shot works. Off: nothing is shown. = يظهر طوال مدة مفعول حقنة الأدرينالين. إيقاف: لا يظهر شيء.
 Death: heartbeat colour = الموت: لون نبض القلب
 Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown. = ثلاث نبضات أخيرة عند موت شخصيتك، كل واحدة أخفت من سابقتها. إيقاف: لا يظهر شيء.
 Weather = الطقس

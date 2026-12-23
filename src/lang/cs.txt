@@ -281,7 +281,6 @@ Health = Zdraví
 Lightning: colour = Blesky: barva
 With each flash of lightning in the sky the bar flashes and fades. Off: it does not. = S každým bleskem na nebi lišta blikne a pohasne. Vyp.: neblikne.
 Adrenaline: colour = Adrenalin: barva
-Shown for as long as an adrenaline shot works. Off: nothing is shown. = Ukazuje se, dokud působí dávka adrenalinu. Vyp.: neukáže se nic.
 Death: heartbeat colour = Smrt: barva tlukotu srdce
 Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown. = Tři poslední údery srdce, když postava umírá, každý slabší než předchozí. Vyp.: neukáže se nic.
 Weather = Počasí

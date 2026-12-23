@@ -281,7 +281,6 @@ Health = Salud
 Lightning: colour = Relámpagos: color
 With each flash of lightning in the sky the bar flashes and fades. Off: it does not. = Con cada relámpago en el cielo la barra destella y se desvanece. No: no destella.
 Adrenaline: colour = Adrenalina: color
-Shown for as long as an adrenaline shot works. Off: nothing is shown. = Se muestra mientras dura el efecto de la adrenalina. No: no se muestra nada.
 Death: heartbeat colour = Muerte: color del latido
 Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown. = Tres últimos latidos cuando muere tu personaje, cada uno más débil que el anterior. No: no se muestra nada.
 Weather = Clima
