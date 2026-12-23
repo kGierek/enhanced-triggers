@@ -40,6 +40,9 @@ pub(crate) struct Seen {
     pub police: Police,
     pub torch: bool,
     pub weak: bool,
+    /// The wanted stars (0 to 6), and whether the police search for the player.
+    pub stars: u8,
+    pub lost: bool,
 }
 
 /// `was`: as it was last read; `evasion` None: the layer cannot tell.
@@ -70,12 +73,14 @@ const BEGINS: u64 = 8 * crate::light::QUICK;
 /// When it last began.
 static BEGAN_AT: AtomicU64 = AtomicU64::new(0);
 
-/// Bits: 1 and 2 the police (1 see, 2 search, 3 only reported), 4 the flashlight, 8 weak; when it was read (ms).
+/// Bits: 1 and 2 the police (1 see, 2 search, 3 only reported), 4 the flashlight, 8 weak, from 16 on
+/// the stars; when it was read (ms).
 static SEEN: AtomicU8 = AtomicU8::new(0);
 static READ_AT: AtomicU64 = AtomicU64::new(0);
 
 fn unpack(bits: u8) -> Seen {
-    Seen { police: match bits & 3 { 1 => Police::See, 2 => Police::Search, 3 => Police::Reported, _ => Police::None }, torch: bits & 4 != 0, weak: bits & 8 != 0 }
+    let police = match bits & 3 { 1 => Police::See, 2 => Police::Search, 3 => Police::Reported, _ => Police::None };
+    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, stars: bits >> 4, lost: police == Police::Search }
 }
 
 fn ticks() -> u64 {
@@ -100,6 +105,8 @@ pub(crate) fn now() -> Seen {
         },
         torch: seen.torch && settings::torch_light(),
         weak: seen.weak && settings::weak_light().is_some(),
+        stars: if settings::stars() { seen.stars } else { 0 },
+        lost: seen.lost,
     }
 }
 
@@ -107,7 +114,7 @@ pub(crate) fn now() -> Seen {
 pub(crate) fn poll(api: &Api) {
     /// Lines said.
     static SAID: Mutex<u32> = Mutex::new(0);
-    let (chase, torch, limit) = (settings::police_light(), settings::torch_light(), settings::weak_light());
+    let (chase, torch, limit) = (settings::police_light() || settings::stars(), settings::torch_light(), settings::weak_light());
     let at = ticks();
     if !(chase || torch || limit.is_some()) || at.saturating_sub(READ_AT.load(Relaxed)) < 100 || !api.has(PLAYER_PED_ID) {
         return;
@@ -128,6 +135,7 @@ pub(crate) fn poll(api: &Api) {
             BEGAN_AT.store(at, Relaxed);
         }
         bits |= match now { Police::None | Police::Begins => 0, Police::See => 1, Police::Search => 2, Police::Reported => 3 };
+        bits |= if (1..=6).contains(&wanted) { (wanted as u8) << 4 } else { 0 };
     }
     if torch && ask(FLASHLIGHT, &[a, b]).is_some_and(|v| v & 0xFF == 1) {
         bits |= 4;
@@ -144,7 +152,7 @@ pub(crate) fn poll(api: &Api) {
     if bits != was && *said < 200 {
         *said += 1;
         let now = unpack(bits);
-        tracing::info!("light bar: police {:?}, flashlight {}, low health {}", now.police, now.torch, now.weak);
+        tracing::info!("light bar: police {:?}, {} stars, flashlight {}, low health {}", now.police, now.stars, now.torch, now.weak);
     }
 }
 

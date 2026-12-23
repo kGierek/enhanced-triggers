@@ -23,6 +23,8 @@ use crate::loader::{import, redirect};
 
 const R2: u8 = 4;
 const L2: u8 = 8;
+/// A report's second flags: it sets the player lights.
+const LEDS: u8 = 0x10;
 /// The longest report to a DualSense (Bluetooth).
 const LONGEST: usize = 547;
 
@@ -73,6 +75,15 @@ fn seal(r: &mut [u8], c: usize) {
 /// The light bar colour report `r` sets, if it sets one.
 fn light_of(r: &[u8], c: usize) -> Option<[u8; 3]> {
     (r.len() >= c + 47 && r[c + 1] & 0x04 != 0).then(|| r[c + 44..c + 47].try_into().unwrap())
+}
+
+/// The player lights in a report long enough for them.
+fn put_leds(r: &mut [u8], c: usize, leds: u8) {
+    if r.len() >= c + 47 {
+        r[c + 1] |= LEDS;
+        r[c + 43] = leds;
+        seal(r, c);
+    }
 }
 
 /// Another colour in a report that sets one; nothing else of it changes.
@@ -156,6 +167,11 @@ struct Out {
     alert: Option<(light::Alert, Instant, bool)>,
     /// One waits to be shown (see [`light::APART`]), the driving's colour still on.
     waits: bool,
+    /// The player lights as the layer last set them (0: never), ours while the pad has
+    /// them, and since when the stars are shown so.
+    leds_theirs: u8,
+    leds: Option<u8>,
+    stars: Option<(u8, bool, Instant)>,
     /// The colour last chosen for the bar.
     chosen: Option<[u8; 3]>,
     /// The end's own report went to the pad.
@@ -185,6 +201,9 @@ impl Out {
             changed: None,
             alert: None,
             waits: false,
+            leds_theirs: 0,
+            leds: None,
+            stars: None,
             chosen: None,
             bye: false,
         }
@@ -326,6 +345,36 @@ impl Out {
         }
         let blink = self.blinking(by);
         self.light_in(r, c, blink);
+        if r.len() >= c + 47 && r[c + 1] & LEDS != 0 {
+            self.leds_theirs = r[c + 43];
+            self.leds = self.starry(by);
+            if let Some(leds) = self.leds {
+                put_leds(r, c, leds);
+            }
+        }
+    }
+
+    /// The player lights as `by` has them; None: the layer's own.
+    fn starry(&mut self, by: &By) -> Option<u8> {
+        let seen = by.seen;
+        if self.own == 0 || by.owner.is_some() || by.now.paused || seen.stars == 0 {
+            self.stars = None;
+            return None;
+        }
+        let since = match self.stars {
+            Some((n, lost, since)) if (n, lost) == (seen.stars, seen.lost) => since,
+            _ => by.at,
+        };
+        self.stars = Some((seen.stars, seen.lost, since));
+        Some(light::stars(seen.stars, seen.lost, by.at.saturating_duration_since(since)))
+    }
+
+    /// The player lights a report of our own must carry, as [`Out::light_due`].
+    fn leds_due(&self, ours: Option<u8>) -> Option<u8> {
+        match ours {
+            Some(leds) => (self.leds != Some(leds)).then_some(leds),
+            None => self.leds.map(|_| self.leds_theirs),
+        }
     }
 
     /// The layer's light bar colour.
@@ -529,7 +578,9 @@ impl Out {
         let blink = self.blinking(by);
         let light = self.light_due(blink);
         let triggers = (0..2).any(|i| self.has[i].unwrap_or(FREE) != to[i]);
-        if !triggers && light.is_none() {
+        let starry = self.starry(by);
+        let leds = self.leds_due(starry).filter(|_| common(&self.last).is_some_and(|c| self.last.len() >= c + 47));
+        if !triggers && light.is_none() && leds.is_none() {
             self.late = None;
             return None;
         }
@@ -546,8 +597,12 @@ impl Out {
             self.has = to.map(Some);
             self.again(to, true, light)
         } else {
-            self.light_only(light?, true)
+            self.light_only(light, true)
         };
+        if let Some(leds) = leds {
+            self.leds = starry;
+            put_leds(&mut r, common(&self.last).unwrap_or(1), leds);
+        }
         if light.is_some() && self.assumed && !std::mem::replace(&mut self.set_up, true) {
             // As VODKA and Linux do it once: the pad lets go of the bar, dark for a moment.
             let c = common(&r).unwrap_or(1);
@@ -589,15 +644,15 @@ impl Out {
     /// flag for the triggers or the other lights, so the pad leaves them as they are. With
     /// `motors` the rumble's own flags stay as the layer has them: without them the pad
     /// stops a rumble at once. Not as the mod leaves: nothing old is started again then.
-    fn light_only(&self, rgb: [u8; 3], motors: bool) -> Vec<u8> {
+    fn light_only(&self, rgb: Option<[u8; 3]>, motors: bool) -> Vec<u8> {
         let mut r = self.last.clone();
         let c = common(&r).unwrap_or(1);
         r[c] &= if motors { 3 } else { 0 };
-        r[c + 1] = 0x04;
+        r[c + 1] = if rgb.is_some() { 0x04 } else { 0 };
         if let Some(flags) = r.get_mut(c + 38) {
             *flags &= if motors { !0x03 } else { !0x07 };
         }
-        if r.len() >= c + 47 {
+        if let Some(rgb) = rgb.filter(|_| r.len() >= c + 47) {
             r[c + 44..c + 47].copy_from_slice(&rgb);
         }
         seal(&mut r, c);
@@ -613,10 +668,25 @@ impl Out {
         }
         let light = self.light_due(None);
         if self.has.iter().any(|h| h.is_some_and(|b| b != FREE)) {
-            Some(self.again([FREE; 2], false, light))
+            Some(self.with_leds(self.again([FREE; 2], false, light)))
         } else {
-            light.map(|rgb| self.light_only(rgb, false))
+            self.lights_back()
         }
+    }
+
+    /// The layer's own colour and player lights, where the pad has ours; None: it has not.
+    fn lights_back(&self) -> Option<Vec<u8>> {
+        let light = self.light_due(None);
+        (light.is_some() || self.leds.is_some()).then(|| self.with_leds(self.light_only(light, false)))
+    }
+
+    /// `r` with the layer's own player lights, where the pad has ours.
+    fn with_leds(&self, mut r: Vec<u8>) -> Vec<u8> {
+        if let Some(leds) = self.leds_due(None) {
+            let c = common(&r).unwrap_or(1);
+            put_leds(&mut r, c, leds);
+        }
+        r
     }
 
     /// The pad has the farewell.
@@ -624,6 +694,7 @@ impl Out {
         self.has = self.has.map(|h| h.map(|_| FREE));
         self.shown = self.theirs.or(self.shown);
         (self.blink, self.alert, self.waits) = (None, None, false);
+        self.leds = None;
     }
 
     /// The program ends, with the lock held: the report to end with, once (None: it had
@@ -652,7 +723,8 @@ impl Out {
     fn last_word(&mut self) -> Option<Vec<u8>> {
         let r = match self.bye {
             false => self.farewell(),
-            true => self.light_due(None).filter(|_| self.own != 0 && !self.last.is_empty()).map(|rgb| self.light_only(rgb, false)),
+            true if self.own != 0 && !self.last.is_empty() => self.lights_back(),
+            true => None,
         };
         self.said_bye();
         r
@@ -677,6 +749,9 @@ impl Out {
         if light_of(r, c).is_some() {
             self.shown = self.theirs.map(|t| t.map(|v| !v));
         }
+        if r[c + 1] & LEDS != 0 {
+            self.leds = Some(!0);
+        }
         if triggers(r, c) != [None; 2] {
             self.has = [Some([!0; 11]); 2];
         }
@@ -689,6 +764,7 @@ impl Out {
         // The light bar's colours stay: the layer's comes back on the next handle.
         (self.own, self.layer, self.asked, self.has, self.pid) = (0, 0, [FREE; 2], [None; 2], 0);
         self.set_up = false;
+        self.leds = self.leds.map(|_| !0);
     }
 }
 
@@ -1577,6 +1653,59 @@ mod tests {
         assert!(sent(&mut out, 0, 1000, |ms| By { look, owner: Some("DualSense+"), ..let_go(full(ms)) }).is_empty());
     }
 
+    /// The wanted stars on the player lights, apart from the bar; the layer's come back.
+    #[test]
+    fn the_stars_are_on_the_player_lights() {
+        use crate::watch::Seen;
+        let _one = serial();
+        let leds = |r: &[u8], c: usize| (r[c + 1] & LEDS != 0).then(|| r[c + 43] & 0x1F);
+        let stars = |ms, stars, lost| By { seen: Seen { stars, lost, ..Seen::default() }, ..let_go(full(ms)) };
+        for (id, len, c) in SIZES {
+            let mut out = lit_pad(id, len, c);
+            // The layer's own light 1, in its first report.
+            let mut r = lit(id, len, c);
+            r[c + 43] = 0x04;
+            out.take(&mut r, c, &stars(0, 0, false));
+            assert_eq!(leds(&r, c), Some(4), "{len}: as it is");
+            assert!(sent(&mut out, 0, 1000, |ms| stars(ms, 0, false)).is_empty());
+            let r = sent(&mut out, 1000, 3000, |ms| stars(ms, 3, false));
+            assert_eq!(r.len(), 1, "{len}: once");
+            let one = &r[0].1;
+            assert_eq!((leds(one, c), light_of(one, c), one[c + 1], one[c] & 0x0C), (Some(7), None, LEDS, 0), "{len}: nothing else in it");
+            if c == 3 {
+                assert_eq!(one[74..78], crc32(&[&[0xA2], &one[..74]]).to_le_bytes());
+            }
+            // The layer's report meanwhile: the stars in it.
+            let mut r = lit(id, len, c);
+            r[c + 43] = 0x04;
+            out.take(&mut r, c, &stars(3000, 3, false));
+            assert_eq!((leds(&r, c), light_of(&r, c)), (Some(7), Some([10, 20, 30])), "{len}");
+            // Lost: all blink, once a second.
+            let r = sent(&mut out, 3010, 5000, |ms| stars(ms, 3, true));
+            assert_eq!(r.iter().map(|(_, r)| leds(r, c).unwrap()).collect::<Vec<_>>(), [0, 7, 0], "{len}");
+            // The mod would leave now: the layer's again.
+            assert_eq!(leds(&out.farewell().unwrap(), c), Some(4), "{len}");
+            let r = sent(&mut out, 5000, 6000, |ms| stars(ms, 0, false));
+            assert_eq!((r.len(), leds(&r[0].1, c)), (1, Some(4)), "{len}: over");
+            assert!(out.farewell().is_none(), "{len}");
+            // Lost on the way: sent again.
+            let r = sent(&mut out, 6000, 6100, |ms| stars(ms, 5, false));
+            out.lost(&r[0].1);
+            let r = sent(&mut out, 6100, 6200, |ms| stars(ms, 5, false));
+            assert_eq!((r.len(), leds(&r[0].1, c)), (1, Some(31)), "{len}");
+            // Beside the bar's own effect.
+            let mut out = lit_pad(id, len, c);
+            let r = sent(&mut out, 0, 100, |ms| By { seen: Seen { torch: true, stars: 2, ..Seen::default() }, ..stars(ms, 0, false) });
+            assert_eq!((r.len(), leds(&r[0].1, c), light_of(&r[0].1, c)), (1, Some(3), Some(light::PALETTE[12])), "{len}");
+        }
+        // A report too short for the lights, another mod's bar, the pause: nothing.
+        let mut out = with(vec![2; 40]);
+        assert!(sent(&mut out, 0, 1000, |ms| stars(ms, 3, false)).is_empty());
+        let mut out = lit_pad(2, 64, 1);
+        assert!(sent(&mut out, 0, 1000, |ms| By { owner: Some("DualSense+"), ..stars(ms, 3, false) }).is_empty());
+        assert!(sent(&mut out, 1000, 2000, |ms| By { now: feel::Now { paused: true, ..full(0).now }, ..stars(ms, 3, false) }).is_empty());
+    }
+
     /// The police: two colours in turn, slower while they search; the player's order.
     #[test]
     fn the_first_effect_with_something_to_show_is_shown() {
@@ -1585,7 +1714,7 @@ mod tests {
         let _one = serial();
         let (red, blue, white, dark) = (light::RED, light::PALETTE[8], light::PALETTE[12], [0; 3]);
         let idle = |ms| let_go(full(ms));
-        let see = |ms| By { seen: Seen { police: Police::See, torch: true, weak: false }, ..idle(ms) };
+        let see = |ms| By { seen: Seen { police: Police::See, torch: true, ..Seen::default() }, ..idle(ms) };
         let search = |ms| By { seen: Seen { police: Police::Search, ..Seen::default() }, ..idle(ms) };
         let torch = |ms| By { seen: Seen { torch: true, ..Seen::default() }, ..idle(ms) };
         for (id, len, c) in SIZES {
@@ -1635,7 +1764,7 @@ mod tests {
         assert!(sent(&mut out, 0, 1000, |ms| By { owner: Some("DualSense+"), ..see(ms) }).is_empty());
         // Low health: a pulse, in few reports.
         let mut out = lit_pad(2, 64, 1);
-        let r = sent(&mut out, 0, 1600, |ms| By { seen: Seen { weak: true, police: Police::See, torch: true }, ..idle(ms) });
+        let r = sent(&mut out, 0, 1600, |ms| By { seen: Seen { weak: true, police: Police::See, torch: true, ..Seen::default() }, ..idle(ms) });
         assert!((10..=21).contains(&r.len()) && light_of(&r[0].1, 1) == Some(red) && r.iter().any(|(_, r)| light_of(r, 1) == Some([26, 0, 0])), "{}", r.len());
     }
 

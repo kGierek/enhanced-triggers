@@ -227,6 +227,18 @@ pub(crate) fn tint(t: f32, revs: [[u8; 3]; 3]) -> [u8; 3] {
     std::array::from_fn(|c| (a.1[c] + (b.1[c] - a.1[c]) * k).round() as u8)
 }
 
+/// The five player lights for `stars` (1 to 6), from the left; `since` they are shown so.
+/// Six are all five, the middle one blinking; `lost`: all blink, as the game's do. The
+/// top bit but two (0x20): at once, not faded in.
+pub(crate) fn stars(stars: u8, lost: bool, since: Duration) -> u8 {
+    let dark = since.as_millis() / 500 % 2 == 1;
+    0x20 | match (stars, dark) {
+        (_, true) if lost => 0,
+        (6.., true) => 0x1B,
+        (n, _) => (1 << n.min(5)) - 1,
+    }
+}
+
 /// How long each half of the blink lasts: 2 a second at full gas, 2.2 at full brake.
 pub(crate) fn half(p: Pedal) -> Duration {
     Duration::from_millis(if p == Pedal::Gas { 250 } else { 225 })
@@ -352,6 +364,14 @@ mod tests {
         assert_eq!((of(0.0), of(0.45), of(0.72), of(0.92), of(1.0)), ([0, 60, 0], [0, 200, 0], [220, 150, 0], RED, RED));
         let other = [PALETTE[8], PALETTE[9], PALETTE[12]];
         assert_eq!((tint(0.0, other), tint(0.72, other), tint(1.0, other)), ([0, 0, 60], PALETTE[9], PALETTE[12]));
+    }
+
+    #[test]
+    fn six_stars_on_five_lights() {
+        let at = |n, lost, ms| stars(n, lost, Duration::from_millis(ms)) & 0x1F;
+        assert_eq!([1, 2, 3, 4, 5, 6].map(|n| at(n, false, 0)), [1, 3, 7, 15, 31, 31]);
+        assert_eq!([1, 2, 3, 4, 5, 6].map(|n| at(n, false, 500)), [1, 3, 7, 15, 31, 27]);
+        assert_eq!((at(3, true, 499), at(3, true, 500), at(6, true, 600), at(6, true, 1000)), (7, 0, 0, 31));
     }
 
     #[test]

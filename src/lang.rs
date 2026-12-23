@@ -208,6 +208,8 @@ pub(crate) const LATER: &[&str] = &[
     "under 30%",
     "under 40%",
     "Default colour",
+    "Wanted stars: small lights",
+    "The five small white lights under the touchpad show the stars; with six, the middle one blinks. All blink while the police have lost you.",
     "lime",
     "mint",
     "sky blue",
