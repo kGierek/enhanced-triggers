@@ -122,6 +122,8 @@ pub(crate) struct Now {
     pub revs: bool,
     /// An automatic weapon the title sends no burst for fires now (the K17).
     pub fires: bool,
+    /// How fast the game's time runs, in percent (0: not known, as 100).
+    pub pace: u8,
     /// The player is loading: a speargun's band pulled back.
     pub loading: bool,
     /// In the kayak (a gentle push from half), in the airboat (one long lever).
@@ -414,6 +416,12 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
             raw = [Some(FREE); 2];
         }
     }
+    // Slow motion: fewer rounds a second, and so the buzz while it fires.
+    if (now.fires || matches!(now.titles[1], Some(Trigger::Vibration { .. })))
+        && let Some(r2) = raw[1].as_mut().filter(|r| r[0] == 0x26)
+    {
+        r2[9] = crate::pace::slowed(r2[9], now.pace);
+    }
     // The minigame that starts a car is the title's alone: it is played by feel.
     if now.titles[1] == Some(t::HOTWIRE) {
         raw = now.titles.map(|title| title.map(t::encode));
@@ -551,6 +559,21 @@ mod tests {
         // Top speed keeps its own buzz: the rev limiter is not felt in the top gear.
         let top = Now { launch: false, limit: true, ..go };
         assert_eq!(wanted(&top, Style::Enhanced, o)[1], Some(t::encode(t::LIMIT)));
+    }
+
+    /// In slow motion the buzz of a firing weapon slows down, and nothing else changes.
+    #[test]
+    fn the_burst_slows_with_the_time() {
+        let burst = Trigger::Vibration { position: 0, amplitude: 4, frequency: 14 };
+        let smg = Now { titles: [None, Some(burst)], group: t::group::SMG, ..Now::default() };
+        let at = |pace| enhanced(Now { pace, ..smg })[1].unwrap();
+        let (full, slow) = (at(100), at(30));
+        assert_eq!((full, at(0)[9]), (at(0), full[9]));
+        assert_eq!((full[0], slow[9]), (0x26, crate::pace::slowed(full[9], 30)));
+        assert!(slow[9] < full[9] && slow[..9] == full[..9]);
+        let pull = Trigger::Weapon { start: 2, end: 5, strength: 4 };
+        let aimed = |pace| enhanced(Now { titles: [None, Some(pull)], pace, ..smg });
+        assert_eq!(aimed(30), aimed(100));
     }
 
     /// The K17 fires on while R2 is held: an SMG's pull and burst, a pistol's aim.

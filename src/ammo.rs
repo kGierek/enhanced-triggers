@@ -23,10 +23,10 @@ pub(crate) fn loading() -> bool {
 }
 
 /// The K17 in hand fires now: a round within the last 250 ms, more than the gap between
-/// its rounds even when frames are slow.
+/// its rounds even when frames are slow; longer in slow motion.
 pub(crate) fn fires(hash: u32) -> bool {
     hash == crate::trigger::K17
-        && unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() }.saturating_sub(FIRED_AT.load(Relaxed)) < 250
+        && unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() }.saturating_sub(FIRED_AT.load(Relaxed)) < 25_000 / u64::from(crate::pace::now().max(10))
 }
 const AMMO_TYPE: u64 = 0xCD94_608B_8015_2C74;
 const AMMO_BY_TYPE: u64 = 0xAA86_B93E_C62D_DFCE;

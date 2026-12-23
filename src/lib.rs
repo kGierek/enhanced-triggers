@@ -16,6 +16,7 @@ mod loader;
 mod menu;
 mod out;
 mod models;
+mod pace;
 mod pad;
 mod ride;
 mod settings;
@@ -210,6 +211,7 @@ unsafe extern "C" fn script() {
             let (weapon, gun) = title::gun();
             let part = cost::Timed::start(cost::Site::Ammo);
             ammo::poll(api, weapon, gun);
+            pace::poll(api, gun);
             drop(part);
             let part = cost::Timed::start(cost::Site::Ride);
             ride::poll(api, title::driving());

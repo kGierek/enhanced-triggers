@@ -480,6 +480,7 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
         inflatable: in_vehicle && crate::ride::hull().2,
         fires: crate::ammo::fires(HASH.load(Relaxed)),
         loading: crate::ammo::loading(),
+        pace: crate::pace::now(),
         ..Now::default()
     }
 }
