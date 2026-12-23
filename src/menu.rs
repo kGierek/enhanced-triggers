@@ -22,7 +22,11 @@ const ON_AGAIN: &str = "On again: {}";
 const NEEDS: &str = "Does nothing until this is on: {}";
 /// The same where one has to be set to something, by what that is.
 const NEEDS_AS: &str = "Does nothing until a row above is set to: {}";
-const PUT_HERE: &str = "Enter or X: put it here. The two change places.";
+/// Of the light bar's order, as it is to be saved: the places that have the same effect.
+const TWICE: &str = "Not saved, the same effect: {}";
+const SAVED: &str = "Saved.";
+/// Under the help there, while the order shown is not the one in use.
+const NOT_YET: &str = "Not saved yet.";
 /// Under the help of a choice marked as changed, while it is looked at.
 const NEW_DEFAULT: &str = "New default: {}";
 
@@ -210,8 +214,8 @@ struct Menu {
     lent: Option<(usize, settings::Off)>,
     /// Reset was pressed once: the next press does it.
     sure: bool,
-    /// The light bar's order: the effect looked at for a place, not put there yet.
-    pick: Option<(usize, u8)>,
+    /// The light bar's order as it is shown on its page and not saved yet; None: as it is.
+    draft: Option<[u8; 6]>,
     /// A pad direction held: since when it repeats.
     repeat: Option<(u32, Instant)>,
     /// An arrow key held, as `repeat`; None once ViceHook tells its repeats itself.
@@ -240,7 +244,7 @@ const CLOSED: Menu = Menu {
     said_of: Vec::new(),
     lent: None,
     sure: false,
-    pick: None,
+    draft: None,
     repeat: None,
     key_repeat: None,
     on: None,
@@ -258,6 +262,7 @@ impl Menu {
     }
 
     fn go(&mut self, page: Page) {
+        self.draft = None;
         let from = std::mem::replace(&mut self.page, page);
         if from == Page::Main {
             self.main_sel = self.sel;
@@ -279,6 +284,7 @@ impl Menu {
 
     fn close(&mut self) {
         self.open = false;
+        self.draft = None;
         (self.repeat, self.key_repeat) = (None, None);
         self.land(Instant::now());
         if std::mem::take(&mut self.dirty) {
@@ -296,7 +302,6 @@ impl Menu {
         }
         self.say("", &[]);
         let sure = std::mem::take(&mut self.sure);
-        let pick = self.pick.take();
         let lent = self.lent.take();
         let rows = self.rows();
         self.sel = self.sel.min(rows.len() - 1);
@@ -307,6 +312,13 @@ impl Menu {
         {
             self.say(NEEDS, &[other]);
             self.land(Instant::now());
+            return;
+        }
+        if let (Do::Left | Do::Right | Do::Ok | Do::Default, Row::Choice(i)) = (what, rows[self.sel])
+            && let Some(n) = settings::place(i)
+        {
+            self.order(n, i, what);
+            self.touched();
             return;
         }
         match what {
@@ -332,20 +344,6 @@ impl Menu {
                 self.touched();
             }
             Do::Left | Do::Right | Do::Ok => match rows[self.sel] {
-                // Only looked at until it is confirmed: each step would move another effect.
-                Row::Choice(i) if settings::is_place(i) => {
-                    let here = settings::value(i);
-                    let seen = pick.filter(|p| p.0 == i).map_or(here, |p| p.1);
-                    if what != Do::Ok {
-                        let v = (i32::from(seen) + by).rem_euclid(CHOICES[i].choices.len() as i32) as u8;
-                        self.pick = (v != here).then_some((i, v));
-                        self.say(if v != here { PUT_HERE } else { "" }, &[]);
-                    } else if seen != here {
-                        settings::put(i, seen);
-                        self.dirty = true;
-                        self.touched();
-                    }
-                }
                 Row::Choice(i) => {
                     let off = settings::step(i, by);
                     self.others(i, off, lent);
@@ -372,6 +370,33 @@ impl Menu {
             Do::Toggle => {}
         }
         self.land(Instant::now());
+    }
+
+    /// The light bar order is edited as a whole: until confirmed, any effect can be in any place, any number of
+    /// times. Confirming saves it if each effect occurs once, otherwise the places with the same effect are
+    /// reported; leaving without confirming keeps the previous order. `n`: the selected place, which is choice `i`.
+    fn order(&mut self, n: usize, i: usize, what: Do) {
+        let used = settings::order();
+        let mut order = self.draft.unwrap_or(used);
+        let of = CHOICES[i].choices.len() as u8;
+        match what {
+            Do::Left => order[n] = (order[n] + of - 1) % of,
+            Do::Right => order[n] = (order[n] + 1) % of,
+            Do::Default => order[n] = CHOICES[i].default,
+            _ => {
+                let twice = settings::twice(&order);
+                if !twice.is_empty() {
+                    self.say(TWICE, &twice);
+                    return;
+                }
+                if order != used {
+                    settings::set_order(order);
+                    settings::save();
+                }
+                self.say(SAVED, &[]);
+            }
+        }
+        self.draft = (order != settings::order()).then_some(order);
     }
 
     fn say(&mut self, what: &'static str, of: &[usize]) {
@@ -505,10 +530,12 @@ impl Menu {
         match row {
             Row::Choice(i) => {
                 let c = &CHOICES[i];
-                if let Some((_, v)) = self.pick.filter(|p| p.0 == i) {
-                    return all(c.label, shown(i, v), c.help, true);
+                let used = settings::value(i);
+                if let (Some(n), Some(order)) = (settings::place(i), self.draft) {
+                    let v = order[n];
+                    return all(c.label, marked(shown(i, v), v != c.default), c.help, v != c.default || v != used);
                 }
-                let v = settings::value(i);
+                let v = used;
                 if settings::needs(i).is_some() {
                     // What it comes to, whatever is kept for later. A colour stays what it is:
                     // off is one of them.
@@ -633,6 +660,7 @@ pub(crate) fn close_for_pause() {
     if menu.open {
         // Saved by the script's next frame: not on this thread, which sends the reports.
         menu.open = false;
+        menu.draft = None;
         (menu.repeat, menu.key_repeat) = (None, None);
         // Now: the pause is no time a mark was read in.
         menu.land(Instant::now());
@@ -946,6 +974,7 @@ fn draw(menu: &mut Menu, api: &Api) {
     // Why it does nothing now, or a changed default, while it is looked at: a line more
     // under the help, the help a little smaller where it has two already.
     let more = match rows[menu.sel] {
+        Row::Choice(i) if menu.said.is_empty() && menu.draft.is_some() && settings::place(i).is_some() => Some(tr(NOT_YET).to_owned()),
         Row::Choice(i) if menu.said.is_empty() => match why {
             None if (menu.noted[i] || settings::mark(i).is_some()) && settings::marked(i) == Some(Mark::Changed) => {
                 Some(lang::fill(NEW_DEFAULT, &[&shown(i, CHOICES[i].default)]))
@@ -986,7 +1015,11 @@ fn draw(menu: &mut Menu, api: &Api) {
         }
     }
     let main = menu.page == Page::Main;
-    let act = if matches!(rows[menu.sel], Row::Choice(_) | Row::Key | Row::Pad) { "change" } else { "choose" };
+    let act = match rows[menu.sel] {
+        Row::Choice(i) if settings::place(i).is_some() => "save",
+        Row::Choice(_) | Row::Key | Row::Pad => "change",
+        _ => "choose",
+    };
     let leave = if main { "close" } else { "back" };
     let key = if main { close_with() } else { "Backspace".to_owned() };
     let keys = format!("Enter / X: {}    Del / {}: {}    {key} / O: {}", tr(act), tr("Square"), tr("default"), tr(leave));
@@ -1018,7 +1051,7 @@ mod tests {
                 }
             }
             settings::CHOICES.iter().flat_map(|c| c.choices).for_each(|c| { tr(c); });
-            for said in [NOT_TOGETHER, ON_AGAIN, NEEDS, NEEDS_AS, PUT_HERE, "Back to the default.", "Everything is as on the first start.", "Press again to reset all settings of this mod."] {
+            for said in [NOT_TOGETHER, ON_AGAIN, NEEDS, NEEDS_AS, TWICE, SAVED, NOT_YET, "save", "Back to the default.", "Everything is as on the first start.", "Press again to reset all settings of this mod."] {
                 tr(said);
             }
             lang::fill(crate::update::NOTICE, &["v1.0.0", "v0.1.0"]);
@@ -1332,22 +1365,58 @@ mod tests {
     }
 
     #[test]
-    fn an_effect_is_put_in_a_place_only_when_confirmed() {
+    fn the_order_is_saved_as_a_whole_when_it_is_confirmed() {
+        let api = crate::vh::fake::api();
+        // What is drawn, also for the pictures.
+        let shot = |m: &mut Menu, name: &str| {
+            crate::vh::fake::DRAWN.lock().unwrap().clear();
+            draw(m, &api);
+            let all = crate::vh::fake::DRAWN.lock().unwrap().join("\n");
+            let _ = std::fs::write(format!("shot_order_{name}.txt"), &all);
+            all
+        };
         settings::reset();
+        settings::step(s::LANGUAGE, 1);
         let mut m = Menu { open: true, page: Page::Part(13), ..CLOSED };
-        let order = || [s::PLACE_1, s::PLACE_2, s::PLACE_3, s::PLACE_4, s::PLACE_5, s::PLACE_6].map(settings::value);
-        let first = order();
+        let first = settings::order();
+        assert_eq!(first, [0, 1, 4, 3, 5, 2]);
+        let all = shot(&mut m, "as_it_is");
+        assert!(all.contains("Enter / X: save") && !all.contains(NOT_YET), "{all}");
+        // Any effect in any place, by any number of steps; cycling back to the existing value leaves nothing to save.
         (0..4).for_each(|_| m.act(Do::Right));
-        assert_eq!((m.pick, m.said, order(), m.dirty), (Some((s::PLACE_1, 4)), PUT_HERE, first, false), "only looked at");
+        assert_eq!((m.draft, m.said, settings::order()), (Some([4, 1, 4, 3, 5, 2]), "", first));
+        (0..2).for_each(|_| m.act(Do::Right));
+        assert_eq!(m.draft, None);
+        (0..8).for_each(|_| m.act(Do::Left));
+        assert_eq!(m.draft, Some([4, 1, 4, 3, 5, 2]));
+        // On another row it stays.
         m.act(Do::Down);
+        m.act(Do::Left);
+        m.act(Do::Left);
+        assert_eq!((m.sel, m.draft), (1, Some([4, 5, 4, 3, 5, 2])));
+        let all = shot(&mut m, "not_yet");
+        assert!(all.contains(NOT_YET) && all.matches("driving").count() == 2, "{all}");
+        // Two of the same, twice: said where, not saved, and still there to be put right.
         m.act(Do::Ok);
-        assert_eq!((m.pick, order(), m.dirty), (None, first, false), "left, or nothing chosen");
-        (0..3).for_each(|_| m.act(Do::Right));
+        assert_eq!((m.said, &m.said_of[..]), (TWICE, &[s::PLACE_1, s::PLACE_2, s::PLACE_3, s::PLACE_5][..]));
+        assert_eq!((m.draft, settings::order()), (Some([4, 5, 4, 3, 5, 2]), first));
+        let all = shot(&mut m, "twice");
+        assert!(all.contains("1st place, 2nd place") && all.contains("5th place"), "{all}");
+        m.act(Do::Default);
+        assert_eq!((m.said, m.draft), ("", Some([4, 1, 4, 3, 5, 2])), "that row's default");
+        m.act(Do::Down);
+        (0..2).for_each(|_| m.act(Do::Right));
         m.act(Do::Ok);
-        // The flashlight, third until now, and the police.
-        assert_eq!((m.sel, m.pick, order(), m.dirty), (1, None, [first[0], first[2], first[1], first[3], first[4], first[5]], true), "two change places");
-        (0..6).for_each(|_| m.act(Do::Left));
-        assert_eq!((m.pick, m.said), (None, ""), "round to what is there");
+        assert_eq!((m.said, m.draft, settings::order()), (SAVED, None, [4, 1, 0, 3, 5, 2]));
+        assert!(shot(&mut m, "saved").contains(SAVED));
+        // Left, or the menu closed: as it was.
+        for (what, page) in [(Do::Back, Page::Part(7)), (Do::Toggle, Page::Part(13))] {
+            m.page = Page::Part(13);
+            m.act(Do::Right);
+            assert!(m.draft.is_some());
+            m.act(what);
+            assert_eq!((m.page, m.draft, settings::order()), (page, None, [4, 1, 0, 3, 5, 2]));
+        }
         settings::reset();
     }
 

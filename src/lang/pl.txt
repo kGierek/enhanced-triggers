@@ -249,8 +249,6 @@ The colour while your flashlight is on. = Kolor, gdy latarka jest włączona.
 2nd place = 2. miejsce
 3rd place = 3. miejsce
 4th place = 4. miejsce
-Left / right: browse the effects. Enter or X: put this one here. The bar shows the highest one that is active. = Lewo / prawo: przeglądasz efekty. Enter lub X: wstawiasz ten efekt tutaj. Pasek pokazuje najwyższy z aktywnych.
-Enter or X: put it here. The two change places. = Enter lub X: wstawia go tutaj. Oba zamienią się miejscami.
 low health = mało zdrowia
 police chase = pościg
 flashlight = latarka
@@ -355,3 +353,8 @@ Shown for as long as an adrenaline shot, cocaine or a joint works. Off: nothing 
 Character switch = Zmiana postaci
 Keep the colour = Zostaw kolor
 The character's colour stays, in place of the default colour. Every other effect goes before it. = Kolor postaci zostaje na stałe zamiast domyślnego. Każdy inny efekt ma przed nim pierwszeństwo.
+The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving. = Pasek pokazuje najwyższy efekt, który jest aktywny. Enter lub X: zapisz kolejność. Backspace lub O: wyjdź bez zapisywania.
+Not saved, the same effect: {} = Nie zapisano, ten sam efekt: {}
+Saved. = Zapisano.
+Not saved yet. = Jeszcze nie zapisano.
+save = zapisz

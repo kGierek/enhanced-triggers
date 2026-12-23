@@ -260,18 +260,18 @@ pub(crate) const CHOICES: [Choice; 118] = [
     choice("police_second_colour", "Second colour", COLOUR_NAMES, 8, "The two colours in turn while the police are after you."),
     choice("flashlight_light", "Flashlight: light bar", SWITCH, 1, "The bar shines steadily while your flashlight is on."),
     choice("flashlight_colour", "Flashlight: colour", COLOUR_NAMES, 12, "The colour while your flashlight is on."),
-    choice("light_priority_1", "1st place", LIGHTS, 0, "Left / right: browse the effects. Enter or X: put this one here. The bar shows the highest one that is active."),
-    choice("light_priority_2", "2nd place", LIGHTS, 1, "Left / right: browse the effects. Enter or X: put this one here. The bar shows the highest one that is active."),
-    choice("light_priority_3", "3rd place", LIGHTS, 4, "Left / right: browse the effects. Enter or X: put this one here. The bar shows the highest one that is active."),
-    choice("light_priority_4", "4th place", LIGHTS, 3, "Left / right: browse the effects. Enter or X: put this one here. The bar shows the highest one that is active."),
+    choice("light_priority_1", "1st place", LIGHTS, 0, "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving."),
+    choice("light_priority_2", "2nd place", LIGHTS, 1, "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving."),
+    choice("light_priority_3", "3rd place", LIGHTS, 4, "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving."),
+    choice("light_priority_4", "4th place", LIGHTS, 3, "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving."),
     choice("light_bar_colour", "Default colour", WITH_LAUNCHER, 14, "The bar's colour when no effect is on. Launcher's: the one your launcher shows."),
     choice("light_bar", "Light bar", &["on", "launcher's", "off"], 0, "On: the effects below. Launcher's: this mod leaves the bar alone. Off: always dark, whatever is set below."),
     choice("wanted_stars", "Wanted stars: small lights", SWITCH, 1, "The five small white lights under the touchpad show the stars; at six the middle one blinks. All blink once the police lose you."),
     choice("sticky_bomb_button", "Sticky bomb: R2 button", SWITCH, 1, "Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring."),
     choice("boat_light", "Boats: light bar", &["off", "engine speed", "speed", "throttle"], 0, "Engine speed, speed: the Engine speed page's colours. Throttle: the further you pull, the brighter. Off: the default colour."),
     choice("healed_colour", "Healed to half: colour", COLOUR_NAMES, 4, "Shown for a moment when your health is back at 50% after it was under 40%. Off: nothing is shown."),
-    choice("light_priority_5", "5th place", LIGHTS, 5, "Left / right: browse the effects. Enter or X: put this one here. The bar shows the highest one that is active."),
-    choice("light_priority_6", "6th place", LIGHTS, 2, "Left / right: browse the effects. Enter or X: put this one here. The bar shows the highest one that is active."),
+    choice("light_priority_5", "5th place", LIGHTS, 5, "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving."),
+    choice("light_priority_6", "6th place", LIGHTS, 2, "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving."),
     choice("lightning_colour", "Lightning: colour", BOLT_NAMES, 0, "With each flash of lightning in the sky the bar flashes and fades. Off: it does not."),
     choice("adrenaline_colour", "Adrenaline: colour", COLOUR_NAMES, 2, "Shown for as long as an adrenaline shot, cocaine or a joint works. Off: nothing is shown."),
     choice("death_colour", "Death: heartbeat colour", COLOUR_NAMES, 0, "Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown."),
@@ -293,7 +293,7 @@ pub(crate) const CHOICES: [Choice; 118] = [
     choice("motorcycle_brake_free_travel", "Brake: L2 free travel", &["20%", "30%", "40%", "50%"], 0, FREE_TRAVEL_HELP),
     choice("revs_low_brightness", "Low revs: brightness", LEVELS, 14, "How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it."),
     choice("jason_colour", "Switch to Jason: colour", COLOUR_NAMES, 7, "Shown for a moment when you switch to this character, load a game with it or come back after dying. Off: nothing is shown."),
-    choice("lucia_colour", "Switch to Lucia: colour", COLOUR_NAMES, 11, "Shown for a moment when you switch to this character, load a game with it or come back after dying. Off: nothing is shown."),
+    choice("lucia_colour", "Switch to Lucia: colour", COLOUR_NAMES, 10, "Shown for a moment when you switch to this character, load a game with it or come back after dying. Off: nothing is shown."),
     choice("character_colour_stays", "Keep the colour", SWITCH, 0, "The character's colour stays, in place of the default colour. Every other effect goes before it."),
     choice("joint_colour", "Joint: colour", COLOUR_NAMES, 4, "Shown while you smoke it, until it works. Off: nothing is shown."),
     choice("cocaine_colour", "Cocaine: colour", COLOUR_NAMES, 12, "Shown while you take it, until the adrenaline sets in. Off: nothing is shown."),
@@ -410,7 +410,6 @@ fn crafts(by: &[&str]) -> bool {
 pub(crate) fn to_default(i: usize) -> (bool, Off) {
     let was = VALUES[i].swap(CHOICES[i].default, Relaxed);
     let changed = was != CHOICES[i].default;
-    swap_places(i, was);
     let off = others_off(i);
     (changed || !off.is_empty(), off)
 }
@@ -418,21 +417,25 @@ pub(crate) fn to_default(i: usize) -> (bool, Off) {
 /// The light bar's order: each effect is in one place.
 const PLACES: [usize; 6] = [PLACE_1, PLACE_2, PLACE_3, PLACE_4, PLACE_5, PLACE_6];
 
-/// The effect `v` into the place `i`; the one that was there goes where `v` was.
-pub(crate) fn put(i: usize, v: u8) {
-    let was = VALUES[i].swap(v, Relaxed);
-    swap_places(i, was);
+/// Which place of the light bar's order the choice `i` is; None: another choice.
+pub(crate) fn place(i: usize) -> Option<usize> {
+    PLACES.iter().position(|&p| p == i)
 }
 
-pub(crate) fn is_place(i: usize) -> bool {
-    PLACES.contains(&i)
+/// The effect in each place.
+pub(crate) fn order() -> [u8; 6] {
+    PLACES.map(value)
 }
 
-/// The place `i` had `was` and has another effect now: the place that had that one gets `was`.
-fn swap_places(i: usize, was: u8) {
-    if PLACES.contains(&i) && let Some(&other) = PLACES.iter().find(|&&p| p != i && value(p) == value(i)) {
-        VALUES[other].store(was, Relaxed);
-    }
+/// The choices of the places whose effect is in another place of `order` too.
+pub(crate) fn twice(order: &[u8; 6]) -> Vec<usize> {
+    (0..6).filter(|&n| order.iter().filter(|&&v| v == order[n]).count() > 1).map(|n| PLACES[n]).collect()
+}
+
+/// The whole order at once, of effects that are each there once.
+pub(crate) fn set_order(order: [u8; 6]) {
+    debug_assert!(twice(&order).is_empty());
+    PLACES.iter().zip(order).for_each(|(&p, v)| VALUES[p].store(v, Relaxed));
 }
 
 /// Everything as on the first start.
@@ -970,7 +973,7 @@ fn read(text: &str) -> Wrote {
         tracing::info!("settings: full_pedal_light and rpm_light were both on; the light bar shows one, so full_pedal_light is off");
     }
     // Written by hand, one twice: then as on the first start.
-    if (0..6).any(|v| !PLACES.iter().any(|&p| value(p) == v)) {
+    if !twice(&order()).is_empty() {
         tracing::warn!("settings: light_priority_1 to 6 must each be another effect; kept the default order");
         PLACES.iter().for_each(|&p| VALUES[p].store(CHOICES[p].default, Relaxed));
     }
@@ -1316,13 +1319,10 @@ mod tests {
         let order = || light_look().order;
         let first = [Weak, Police, Torch, Adrenaline, Drive, Storm];
         assert_eq!(order(), first);
-        put(PLACE_1, 1);
-        assert_eq!(order(), [Police, Weak, Torch, Adrenaline, Drive, Storm], "swapped");
-        put(PLACE_1, 1);
-        assert_eq!(order(), [Police, Weak, Torch, Adrenaline, Drive, Storm], "it is there already");
-        put(PLACE_6, 0);
-        assert_eq!(order(), [Police, Storm, Torch, Adrenaline, Drive, Weak]);
-        to_default(PLACE_2);
+        assert_eq!((super::order(), twice(&super::order())), ([0, 1, 4, 3, 5, 2], vec![]));
+        assert_eq!(twice(&[4, 1, 4, 3, 5, 3]), [PLACE_1, PLACE_3, PLACE_4, PLACE_6]);
+        assert_eq!((place(PLACE_1), place(PLACE_6), place(LIGHT_BASE)), (Some(0), Some(5), None));
+        set_order([2, 1, 4, 3, 5, 0]);
         assert_eq!(order(), [Storm, Police, Torch, Adrenaline, Drive, Weak]);
         let kept = text();
         reset();
@@ -1354,7 +1354,7 @@ mod tests {
             "revs_low_colour = yellow", "revs_low_brightness = 70%", "revs_middle_colour = orange", "revs_high_colour = red", "shift_light_blink = light",
             "low_health_light = under 40%", "low_health_colour = red", "police_light = on", "police_first_colour = red", "police_second_colour = blue",
             "flashlight_light = on", "flashlight_colour = white", "light_bar_colour = off", "wanted_stars = on", "boat_light = off", "plane_light = off", "helicopter_light = off",
-            "healed_colour = green", "jason_colour = sky blue", "lucia_colour = pink", "character_colour_stays = off", "lightning_colour = white", "adrenaline_colour = yellow", "joint_colour = green", "cocaine_colour = white", "death_colour = red",
+            "healed_colour = green", "jason_colour = sky blue", "lucia_colour = magenta", "character_colour_stays = off", "lightning_colour = white", "adrenaline_colour = yellow", "joint_colour = green", "cocaine_colour = white", "death_colour = red",
             "light_priority_1 = low health", "light_priority_2 = police chase", "light_priority_3 = flashlight", "light_priority_4 = adrenaline",
             "light_priority_5 = driving", "light_priority_6 = lightning", "light_bar_brightness = 100%", "storm_dark = on",
             "underwater_light = on", "underwater_colour = cyan", "underwater_swimming = off", "underwater_boat = off",

@@ -301,7 +301,7 @@ pub(crate) struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [dim(PALETTE[2], 70), PALETTE[1], RED], weak: RED, healed: PALETTE[4], joint: PALETTE[4], cocaine: PALETTE[12], who: [PALETTE[7], PALETTE[11]], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: EFFECTS }
+        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [dim(PALETTE[2], 70), PALETTE[1], RED], weak: RED, healed: PALETTE[4], joint: PALETTE[4], cocaine: PALETTE[12], who: [PALETTE[7], PALETTE[10]], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: EFFECTS }
     }
 }
 

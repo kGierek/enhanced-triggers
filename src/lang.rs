@@ -177,7 +177,7 @@ pub(crate) fn wrap(text: &str, most: f32) -> [String; 2] {
 
 /// Texts only in Polish so far. Empty before a release.
 #[cfg(test)]
-pub(crate) const LATER: &[&str] = &[];
+pub(crate) const LATER: &[&str] = &["The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving.", "Not saved, the same effect: {}", "Saved.", "Not saved yet.", "save"];
 
 #[cfg(test)]
 mod tests {

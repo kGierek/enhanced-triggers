@@ -2489,7 +2489,7 @@ mod tests {
         // Switched to Lucia: her colour, then softly theirs; the police wait.
         let mut out = lit_pad(0x31, 78, 3);
         let r = sent(&mut out, 0, 3000, |ms| By { seen: Seen { who: light::who_over(ms).map(|over| (true, over)), ..Seen::default() }, ..idle(ms) });
-        assert_eq!(light_of(&r[0].1, 3), Some(light::PALETTE[11]));
+        assert_eq!(light_of(&r[0].1, 3), Some(light::PALETTE[10]));
         assert!(r[1].0 >= 1400 && (6..=12).contains(&r.len()), "{}", r.len());
         assert_eq!(light_of(&r.last().unwrap().1, 3), Some([10, 20, 30]));
         // The player was driving as the other character and is on foot now: Lucia's colour fades to the dark
@@ -2500,7 +2500,7 @@ mod tests {
         let rev = Some(light::Rev { t: Some(0.6), near: None, flat: None });
         let r = sent(&mut out, 0, 4000, |ms| By { look: dark, rev: rev.filter(|_| ms < 1000), seen: who(ms), ..idle(ms) });
         let all: Vec<_> = r.iter().map(|(ms, r)| (*ms, light_of(r, 1).unwrap())).filter(|(ms, _)| *ms >= 1000).collect();
-        assert_eq!((all[0].1, all.last().unwrap().1), (light::PALETTE[11], [0; 3]), "{all:?}");
+        assert_eq!((all[0].1, all.last().unwrap().1), (light::PALETTE[10], [0; 3]), "{all:?}");
         assert!(all.windows(2).all(|w| (0..3).all(|i| w[1].1[i] <= w[0].1[i])), "it only fades: {all:?}");
         // In another car: to the colour of that one's engine.
         let mut out = lit_pad(2, 64, 1);
@@ -2509,11 +2509,11 @@ mod tests {
         let last = light_of(&r[r.len() - 2].1, 1).unwrap();
         assert!(light_of(&r.last().unwrap().1, 1) == Some(of(0.6)) && (0..3).all(|i| last[i].abs_diff(of(0.6)[i]) <= 30), "{last:?}");
         // Hers stays: no change at all as it is over.
-        let look = light::Look { base: Some(light::PALETTE[11]), ..dark };
+        let look = light::Look { base: Some(light::PALETTE[10]), ..dark };
         let his = light::Look { base: Some(light::PALETTE[7]), ..dark };
         let mut out = lit_pad(2, 64, 1);
         let r = sent(&mut out, 0, 4000, |ms| By { look: if ms < 1000 { his } else { look }, seen: who(ms), ..idle(ms) });
-        assert_eq!(r.iter().map(|r| light_of(&r.1, 1).unwrap()).collect::<Vec<_>>(), [light::PALETTE[7], light::PALETTE[11]]);
+        assert_eq!(r.iter().map(|r| light_of(&r.1, 1).unwrap()).collect::<Vec<_>>(), [light::PALETTE[7], light::PALETTE[10]]);
         // Healed: green, once, then theirs.
         let mut out = lit_pad(2, 64, 1);
         let r = sent(&mut out, 0, 3000, |ms| By { seen: Seen { healed: ms < 1500, police: Police::None, ..Seen::default() }, ..idle(ms) });
