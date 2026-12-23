@@ -180,6 +180,9 @@ fn buttons_of(pad: &Pad) -> u32 {
 const PULLED: u8 = 64;
 /// While ViceHook is not asked every frame, it is looked this often (ms)...
 const LOOK: u64 = 1000;
+/// ...or this often beside a PlayStation pad, where it had none: a look without an answer
+/// is several questions...
+const LOOK_BESIDE: u64 = 4000;
 /// ...for this long, unless it answers sooner (ms). VISE since 0.9.8 tells what it
 /// sampled last and samples anew: after a while without a question, or a slow frame, its
 /// first answer is "no pad".
@@ -242,7 +245,8 @@ impl Others {
         });
         let every = if own.is_some() { ms < self.until } else { !self.none };
         let mut told = (0, 0, false);
-        if every || self.looking || self.strange > 0 || ms.saturating_sub(self.at) >= LOOK {
+        let look = if own.is_some() && self.none { LOOK_BESIDE } else { LOOK };
+        if every || self.looking || self.strange > 0 || ms.saturating_sub(self.at) >= look {
             if !self.looking {
                 (self.looking, self.at) = (true, ms);
             }
@@ -632,6 +636,21 @@ mod tests {
             assert_eq!(r.frames(50, None, xbox(0)), (50, NOTHING));
             // And gone again.
             assert!(r.frames(1000, None, None).0 <= 175, "{hook:?}");
+        }
+    }
+
+    /// As observed in game: the mod reads the DualSense itself, and VISE 0.9.7 detects no pad.
+    #[test]
+    fn beside_a_playstation_pad_none_is_seldom_looked_for() {
+        for hook in HOOKS {
+            let mut r = Run::new(hook);
+            r.frames(200, own(0), None);
+            let asked = r.frames(1000, own(0), None).0;
+            assert!((5..=40).contains(&asked), "{hook:?}: {asked} in 30 s");
+            // One plugged in is still found, and works the menu.
+            r.frames(150, own(0), xbox(0));
+            r.frames(45, own(0), xbox(RB));
+            assert_eq!(r.frames(5, own(0), xbox(RB | PAD_LEFT)).1, [TOGGLE], "{hook:?}");
         }
     }
 
