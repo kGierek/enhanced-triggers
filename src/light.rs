@@ -41,6 +41,9 @@ pub(crate) fn pedal(now: &Now, was: Option<Pedal>) -> Option<Pedal> {
     }
 }
 
+/// The bar where the layer sets no colour: the pad's default, as SDL and VODKA have it.
+pub(crate) const DEFAULT: [u8; 3] = [0, 0, 0x40];
+
 /// How long each half of the blink lasts: 2 a second at full gas, 2.5 at full brake.
 pub(crate) fn half(p: Pedal) -> Duration {
     Duration::from_millis(if p == Pedal::Gas { 250 } else { 200 })

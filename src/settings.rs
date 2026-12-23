@@ -163,7 +163,7 @@ pub(crate) const CHOICES: [Choice; 67] = [
         "A motorcycle's engine held at its redline with the gas down."),
     choice("inflatable_buzz", "Inflatables: R2 paddling buzz", &["off", "normal", "strong"], 1, "In the inflatable flamingo and the towring, R2 held throbs gently as the water is pushed, like the petrol pump's."),
     choice("full_pedal_light", "Full gas or brake: light bar blinks", &["off", "light", "strong"], 0,
-        "At full gas or full brake the light bar blinks in your launcher's own colour, and gets it back as you let go. Light: it dims. Strong: it goes dark. Only where the launcher sets the light bar."),
+        "At full gas or full brake the light bar blinks in your launcher's own colour, and gets it back as you let go. Light: it dims. Strong: it goes dark."),
     choice("check_updates", "Check for updates", SWITCH, 1,
         "At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game."),
 ];

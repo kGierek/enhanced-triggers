@@ -134,6 +134,10 @@ struct Out {
     /// The layer's last light bar colour, and the one the pad last got: kept over a new
     /// handle, so the layer's colour comes back on it.
     theirs: Option<[u8; 3]>,
+    /// That colour is only taken for theirs: the layer has set none (VODKA mostly).
+    assumed: bool,
+    /// The bar was taken over from the pad itself, which holds it until a first report does.
+    set_up: bool,
     shown: Option<[u8; 3]>,
     blink: Option<Blink>,
     /// When the blink last changed the colour (see [`light::APART`]).
@@ -157,6 +161,8 @@ impl Out {
             silent: false,
             refused: 0,
             theirs: None,
+            assumed: false,
+            set_up: false,
             shown: None,
             blink: None,
             changed: None,
@@ -304,10 +310,10 @@ impl Out {
 
     /// The layer's light bar colour.
     fn note(&mut self, rgb: [u8; 3]) {
-        if self.theirs.is_none() && say_once(1) {
+        if (self.theirs.is_none() || self.assumed) && say_once(1) {
             tracing::info!("light bar: the layer's colour is {}, {}, {}", rgb[0], rgb[1], rgb[2]);
         }
-        self.theirs = Some(rgb);
+        (self.theirs, self.assumed) = (Some(rgb), false);
     }
 
     /// The light bar's colour while a pedal is held full, as `by` has it (None: the
@@ -321,6 +327,12 @@ impl Out {
             return None;
         }
         let p = if by.level == 0 || !by.fresh { None } else { light::pedal(&by.now, self.blink.map(|b| b.pedal)) };
+        if p.is_some() && self.theirs.is_none() && by.owner.is_none() {
+            if say_once(2) {
+                tracing::info!("light bar: no colour from the layer, so it blinks in the pad's default blue");
+            }
+            (self.theirs, self.assumed) = (Some(light::DEFAULT), true);
+        }
         let theirs = self.theirs.filter(|rgb| *rgb != [0; 3]);
         let p = match (p, theirs, by.owner) {
             (Some(_), _, Some(owner)) => {
@@ -330,11 +342,7 @@ impl Out {
                 None
             }
             (Some(_), None, _) => {
-                if self.theirs.is_none() {
-                    if say_once(2) {
-                        tracing::info!("light bar: no colour from the layer yet, so it does not blink");
-                    }
-                } else if say_once(8) {
+                if say_once(8) {
                     tracing::info!("light bar: the layer's colour is black, so it does not blink");
                 }
                 None
@@ -416,11 +424,22 @@ impl Out {
         self.late = None;
         self.shown = light.or(self.shown);
         COUNTS[1].fetch_add(1, Relaxed);
-        if !triggers {
-            return light.map(|rgb| self.light_only(rgb));
+        let mut r = if triggers {
+            self.has = to.map(Some);
+            self.again(to, true, light)
+        } else {
+            self.light_only(light?)
+        };
+        if light.is_some() && self.assumed && !std::mem::replace(&mut self.set_up, true) {
+            // As VODKA and Linux do it once: the pad lets go of the bar, dark for a moment.
+            let c = common(&r).unwrap_or(1);
+            if r.len() >= c + 47 {
+                r[c + 38] |= 0x02;
+                r[c + 41] = 0x02;
+                seal(&mut r, c);
+            }
         }
-        self.has = to.map(Some);
-        Some(self.again(to, true, light))
+        Some(r)
     }
 
     /// The layer's last report with other triggers, its lights left out but for
@@ -539,6 +558,7 @@ impl Out {
         }
         // The light bar's colours stay: the layer's comes back on the next handle.
         (self.own, self.layer, self.asked, self.has, self.pid) = (0, 0, [FREE; 2], [None; 2], 0);
+        self.set_up = false;
     }
 }
 
@@ -1230,7 +1250,6 @@ mod tests {
     fn it_blinks_only_in_the_layers_colour() {
         let ms = |ms| full(ms);
         let mut out = with(blank(true, 78));
-        assert_eq!(out.blinking(&ms(0)), None, "no colour from the layer");
         out.note([0; 3]);
         assert_eq!(out.blinking(&ms(0)), None, "black");
         out.note([10, 20, 30]);
@@ -1248,6 +1267,29 @@ mod tests {
         assert_eq!(out.blinking(&let_go(ms(715))), None, "let go");
         assert_eq!(out.blink, None);
         assert_eq!(out.blinking(&By { level: 1, ..ms(1000) }), Some([2, 5, 7]), "dimmed");
+    }
+
+    /// The layer set no colour (observed with VODKA): the pad's default blue is used, and restored afterwards.
+    #[test]
+    fn without_the_layers_colour_it_blinks_blue() {
+        let _one = serial();
+        for (id, len, c) in SIZES {
+            let mut last = blank(id == 0x31, len);
+            last[c + 1] = 0;
+            let mut out = with(last);
+            assert!(sent(&mut out, 0, 500, |ms| By { level: 0, ..full(ms) }).is_empty(), "off: nothing is sent");
+            let r = sent(&mut out, 1000, 1600, full);
+            let colours: Vec<_> = r.iter().map(|(_, r)| light_of(r, c).unwrap()).collect();
+            assert_eq!(colours, [[0; 3], light::DEFAULT, [0; 3]], "{len}");
+            let setups: Vec<_> = r.iter().map(|(_, r)| (r[c + 38] & 0x02, r[c], r[c + 41])).collect();
+            assert_eq!((setups[0], setups[1].0, setups[2].0), ((2, 0, 2), 0, 0), "{len}: the bar taken over once, the motors left");
+            let r = sent(&mut out, 1600, 2500, |ms| let_go(full(ms)));
+            assert_eq!(r.len(), 1);
+            assert_eq!(light_of(&r[0].1, c), Some(light::DEFAULT));
+            // The layer's own colour, once it sets one, is the one from then on.
+            out.note([9, 8, 7]);
+            assert_eq!((out.theirs, out.assumed), (Some([9, 8, 7]), false));
+        }
     }
 
     /// Let go in the dark half: the layer's colour comes back, once, not before the least gap.
@@ -1315,9 +1357,10 @@ mod tests {
             assert!(sent(&mut out, 0, 2000, |ms| let_go(full(ms))).is_empty(), "{len}");
             assert!(sent(&mut out, 0, 2000, |ms| By { level: 0, ..full(ms) }).is_empty(), "{len}");
         }
-        // No colour from the layer: nothing either.
+        // Another mod has the bar, and no colour from the layer: nothing either.
         let mut out = with(blank(false, 64));
-        assert!(sent(&mut out, 0, 2000, full).is_empty());
+        assert!(sent(&mut out, 0, 2000, |ms| By { owner: Some("DualSense PS5"), ..full(ms) }).is_empty());
+        assert_eq!(out.theirs, None);
     }
 
     /// A report that only changes the colour sets no motor flag (0x01, 0x02, the second
