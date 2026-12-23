@@ -546,7 +546,7 @@ impl Out {
         let first = |of: &[light::Effect]| if alerts { of.iter().find_map(|e| light::Alert::of(*e, by.seen)) } else { None };
         let (before, after) = (first(&by.look.order[..at]), first(&by.look.order[at..]));
         // Whatever the player's order is.
-        let before = if alerts && by.seen.dead { Some(light::Alert::Death) } else { before };
+        let before = if alerts && by.seen.dead { Some(light::Alert::Death) } else if alerts && let Some((lucia, over)) = by.seen.who { Some(light::Alert::Who(lucia, over)) } else { before };
         if let Some(a) = before {
             return Some(self.alarm(by, a));
         }
@@ -581,7 +581,8 @@ impl Out {
             (self.theirs, self.assumed) = (Some(light::DEFAULT), true);
         }
         let (since, second) = match self.alert {
-            Some((was, since, second)) if was == a => {
+            // The colour of the character switched to fades out gradually: that does not count as another alert.
+            Some((was, since, second)) if was == a || matches!((was, a), (light::Alert::Who(w, _), light::Alert::Who(n, _)) if w == n) => {
                 let turn = a.half().is_some_and(|half| self.changed.is_none_or(|t| by.at.saturating_duration_since(t) >= half));
                 (since, second != turn)
             }
@@ -2342,13 +2343,14 @@ mod tests {
         let _one = serial();
         let idle = |ms, seen| By { seen, ..let_go(full(ms)) };
         let driving = |ms: u64, pulls, near| By { rev: Some(light::Rev { t: Some(0.95), near, flat: None }), now: feel::Now { pulls, ..full(0).now }, look: light::Look { shift_level: 2, ..light::Look::default() }, ..full(ms) };
-        let all: [(&str, &dyn Fn(u64) -> By); 12] = [
+        let all: [(&str, &dyn Fn(u64) -> By); 13] = [
             ("a chase", &|ms| idle(ms, Seen { police: if ms < 1360 { Police::Begins } else { Police::See }, ..Seen::default() })),
             ("the search", &|ms| idle(ms, Seen { police: Police::Search, ..Seen::default() })),
             ("lightning after lightning", &|ms| idle(ms, Seen { bolt: Some(((ms / 500) as u8, ms / 500 % 2 == 0)), ..Seen::default() })),
             ("low health", &|ms| idle(ms, Seen { weak: true, ..Seen::default() })),
             ("healed", &|ms| idle(ms, Seen { healed: ms % 3000 < 1500, ..Seen::default() })),
             ("death", &|ms| idle(ms, Seen { dead: true, ..Seen::default() })),
+            ("switched", &|ms| idle(ms, Seen { who: light::who_over(ms % 5000).map(|over| (ms % 10_000 < 5000, over)), ..Seen::default() })),
             ("adrenaline", &|ms| idle(ms, Seen { adrenaline: true, ..Seen::default() })),
             ("full gas", &full),
             ("full brake", &|ms| By { now: feel::Now { pulls: [255, 0], ..full(0).now }, ..full(ms) }),
@@ -2470,6 +2472,12 @@ mod tests {
         assert!(all.iter().all(|(ms, c)| *ms >= 7000 || c[1] == 0 && c[2] == 0), "{all:?}");
         let rises = all.windows(2).filter(|w| w[0].1 == [0; 3] && w[1].1 != [0; 3] && w[1].0 < 7000).count();
         assert_eq!((rises, all.last().unwrap().1), (5, [10, 20, 30]), "{all:?}");
+        // Switched to Lucia: her colour, then softly theirs; the police wait.
+        let mut out = lit_pad(0x31, 78, 3);
+        let r = sent(&mut out, 0, 3000, |ms| By { seen: Seen { who: light::who_over(ms).map(|over| (true, over)), ..Seen::default() }, ..idle(ms) });
+        assert_eq!(light_of(&r[0].1, 3), Some(light::PALETTE[11]));
+        assert!(r[1].0 >= 1400 && (6..=12).contains(&r.len()), "{}", r.len());
+        assert_eq!(light_of(&r.last().unwrap().1, 3), Some([10, 20, 30]));
         // Healed: green, once, then theirs.
         let mut out = lit_pad(2, 64, 1);
         let r = sent(&mut out, 0, 3000, |ms| By { seen: Seen { healed: ms < 1500, police: Police::None, ..Seen::default() }, ..idle(ms) });

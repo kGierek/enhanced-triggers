@@ -57,6 +57,7 @@ impl Page {
         match self {
             Page::Part(8..=16) => Page::Part(7),
             Page::Part(17..=19) => Page::Part(1),
+            Page::Part(23) => Page::Part(7),
             Page::Part(20..) => Page::Part(2),
             _ => Page::Main,
         }
@@ -68,7 +69,7 @@ impl Page {
 const MAIN_ROWS: [Row; 10] =
     [Row::Choice(s::STYLE), Row::Open(Page::Part(0)), Row::Open(Page::Part(7)), Row::Open(Page::Part(1)), Row::Open(Page::Part(2)), Row::Open(Page::Part(3)), Row::Open(Page::Part(4)), Row::Open(Page::Part(5)), Row::Open(Page::Part(6)), Row::Open(Page::Menu)];
 /// A page each, by its name.
-const PARTS: [(&str, &[Row]); 23] = [
+const PARTS: [(&str, &[Row]); 24] = [
     ("Weapons", &[
         Row::Choice(s::WEAPON_STRENGTH),
         Row::Choice(s::PULL),
@@ -105,6 +106,7 @@ const PARTS: [(&str, &[Row]); 23] = [
         Row::Open(Page::Part(12)),
         Row::Open(Page::Part(16)),
         Row::Open(Page::Part(14)),
+        Row::Open(Page::Part(23)),
     ]),
     // The light bar's pages (see [`Page::up`]).
     ("Full gas or brake", &[Row::Choice(s::PEDAL_LIGHT), Row::Choice(s::LIGHT_GAS), Row::Choice(s::LIGHT_BRAKE)]),
@@ -145,6 +147,7 @@ const PARTS: [(&str, &[Row]); 23] = [
     ("Gas", &[Row::Choice(s::GRIP), Row::Choice(s::BIKE_LIMITER), Row::Choice(s::BIKE_LIMITER_AT), Row::Choice(s::BIKE_KICKDOWN)]),
     ("Brake", &[Row::Choice(s::BIKE_BRAKE), Row::Choice(s::BIKE_BRAKE_FROM), Row::Choice(s::BIKE_ABS)]),
     ("Engine and gears", &[Row::Choice(s::START_BIKE), Row::Choice(s::BIKE_GEAR_SHIFT), Row::Choice(s::BIKE_GEAR_BRAKE), Row::Choice(s::BIKE_REV_LIMIT)]),
+    ("Character switch", &[Row::Choice(s::JASON), Row::Choice(s::LUCIA), Row::Choice(s::STAYS)]),
 ];
 const MENU_ROWS: [Row; 9] = [
     Row::Choice(s::LANGUAGE),
@@ -1007,7 +1010,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 4), (Page::Part(2), 5), (Page::Part(3), 4), (Page::Part(4), 7), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 12), (Page::Part(8), 3), (Page::Part(9), 7), (Page::Part(10), 4), (Page::Part(11), 5), (Page::Part(12), 2), (Page::Part(13), 6), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Part(17), 7), (Page::Part(18), 4), (Page::Part(19), 11), (Page::Part(20), 4), (Page::Part(21), 3), (Page::Part(22), 4), (Page::Menu, 9)] {
+            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 4), (Page::Part(2), 5), (Page::Part(3), 4), (Page::Part(4), 7), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 13), (Page::Part(23), 3), (Page::Part(8), 3), (Page::Part(9), 7), (Page::Part(10), 4), (Page::Part(11), 5), (Page::Part(12), 2), (Page::Part(13), 6), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Part(17), 7), (Page::Part(18), 4), (Page::Part(19), 11), (Page::Part(20), 4), (Page::Part(21), 3), (Page::Part(22), 4), (Page::Menu, 9)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();
@@ -1091,7 +1094,7 @@ mod tests {
         all.sort();
         assert_eq!(all, (0..CHOICES.len()).collect::<Vec<_>>());
         // Those of the light bar's pages wait for the bar itself, and nothing else does.
-        let bar: Vec<usize> = PARTS[7..=16].iter().flat_map(|p| p.1).filter_map(|r| if let Row::Choice(i) = r { Some(*i) } else { None }).collect();
+        let bar: Vec<usize> = PARTS[7..=16].iter().chain(&PARTS[23..]).flat_map(|p| p.1).filter_map(|r| if let Row::Choice(i) = r { Some(*i) } else { None }).collect();
         assert!((0..CHOICES.len()).all(|i| settings::on_the_bar(i) == (bar.contains(&i) && i != s::LIGHT_BAR)));
         press(&[VK_BACK]);
         assert_eq!(shot(), "");
@@ -1420,10 +1423,10 @@ mod tests {
         }
         // Changed at once: seen without the wait, also as the menu closes.
         afresh(Some("throttle = off\r\n"));
-        assert_eq!((marks(PARTS[7].1), marks(&MAIN_ROWS)[2]), (vec![new; 12], new), "the light bar's pages, and their page");
+        assert_eq!((marks(PARTS[7].1), marks(&MAIN_ROWS)[2]), (vec![new; 13], new), "the light bar's pages, and their page");
         at(Page::Main, 2, 0);
         press(&[VK_RETURN]);
-        assert_eq!((marks(PARTS[7].1), marks(&MAIN_ROWS)[2]), (vec![new; 12], None));
+        assert_eq!((marks(PARTS[7].1), marks(&MAIN_ROWS)[2]), (vec![new; 13], None));
         at(Page::Part(8), 0, 0);
         press(&[VK_RIGHT]);
         assert_eq!(settings::mark(s::PEDAL_LIGHT), new);

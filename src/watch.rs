@@ -59,6 +59,8 @@ pub(crate) struct Seen {
     pub weak: bool,
     /// Just back at half the health.
     pub healed: bool,
+    /// The player has just switched character: to Lucia (or to Jason).
+    pub who: Option<(bool, u8)>,
     /// The player is dead, until the respawn.
     pub dead: bool,
     /// An adrenaline shot works.
@@ -206,6 +208,47 @@ fn storm(api: &Api, at: u64) {
     }
 }
 
+/// (player 0) -> the character currently played (u32), according to VISE's protagonist_switcher;
+/// and whether a switch is in progress.
+const WHO: u64 = 0x6BB6_83FC_651C_CE47;
+const SWITCHES: u64 = 0xDDDB_538E_4C47_4272;
+const JASON_IS: u32 = 0x072B_3FF4;
+const LUCIA_IS: u32 = 0xD058_819F;
+static LUCIA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SWITCHED_AT: AtomicU64 = AtomicU64::new(0);
+/// The character currently played: 0 unknown, 1 Jason, 2 Lucia.
+static PLAYS: AtomicU8 = AtomicU8::new(0);
+
+/// Whether the character currently played is Lucia; None: character unknown.
+pub(crate) fn lucia() -> Option<bool> {
+    match PLAYS.load(Relaxed) {
+        0 => None,
+        n => Some(n == 2),
+    }
+}
+
+/// The player is still in transition: the game is loading, a switch is in progress, or the screen is dark.
+const TAKEN: [u64; 5] = [LOADS, 0xAD68_86E2_12DF_34E0, 0x20D0_07B8_0AB8_D37F, 0x005D_10DB_F313_339C, SWITCHES];
+const LOADS: u64 = 0x6F9A_64F3_8E2B_40A7;
+
+/// Time from which the switch counts: the current time while the player is still in transition (or the
+/// script did not run), if its colour was still on at the last check and it is under five minutes old.
+fn counts_from(from: u64, began: u64, last: u64, at: u64, taken: bool) -> u64 {
+    let held = taken || at.saturating_sub(last) > 500;
+    if held && from != 0 && last.saturating_sub(from) < crate::light::WHO && at.saturating_sub(began) < 300_000 { at } else { from }
+}
+
+/// The character currently played, and whether it has changed: `was` is the last known one, None
+/// while the game is loading.
+fn switched(was: Option<bool>, now: u32) -> (Option<bool>, bool) {
+    let now = match now {
+        JASON_IS => Some(false),
+        LUCIA_IS => Some(true),
+        _ => None,
+    };
+    (now.or(was), now.is_some() && now != was)
+}
+
 /// How long the healing is shown (ms), and when it was done.
 const HEALED: u64 = 1500;
 static HEALED_AT: AtomicU64 = AtomicU64::new(0);
@@ -243,7 +286,7 @@ static READ_AT: AtomicU64 = AtomicU64::new(0);
 
 fn unpack(bits: u8) -> Seen {
     let police = match bits & 3 { 1 => Police::See, 2 => Police::Search, 3 => Police::Reported, _ => Police::None };
-    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, dead: DEAD.load(Relaxed), adrenaline: ADRENALINE.load(Relaxed), bolt: None, storm: false, water: match WATER.load(Relaxed) { 1 => Water::Swims, 2 => Water::Under, _ => Water::None }, stars: bits >> 4, lost: police == Police::Search }
+    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, who: None, dead: DEAD.load(Relaxed), adrenaline: ADRENALINE.load(Relaxed), bolt: None, storm: false, water: match WATER.load(Relaxed) { 1 => Water::Swims, 2 => Water::Under, _ => Water::None }, stars: bits >> 4, lost: police == Police::Search }
 }
 
 fn ticks() -> u64 {
@@ -271,6 +314,7 @@ pub(crate) fn now() -> Seen {
         torch: seen.torch && settings::torch_light(),
         weak: seen.weak && settings::weak_light().is_some(),
         healed: settings::healed_light() && ticks().saturating_sub(HEALED_AT.load(Relaxed)) < HEALED,
+        who: crate::light::who_over(ticks().saturating_sub(SWITCHED_AT.load(Relaxed))).map(|over| (LUCIA.load(Relaxed), over)).filter(|w| settings::who_light(w.0)),
         dead: seen.dead && settings::death_light(),
         adrenaline: seen.adrenaline && settings::adrenaline_light(),
         // From under the water there is no sky to be seen.
@@ -310,13 +354,14 @@ pub(crate) fn poll(api: &Api) {
     tell_engine(at);
     let (heals, shot, death) = (settings::healed_light(), settings::adrenaline_light(), settings::death_light());
     let wet = settings::wet_light();
+    let who = settings::who_light(false) || settings::who_light(true);
     if settings::bolt_light() || settings::storm_dark() {
         storm(api, at);
-        if at.saturating_sub(READ_AT.load(Relaxed)) >= 100 && !(chase || torch || heals || shot || death || wet || limit.is_some()) {
+        if at.saturating_sub(READ_AT.load(Relaxed)) >= 100 && !(chase || torch || heals || shot || death || wet || who || limit.is_some()) {
             READ_AT.store(at, Relaxed);
         }
     }
-    if !(chase || torch || heals || shot || death || wet || limit.is_some()) || at.saturating_sub(READ_AT.load(Relaxed)) < 100 || !api.has(PLAYER_PED_ID) {
+    if !(chase || torch || heals || shot || death || wet || who || limit.is_some()) || at.saturating_sub(READ_AT.load(Relaxed)) < 100 || !api.has(PLAYER_PED_ID) {
         return;
     }
     let [a, b] = api.ask(PLAYER_PED_ID, &[]);
@@ -354,6 +399,34 @@ pub(crate) fn poll(api: &Api) {
                 tracing::info!("light bar: healed, {health} of {max}");
             }
         }
+    }
+    if who && api.has(WHO) {
+        static PLAYED: Mutex<Option<bool>> = Mutex::new(None);
+        static BEGAN: AtomicU64 = AtomicU64::new(0);
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        let mut played = PLAYED.lock().unwrap_or_else(|e| e.into_inner());
+        // Another save is the same as a switch, whoever is played in it.
+        static LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        let loads = ask(LOADS, &[0]).is_some_and(|v| v & 0xFF != 0);
+        let anew = loads && !LOADED.swap(loads, Relaxed);
+        if !loads {
+            LOADED.store(false, Relaxed);
+        }
+        let (now, news) = switched(if anew { None } else { *played }, api.ask(WHO, &[0])[0] as u32);
+        if now != *played {
+            tracing::info!("light bar: he plays {} (a switch under way: {:?})", if now == Some(true) { "Lucia" } else { "Jason" }, ask(SWITCHES, &[0]).map(|v| v & 0xFF));
+        }
+        *played = now;
+        PLAYS.store(now.map_or(0, |lucia| 1 + u8::from(lucia)), Relaxed);
+        if news {
+            LUCIA.store(now == Some(true), Relaxed);
+            SWITCHED_AT.store(at, Relaxed);
+            BEGAN.store(at, Relaxed);
+        } else {
+            let taken = TAKEN.iter().any(|&id| ask(id, &[0]).is_some_and(|v| v & 0xFF != 0));
+            SWITCHED_AT.store(counts_from(SWITCHED_AT.load(Relaxed), BEGAN.load(Relaxed), LAST.load(Relaxed), at, taken), Relaxed);
+        }
+        LAST.store(at, Relaxed);
     }
     let works = shot && ask(DEPLETION, &[a, b]).is_some_and(|v| (0.0..0.75).contains(&f32::from_bits(v as u32)));
     if works != ADRENALINE.swap(works, Relaxed) {
@@ -455,6 +528,26 @@ mod tests {
         assert_eq!(lit(&clouds)[2], 0, "not as known");
         clouds[one + 7] = f32::NAN.to_bits();
         assert_eq!(flash(&clouds, 2, 4, [0.0, 0.0], 0.0), 0.0);
+    }
+
+    #[test]
+    fn a_switch_counts_from_when_he_is_there() {
+        assert_eq!(counts_from(1000, 1000, 1100, 1200, false), 1000, "there at once");
+        assert_eq!(counts_from(1000, 1000, 1100, 1200, true), 1200, "on the way");
+        assert_eq!(counts_from(1000, 1000, 1100, 9000, false), 9000, "the script stood still");
+        assert_eq!(counts_from(1000, 1000, 5000, 5100, true), 1000, "over: a dark screen later is something else");
+        assert_eq!(counts_from(300_900, 1000, 301_000, 301_100, true), 300_900, "not for ever");
+        assert_eq!(counts_from(0, 0, 100, 200, true), 0, "never switched");
+    }
+
+    #[test]
+    fn a_switch_is_from_one_known_to_the_other() {
+        assert_eq!(switched(None, JASON_IS), (Some(false), true), "the game loads");
+        assert_eq!(switched(None, 0), (None, false));
+        assert_eq!(switched(Some(false), LUCIA_IS), (Some(true), true));
+        assert_eq!(switched(Some(true), LUCIA_IS), (Some(true), false));
+        assert_eq!(switched(Some(true), 0), (Some(true), false), "not told in between");
+        assert_eq!(switched(Some(true), JASON_IS), (Some(false), true));
     }
 
     #[test]

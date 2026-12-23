@@ -345,3 +345,9 @@ The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas
 Where the notch is on the grip. As cars: as set under Cars > Gas. = Gdzie jest próg na manetce. Jak auta: tak jak w Auta > Gaz.
 Low revs: brightness = Niskie obroty: jasność
 How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = Jak jasno świeci pasek na niskich obrotach, jako część jego jasności. Od średnich obrotów świeci w pełni.
+Switch to Jason: colour = Zmiana na Jasona: kolor
+Switch to Lucia: colour = Zmiana na Lucię: kolor
+Shown for a moment when you switch to this character, or load a game with it. Off: nothing is shown. = Pokazuje się na chwilę, gdy przełączysz się na tę postać albo wczytasz nią grę. Wył.: nic się nie pokazuje.
+Character switch = Zmiana postaci
+Keep the colour = Zostaw kolor
+The character's colour stays, in place of the default colour. Every other effect goes before it. = Kolor postaci zostaje na stałe zamiast domyślnego. Każdy inny efekt ma przed nim pierwszeństwo.

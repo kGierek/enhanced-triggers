@@ -128,6 +128,8 @@ pub(crate) enum Alert {
     Death,
     /// Back at half the health.
     Healed,
+    /// The player has just switched to Jason or Lucia; fade-out progress in tenths.
+    Who(bool, u8),
     /// A chase begins: quick changes, a few.
     Begins,
     /// The police see the player.
@@ -166,7 +168,7 @@ impl Alert {
             Alert::Begins => Some(Duration::from_millis(QUICK)),
             Alert::Chase => Some(Duration::from_millis(250)),
             Alert::Search => Some(Duration::from_millis(500)),
-            Alert::Weak | Alert::Death | Alert::Healed | Alert::Bolt(..) | Alert::Adrenaline | Alert::Torch => None,
+            Alert::Weak | Alert::Death | Alert::Healed | Alert::Who(..) | Alert::Bolt(..) | Alert::Adrenaline | Alert::Torch => None,
         }
     }
 
@@ -178,6 +180,7 @@ impl Alert {
             Alert::Weak => pulse(look.weak, since),
             Alert::Death => heartbeat(look.death, since),
             Alert::Healed => look.healed,
+            Alert::Who(lucia, over) => mix(look.who[usize::from(lucia)].map(f32::from), under.map(f32::from), f32::from(over.min(10)) / 10.0),
             Alert::Adrenaline => look.adrenaline,
             Alert::Bolt(_, strong) => fade(look.bolt, under, strong, since),
         }
@@ -197,6 +200,15 @@ fn heartbeat(rgb: [u8; 3], since: Duration) -> [u8; 3] {
         _ => 0.0,
     };
     rgb.map(|v| (f32::from(v) * pair * beat).round() as u8)
+}
+
+/// How long the colour of the character switched to is shown.
+pub(crate) const WHO: u64 = 2000;
+
+/// How far it has given way `ms` after the switch, in tenths: in its last 0.6 s. None: over.
+pub(crate) fn who_over(ms: u64) -> Option<u8> {
+    const OVER: u64 = 600;
+    (ms < WHO).then(|| (ms.saturating_sub(WHO - OVER) * 10 / OVER) as u8)
 }
 
 /// How long a lightning's light takes to fade.
@@ -243,6 +255,8 @@ pub(crate) struct Look {
     pub revs: [[u8; 3]; 3],
     pub weak: [u8; 3],
     pub healed: [u8; 3],
+    /// The colours of Jason and Lucia, shown when the player switches to them.
+    pub who: [[u8; 3]; 2],
     pub bolt: [u8; 3],
     pub adrenaline: [u8; 3],
     pub death: [u8; 3],
@@ -259,7 +273,7 @@ pub(crate) struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [dim(PALETTE[2], 70), PALETTE[1], RED], weak: RED, healed: PALETTE[4], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: EFFECTS }
+        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [dim(PALETTE[2], 70), PALETTE[1], RED], weak: RED, healed: PALETTE[4], who: [PALETTE[7], PALETTE[11]], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: EFFECTS }
     }
 }
 
