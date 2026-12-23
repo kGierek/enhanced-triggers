@@ -17,7 +17,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Burnout and jumps:** R2 shakes while the wheels spin in place; after a jump in a car both triggers go free until the wheels touch down, then a short thump
 - **Optional engine effects:** a damaged engine that coughs on the gas, and a buzz when the car or motorcycle reaches its top speed (both off by default)
 - **Light bar:** on from the start, with one switch for all of it: the first option of its page, the third row of the menu. *On:* the effects below; *launcher's:* the mod leaves the bar to your launcher and to other mods; *off:* always dark. Out of the box it shows:
-  - **Engine speed** in cars and on motorcycles: orange, turning red near the redline, and a shift light there while there is a gear to shift up to (steady in an electric car, which has none); or only one of the two
+  - **Engine speed** in cars and on motorcycles: a dimmer yellow at low revs, then orange, turning red near the redline, and a shift light there while there is a gear to shift up to (steady in an electric car, which has none); or only one of the two
   - **Police chase:** red and blue in turn: a few quick ones as it begins, then slower, and slower still while they have lost you
   - **Wanted stars** on the five small lights under the touchpad: with six, the middle one blinks; all blink while the police have lost you
   - **Low health:** a slow red pulse under 40% (or 30, or 20), green for a moment as you are healed to half, and three last heartbeats as you die, each fainter
@@ -29,7 +29,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 
   Off until you choose them:
   - **Full gas or brake:** the bar blinks, instead of showing the engine speed
-  - **Boats, planes and helicopters,** each on its own: orange to red with the engine speed (not in helicopters) or with how fast you go, brighter the further you pull R2 or L2, or, in the air, a red beacon
+  - **Boats, planes and helicopters,** each on its own: yellow to red with the engine speed (not in helicopters) or with how fast you go, brighter the further you pull R2 or L2, or, in the air, a red beacon
 
   You choose the brightness (0 to 100%), which effect comes first, and one of thirteen colours, or none, for nearly every effect (for the lightning the four that suit it, for the water three blues). However many effects come together, the bar never flashes more than three times a second. Only the lights' colour is changed, never where DualSense PS5 or DualSense+ has the light bar
 - **Motorcycles and bicycles:** motorcycles have a throttle spring from half of the pull on, and a brake that pulses like one with ABS; bicycles have light pedals and a light brake lever, and, if you like, pedals that are heavier as you set off and light once you roll; the electric scooter's levers are lighter still, and free for the first half

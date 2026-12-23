@@ -343,3 +343,5 @@ Plane: the engine at full throttle, until you go fast. Helicopter: the rotor, un
 How heavy the weights and the kettlebell feel. Off: no resistance, only the buzzes and jolts below. = O quanto pesam os pesos e o kettlebell. Desligado: sem resistência, só as vibrações e os trancos abaixo.
 The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas. = A trava do limitador de velocidade na manopla do acelerador. Como carros: o que estiver em Carros > Acelerador.
 Where the notch is on the grip. As cars: as set under Cars > Gas. = Onde fica a trava na manopla. Como carros: o que estiver em Carros > Acelerador.
+Low revs: brightness = Baixa rotação: brilho
+How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = O brilho em baixa rotação, como parte do brilho da barra. A partir da média rotação, todo ele.

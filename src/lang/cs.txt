@@ -343,3 +343,5 @@ Plane: the engine at full throttle, until you go fast. Helicopter: the rotor, un
 How heavy the weights and the kettlebell feel. Off: no resistance, only the buzzes and jolts below. = Jak silný odpor kladou závaží a kettlebell. Vyp.: bez odporu, jen vibrace a trhnutí níže.
 The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas. = Zarážka omezovače rychlosti na rukojeti plynu. Jako auta: podle nastavení v Auta > Plyn.
 Where the notch is on the grip. As cars: as set under Cars > Gas. = Kde je zarážka na rukojeti. Jako auta: podle nastavení v Auta > Plyn.
+Low revs: brightness = Nízké otáčky: jas
+How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = Jak jasně lišta svítí v nízkých otáčkách, jako část jejího jasu. Od středních otáček svítí naplno.

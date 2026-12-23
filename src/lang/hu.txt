@@ -343,3 +343,5 @@ Plane: the engine at full throttle, until you go fast. Helicopter: the rotor, un
 How heavy the weights and the kettlebell feel. Off: no resistance, only the buzzes and jolts below. = Milyen nehéznek érződnek a súlyok és a kettlebell. Ki: nincs ellenállás, csak a lenti rezgések és rántások.
 The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas. = A sebességkorlátozó küszöbe a gázmarkolaton. Mint az autók: ahogy az Autók > Gáz oldalon be van állítva.
 Where the notch is on the grip. As cars: as set under Cars > Gas. = Hol van a küszöb a markolaton. Mint az autók: ahogy az Autók > Gáz oldalon be van állítva.
+Low revs: brightness = Alacsony fordulat: fényerő
+How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = Milyen fényes a fénysáv alacsony fordulaton, a fényerejéhez képest. Közepes fordulattól teljes.

@@ -343,3 +343,5 @@ Plane: the engine at full throttle, until you go fast. Helicopter: the rotor, un
 How heavy the weights and the kettlebell feel. Off: no resistance, only the buzzes and jolts below. = Quanto pesano pesi e kettlebell. No: nessuna resistenza, solo le vibrazioni e le scosse qui sotto.
 The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas. = Lo scatto del limitatore di velocità sulla manopola del gas. Come le auto: come impostato in Auto > Gas.
 Where the notch is on the grip. As cars: as set under Cars > Gas. = Dove si trova lo scatto sulla manopola. Come le auto: come impostato in Auto > Gas.
+Low revs: brightness = Bassi giri: luminosità
+How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = La luminosità ai bassi giri, come parte di quella della barra. Dai medi giri in poi è piena.

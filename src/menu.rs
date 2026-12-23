@@ -108,7 +108,7 @@ const PARTS: [(&str, &[Row]); 23] = [
     ]),
     // The light bar's pages (see [`Page::up`]).
     ("Full gas or brake", &[Row::Choice(s::PEDAL_LIGHT), Row::Choice(s::LIGHT_GAS), Row::Choice(s::LIGHT_BRAKE)]),
-    ("Engine speed", &[Row::Choice(s::RPM_LIGHT), Row::Choice(s::SHIFT_BLINK), Row::Choice(s::LIGHT_SHIFT), Row::Choice(s::LIGHT_LOW), Row::Choice(s::LIGHT_MIDDLE), Row::Choice(s::LIGHT_HIGH), Row::Choice(s::PAINT_LIGHT)]),
+    ("Engine speed", &[Row::Choice(s::RPM_LIGHT), Row::Choice(s::SHIFT_BLINK), Row::Choice(s::LIGHT_SHIFT), Row::Choice(s::LIGHT_LOW), Row::Choice(s::LOW_LEVEL), Row::Choice(s::LIGHT_MIDDLE), Row::Choice(s::LIGHT_HIGH)]),
     ("Police chase", &[Row::Choice(s::POLICE_LIGHT), Row::Choice(s::POLICE_FIRST), Row::Choice(s::POLICE_SECOND), Row::Choice(s::STARS)]),
     ("Health", &[Row::Choice(s::WEAK_LIGHT), Row::Choice(s::WEAK_COLOUR), Row::Choice(s::HEALED), Row::Choice(s::ADRENALINE), Row::Choice(s::DEATH)]),
     ("Flashlight", &[Row::Choice(s::TORCH_LIGHT), Row::Choice(s::TORCH_COLOUR)]),
@@ -1247,7 +1247,7 @@ mod tests {
         works(9, s::LIGHT_LOW);
         settings::step(s::RPM_LIGHT, -1);
         works(9, s::LIGHT_SHIFT);
-        for i in [s::LIGHT_LOW, s::LIGHT_MIDDLE, s::LIGHT_HIGH] {
+        for i in [s::LIGHT_LOW, s::LOW_LEVEL, s::LIGHT_MIDDLE, s::LIGHT_HIGH] {
             waits_for(9, i, "Does nothing until a row above is set to: colours");
         }
         // They are a boat's too, where it goes by its engine or its speed.

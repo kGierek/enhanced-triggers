@@ -343,3 +343,5 @@ Plane: the engine at full throttle, until you go fast. Helicopter: the rotor, un
 How heavy the weights and the kettlebell feel. Off: no resistance, only the buzzes and jolts below. = वज़न और केटलबेल कितने भारी लगते हैं। बंद: कोई प्रतिरोध नहीं, सिर्फ़ नीचे वाले कंपन और झटके।
 The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas. = थ्रॉटल ग्रिप पर स्पीड लिमिटर का नॉच। कारों जैसा: कारें > थ्रॉटल में जो चुना हो।
 Where the notch is on the grip. As cars: as set under Cars > Gas. = ग्रिप पर नॉच कहाँ है। कारों जैसा: कारें > थ्रॉटल में जो चुना हो।
+Low revs: brightness = कम रेव: चमक
+How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = कम रेव पर लाइट बार की चमक, उसकी अपनी चमक के हिस्से के रूप में। मध्यम रेव से पूरी चमक।

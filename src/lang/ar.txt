@@ -343,3 +343,5 @@ Plane: the engine at full throttle, until you go fast. Helicopter: the rotor, un
 How heavy the weights and the kettlebell feel. Off: no resistance, only the buzzes and jolts below. = كم تبدو الأثقال والكيتلبيل ثقيلة. إيقاف: بلا مقاومة، فقط الاهتزازات والهزات أدناه.
 The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas. = عتبة محدد السرعة على مقبض التسارع. مثل السيارات: كما ضُبطت في السيارات > التسارع.
 Where the notch is on the grip. As cars: as set under Cars > Gas. = موضع العتبة على المقبض. مثل السيارات: كما ضُبط في السيارات > التسارع.
+Low revs: brightness = دوران منخفض: السطوع
+How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = مدى سطوع الشريط عند الدوران المنخفض، كنسبة من سطوعه. من الدوران المتوسط فصاعداً يكون كاملاً.

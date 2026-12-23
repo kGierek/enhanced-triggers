@@ -343,3 +343,5 @@ Plane: the engine at full throttle, until you go fast. Helicopter: the rotor, un
 How heavy the weights and the kettlebell feel. Off: no resistance, only the buzzes and jolts below. = 重物和壶铃的沉重感。关:没有阻力，只保留下方的震动和顿挫。
 The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas. = 油门把手上的限速器段落。如汽车:沿用“汽车 > 油门”的设置。
 Where the notch is on the grip. As cars: as set under Cars > Gas. = 段落在把手行程中的位置。如汽车:沿用“汽车 > 油门”的设置。
+Low revs: brightness = 低转速:亮度
+How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = 低转速时灯条的亮度，占其自身亮度的比例。从中转速起为全亮。

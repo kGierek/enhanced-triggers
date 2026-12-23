@@ -259,7 +259,7 @@ pub(crate) struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [PALETTE[1], PALETTE[1], RED], weak: RED, healed: PALETTE[4], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: EFFECTS }
+        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [dim(PALETTE[2], 70), PALETTE[1], RED], weak: RED, healed: PALETTE[4], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: EFFECTS }
     }
 }
 
@@ -297,11 +297,6 @@ pub(crate) fn rev(now: &Now, engine: Option<Engine>, mode: u8) -> Option<Rev> {
 /// The engine runs: it turns, or, with one gear, it is an electric one that is on.
 fn on(e: &Engine) -> bool {
     e.rpm > 0.0 || e.top <= 1 && e.on
-}
-
-/// Whether the engine runs; so it is taken where its numbers are not read.
-pub(crate) fn runs(engine: Option<Engine>) -> bool {
-    engine.is_none_or(|e| on(&e))
 }
 
 /// The engine runs, and its numbers make sense.
@@ -372,8 +367,7 @@ pub(crate) fn over(share: f32, was: bool) -> bool {
 }
 
 /// The colour for an engine speed (0 to 1): the first of `revs`, from below the middle onwards via
-/// the second to the third near the redline. Constant brightness throughout: with one colour and
-/// red it matches The Crew Motorfest.
+/// the second to the third near the redline (the first is dimmed as configured).
 pub(crate) fn tint(t: f32, revs: [[u8; 3]; 3]) -> [u8; 3] {
     const STOPS: [f32; 3] = [0.45, 0.72, 0.92];
     match STOPS.iter().position(|&s| t < s) {
@@ -381,14 +375,6 @@ pub(crate) fn tint(t: f32, revs: [[u8; 3]; 3]) -> [u8; 3] {
         Some(0) => revs[0],
         Some(i) => mix(revs[i - 1].map(f32::from), revs[i].map(f32::from), (t - STOPS[i - 1]) / (STOPS[i] - STOPS[i - 1])),
     }
-}
-
-/// Share of the car's own colour (0 to 1), `passed` seconds after it was `was`: it fades in as the
-/// player enters the car and is then replaced by the engine's colour.
-pub(crate) fn coated(was: f32, passed: f32, there: bool) -> f32 {
-    const COMES: f32 = 0.35;
-    const GOES: f32 = 0.6;
-    if there { (was + passed / COMES).min(1.0) } else { (was - passed / GOES).max(0.0) }
 }
 
 /// The five player lights for `stars` (1 to 6), from the left; `since` they are shown so.
@@ -597,7 +583,6 @@ mod tests {
         assert_eq!(rev(&now, e(4000.0, 2), 0), None);
         assert_eq!(rev(&now, None, 3), None);
         assert_eq!(rev(&now, e(0.0, 1), 3), None, "the engine is off");
-        assert!(runs(e(900.0, 1)) && !runs(e(0.0, 1)) && runs(None));
         assert_eq!(rev(&now, e(4000.0, 2), 2), Some(Rev { t: Some(0.5), near: None, flat: None }));
         let near = |rpm, gear, mode, was| shift(rev(&now, e(rpm, gear), mode), was);
         assert!(!near(6300.0, 2, 1, false) && near(6500.0, 2, 1, false) && near(6300.0, 2, 3, true) && !near(6000.0, 2, 3, true));
@@ -614,21 +599,15 @@ mod tests {
         assert!(one.t.unwrap() > 0.9 && one.near.is_none() && one.flat.unwrap() > 0.9, "{one:?}");
         // Standing still its engine does not turn: on by the title's word alone.
         let still = |on| Some(Engine { rpm: 0.0, redline: 8000.0, idle: 500.0, gear: 1, top: 1, on });
-        assert!(rev(&now, still(true), 3).unwrap().t == Some(0.0) && runs(still(true)));
-        assert!(rev(&now, still(false), 3).is_none() && !runs(still(false)));
+        assert!(rev(&now, still(true), 3).unwrap().t == Some(0.0));
+        assert!(rev(&now, still(false), 3).is_none());
         // A car in its top gear has some, and nothing to shift up to.
         assert!(rev(&now, e(6800.0, 5), 1).unwrap().flat.is_none());
         let of = |t| tint(t, Look::default().revs);
-        assert_eq!((of(0.0), of(0.45), of(0.72), of(0.82), of(0.92), of(1.0)), (PALETTE[1], PALETTE[1], PALETTE[1], [255, 35, 0], RED, RED));
+        assert_eq!((of(0.0), of(0.45), of(0.72), of(0.82), of(0.92), of(1.0)), ([108, 74, 0], [108, 74, 0], PALETTE[1], [255, 35, 0], RED, RED));
         let other = [PALETTE[8], PALETTE[9], PALETTE[12]];
         assert_eq!((tint(0.0, other), tint(0.44, other), tint(0.72, other), tint(1.0, other)), (PALETTE[8], PALETTE[8], PALETTE[9], PALETTE[12]));
         assert_eq!(tint(0.585, other), mix(PALETTE[8].map(f32::from), PALETTE[9].map(f32::from), 0.5));
-    }
-
-    #[test]
-    fn the_cars_colour_comes_and_goes_softly() {
-        assert!((coated(0.0, 0.175, true) - 0.5).abs() < 0.001 && coated(0.5, 9.0, true) == 1.0);
-        assert!((coated(1.0, 0.3, false) - 0.5).abs() < 0.001 && coated(0.5, 9.0, false) == 0.0);
     }
 
     #[test]

@@ -343,3 +343,5 @@ Plane: the engine at full throttle, until you go fast. Helicopter: the rotor, un
 How heavy the weights and the kettlebell feel. Off: no resistance, only the buzzes and jolts below. = Насколько тяжёлыми ощущаются веса и гиря. Выкл.: без сопротивления, только вибрации и толчки ниже.
 The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas. = Порог ограничителя скорости на ручке газа. Как машины: как выбрано в Машины > Газ.
 Where the notch is on the grip. As cars: as set under Cars > Gas. = Где порог на ручке газа. Как машины: как выбрано в Машины > Газ.
+Low revs: brightness = Низкие обороты: яркость
+How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = Насколько ярко светится панель на низких оборотах, как доля её яркости. Со средних оборотов — полная.

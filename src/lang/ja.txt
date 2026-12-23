@@ -343,3 +343,5 @@ Plane: the engine at full throttle, until you go fast. Helicopter: the rotor, un
 How heavy the weights and the kettlebell feel. Off: no resistance, only the buzzes and jolts below. = ウェイトとケトルベルがどれだけ重く感じるか。オフ:抵抗なし。下の振動と衝撃だけ残ります。
 The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas. = スロットルグリップにある速度リミッターのノッチ。車と同じ:「車 > アクセル」の設定を使います。
 Where the notch is on the grip. As cars: as set under Cars > Gas. = グリップのどこにノッチがあるか。車と同じ:「車 > アクセル」の設定を使います。
+Low revs: brightness = 低回転:明るさ
+How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = 低回転でのライトバーの明るさ。設定した明るさに対する割合。中回転からは全開。

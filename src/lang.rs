@@ -177,7 +177,7 @@ pub(crate) fn wrap(text: &str, most: f32) -> [String; 2] {
 
 /// Texts only in Polish so far. Empty before a release.
 #[cfg(test)]
-pub(crate) const LATER: &[&str] = &["Car's colour: light bar", "As you get in, the bar takes the colour of the car's paint, until the engine starts."];
+pub(crate) const LATER: &[&str] = &[];
 
 #[cfg(test)]
 mod tests {

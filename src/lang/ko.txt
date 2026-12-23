@@ -343,3 +343,5 @@ Plane: the engine at full throttle, until you go fast. Helicopter: the rotor, un
 How heavy the weights and the kettlebell feel. Off: no resistance, only the buzzes and jolts below. = 웨이트와 케틀벨의 무게감. 끄기: 저항 없이 아래 진동과 충격만.
 The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas. = 스로틀 그립의 속도 제한기 걸림. 자동차처럼: '자동차 > 가속'의 설정을 따름.
 Where the notch is on the grip. As cars: as set under Cars > Gas. = 그립에서 걸림의 위치. 자동차처럼: '자동차 > 가속' 설정을 따름.
+Low revs: brightness = 낮은 회전수: 밝기
+How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = 낮은 회전수에서 라이트 바의 밝기로, 설정한 밝기에 대한 비율입니다. 중간 회전수부터는 전부 적용됩니다.

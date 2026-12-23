@@ -477,7 +477,7 @@ fn has_start(kind: Option<Kind>, model: u64) -> bool {
 }
 
 /// By the model's id. An id the list does not have proves nothing.
-pub(crate) fn of_model(id: u64) -> Option<Kind> {
+fn of_model(id: u64) -> Option<Kind> {
     let has = |list: &[u64]| list.binary_search(&id).is_ok();
     if has(&MOTORCYCLES) || has(&JETSKIS) {
         Some(Kind::Motorcycle)
@@ -936,7 +936,6 @@ pub(crate) fn poll(api: &Api, driving: bool) {
         [0; 2]
     };
     by_the_car(api, vehicle);
-    crate::paint::poll(api, vehicle);
     if vehicle == [0; 2] {
         last.vehicle = vehicle;
         KIND.store(0, Relaxed);

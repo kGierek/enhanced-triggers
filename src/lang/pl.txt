@@ -343,5 +343,5 @@ Plane: the engine at full throttle, until you go fast. Helicopter: the rotor, un
 How heavy the weights and the kettlebell feel. Off: no resistance, only the buzzes and jolts below. = Jak mocny opór stawiają ciężary i kettlebell. Wył.: bez oporu, zostają tylko wibracje i szarpnięcia poniżej.
 The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas. = Próg ogranicznika na manetce gazu. Jak auta: tak jak w Auta > Gaz.
 Where the notch is on the grip. As cars: as set under Cars > Gas. = Gdzie jest próg na manetce. Jak auta: tak jak w Auta > Gaz.
-Car's colour: light bar = Kolor auta: pasek świetlny
-As you get in, the bar takes the colour of the car's paint, until the engine starts. = Gdy wsiadasz, pasek świeci w kolorze lakieru auta, aż odpalisz silnik.
+Low revs: brightness = Niskie obroty: jasność
+How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = Jak jasno świeci pasek na niskich obrotach, jako część jego jasności. Od średnich obrotów świeci w pełni.

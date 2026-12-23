@@ -20,7 +20,6 @@ mod out;
 mod models;
 mod pace;
 mod pad;
-mod paint;
 mod ride;
 mod settings;
 mod telemetry;

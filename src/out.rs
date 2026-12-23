@@ -126,8 +126,6 @@ struct By {
     water: Option<([u8; 3], bool)>,
     /// What the pad itself says its L2 and R2 play (see [`crate::pad::plays`]).
     plays: Option<[u8; 2]>,
-    /// The colour of the car the player gets into, until its engine runs.
-    paint: Option<[u8; 3]>,
 }
 
 /// What the pad has to say of an effect it was sent: its kind; None: not one of ours.
@@ -183,7 +181,7 @@ impl By {
         let (flown, craft) = light::craft(&now, engine, crate::ride::speed_share(), crate::settings::craft_light(&now));
         let rev = light::rev(&now, engine, crate::settings::rpm_light()).or(flown);
         let seen = crate::watch::now();
-        By { at, now, want, level: crate::settings::pedal_light(), owner: owner(), fresh: crate::pad::pulls_fresh(500), rev, look: crate::settings::light_look(), craft, seen, water: crate::settings::water_light(&now, seen.water), plays: crate::pad::plays(100).map(|p| p.map(|(kind, _)| kind)), paint: crate::paint::now(&now, light::runs(engine)) }
+        By { at, now, want, level: crate::settings::pedal_light(), owner: owner(), fresh: crate::pad::pulls_fresh(500), rev, look: crate::settings::light_look(), craft, seen, water: crate::settings::water_light(&now, seen.water), plays: crate::pad::plays(100).map(|p| p.map(|(kind, _)| kind)) }
     }
 }
 
@@ -249,8 +247,6 @@ struct Out {
     bare: Option<[u8; 3]>,
     /// How much of the default colour a storm leaves (see [`light::calm`]), and when.
     calm: (f32, Option<Instant>),
-    /// How much of the car's own colour there is (see [`light::coated`]), when, and which it is.
-    coat: (f32, Option<Instant>, [u8; 3]),
     /// How much of the water's colour there is, and which it is (see [`By::water`]).
     wet: f32,
     water: ([u8; 3], bool),
@@ -300,7 +296,6 @@ impl Out {
             idle: false,
             bare: None,
             calm: (1.0, None),
-            coat: (0.0, None, [0; 3]),
             wet: 0.0,
             water: ([0; 3], false),
             turns: light::Turns::NEW,
@@ -681,29 +676,7 @@ impl Out {
             Some((true, _)) => Some(by.look.shift),
             _ => self.tint.map(|t| light::tint(t.0, by.look.revs)),
         };
-        let base = self.painted(by, base);
         self.blink_over(by, rev, base.or(by.look.base)).or(base)
-    }
-
-    /// The colour of the car the player has just got into, over `base`, which is what the driving effect
-    /// shows without it (None: nothing).
-    fn painted(&mut self, by: &By, base: Option<[u8; 3]>) -> Option<[u8; 3]> {
-        let there = by.paint.filter(|_| self.own != 0 && by.owner.is_none());
-        let (was, at, rgb) = self.coat;
-        let passed = at.map_or(0.0, |t| by.at.saturating_duration_since(t).as_secs_f32());
-        let rgb = there.unwrap_or(rgb);
-        self.coat = (light::coated(was, passed, there.is_some()), Some(by.at), rgb);
-        // In steps, as each is a report of our own.
-        let share = (self.coat.0 * 12.0).round() / 12.0;
-        if share == 0.0 {
-            return base;
-        }
-        if self.theirs.is_none() {
-            // For when it is over: what the bar goes back to.
-            (self.theirs, self.assumed) = (Some(light::DEFAULT), true);
-        }
-        let under = base.or(self.bare).or(self.theirs).unwrap_or([0; 3]);
-        Some(light::mix(under.map(f32::from), rgb.map(f32::from), share))
     }
 
     /// The light bar's colour while a pedal is held full or the engine is near its redline,
@@ -1736,7 +1709,7 @@ mod tests {
     /// own triggers: `ms` after `T0`.
     fn full(ms: u64) -> By {
         let now = feel::Now { in_vehicle: true, rolls: crate::ride::Rolls::Forward, pulls: [0, 255], ..feel::Now::default() };
-        By { at: t0() + Duration::from_millis(ms), now, want: [None; 2], level: 2, owner: None, fresh: true, rev: None, look: light::Look::default(), craft: None, seen: Default::default(), water: None, plays: None, paint: None }
+        By { at: t0() + Duration::from_millis(ms), now, want: [None; 2], level: 2, owner: None, fresh: true, rev: None, look: light::Look::default(), craft: None, seen: Default::default(), water: None, plays: None }
     }
 
     fn let_go(by: By) -> By {
@@ -1944,12 +1917,12 @@ mod tests {
         let _one = serial();
         let rev = |ms: u64, t: Option<f32>, near: Option<f32>| By { rev: Some(light::Rev { t, near, flat: None }), ..full(ms) };
         for (id, len, c) in SIZES {
-            // The colours, from idle to the redline in a second: orange, then red, in few reports.
+            // The colours, from idle to the redline in a second: yellow, orange, then red, in few reports.
             let mut out = lit_pad(id, len, c);
             let r = sent(&mut out, 0, 1000, |ms| rev(ms, Some(ms as f32 / 1000.0), None));
-            assert!((4..=8).contains(&r.len()), "{len}: {}", r.len());
-            assert_eq!((light_of(&r[0].1, c), light_of(&r.last().unwrap().1, c)), (Some(light::PALETTE[1]), Some(light::RED)));
-            assert!(r[1].0 > 700, "as bright until it nears the redline");
+            assert!((6..=14).contains(&r.len()), "{len}: {}", r.len());
+            assert_eq!((light_of(&r[0].1, c), light_of(&r.last().unwrap().1, c)), (Some([108, 74, 0]), Some(light::RED)));
+            assert!(r[1].0 > 440, "the same all through the low revs");
             assert!(r.iter().all(|(_, r)| r[c + 1] == 0x04 && light_of(r, c) != Some([0; 3])), "full gas does not blink beside it");
             // Steady: nothing more. Out of the car: the layer's colour, once.
             assert!(sent(&mut out, 1000, 3000, |ms| rev(ms, Some(0.99), None)).is_empty());
@@ -1977,50 +1950,16 @@ mod tests {
             let r = sent(&mut out, 0, 300, |ms| By { look: light::Look { shift_level: 1, ..light::Look::default() }, ..rev(ms, None, Some(0.95)) });
             assert_eq!(light_of(&r[1].1, c), Some([63, 0, 0]), "{len}");
             // The brake blinks in the engine's colour.
+            let by_low = light::tint(0.45, light::Look::default().revs);
             let mut out = lit_pad(id, len, c);
             let braked = |ms| By { now: feel::Now { pulls: [255, 0], titles: [Some(crate::trigger::Trigger::MultiFeedback([0, 0, 0, 0, 0, 0, 0, 2, 1, 1])), None], ..full(0).now }, ..rev(ms, Some(0.45), None) };
             let r = sent(&mut out, 0, 400, braked);
             let colours: Vec<_> = r.iter().map(|(_, r)| light_of(r, c).unwrap()).collect();
-            assert_eq!(colours, [[0; 3], light::PALETTE[1]], "{len}");
+            assert_eq!(colours, [[0; 3], by_low], "{len}");
         }
         // Another mod has the bar: nothing.
         let mut out = lit_pad(2, 64, 1);
         assert!(sent(&mut out, 0, 1000, |ms| By { owner: Some("DualSense+"), ..rev(ms, Some(1.0), Some(1.0)) }).is_empty());
-    }
-
-    /// The car's own colour as the player gets in, until its engine runs: it fades in, transitions to
-    /// the engine's colour, and disappears when the player leaves.
-    #[test]
-    fn the_cars_colour_until_its_engine_runs() {
-        use crate::watch::{Police, Seen};
-        let _one = serial();
-        let blue = [2, 11, 124];
-        let look = light::Look { base: Some([0; 3]), ..light::Look::default() };
-        for (id, len, c) in SIZES {
-            let colours = |r: &[(u64, Vec<u8>)]| r.iter().map(|(_, r)| light_of(r, c).unwrap()).collect::<Vec<_>>();
-            let idle = |ms| By { look, ..let_go(full(ms)) };
-            let on_foot = |ms| By { now: feel::Now::default(), ..idle(ms) };
-            let mut out = lit_pad(id, len, c);
-            assert_eq!(colours(&sent(&mut out, 0, 500, on_foot)), [[0; 3]], "{len}: the default is dark");
-            // The door opened: a dozen steps up to it, then nothing more, in the seat neither.
-            let r = colours(&sent(&mut out, 500, 1500, |ms| By { paint: Some(blue), ..on_foot(ms) }));
-            assert!((8..=12).contains(&r.len()) && r.windows(2).all(|w| w[0][2] < w[1][2]) && r.last() == Some(&blue), "{len}: {r:?}");
-            assert!(sent(&mut out, 1500, 4000, |ms| By { paint: Some(blue), ..idle(ms) }).is_empty(), "{len}");
-            // The engine runs: over to its colour; then only that.
-            let runs = |ms| By { rev: Some(light::Rev { t: Some(0.05), near: None, flat: None }), ..idle(ms) };
-            let r = colours(&sent(&mut out, 4000, 5000, runs));
-            assert!((8..=12).contains(&r.len()) && r.windows(2).all(|w| w[0][0] < w[1][0] && w[0][2] > w[1][2]) && r.last() == Some(&light::PALETTE[1]), "{len}: {r:?}");
-            assert!(sent(&mut out, 5000, 6000, runs).is_empty(), "{len}");
-            // Another car, and the player turns away from it: dark again.
-            sent(&mut out, 6000, 7000, on_foot);
-            sent(&mut out, 7000, 7200, |ms| By { paint: Some([200, 0, 0]), ..on_foot(ms) });
-            assert_eq!(colours(&sent(&mut out, 7200, 8200, on_foot)).last(), Some(&[0; 3]), "{len}");
-            // The police come first, another mod's bar stays its own.
-            let chased = |ms| By { paint: Some(blue), seen: Seen { police: Police::Search, ..Seen::default() }, ..idle(ms) };
-            assert!(colours(&sent(&mut out, 9000, 10_000, chased)).iter().all(|rgb| light::Look::default().police.contains(rgb)), "{len}");
-            let mut out = lit_pad(id, len, c);
-            assert!(sent(&mut out, 0, 1000, |ms| By { paint: Some(blue), owner: Some("DualSense+"), ..idle(ms) }).is_empty(), "{len}");
-        }
     }
 
     /// A default colour of one's own: shown whenever nothing else is, and what the pedals

@@ -343,3 +343,5 @@ Plane: the engine at full throttle, until you go fast. Helicopter: the rotor, un
 How heavy the weights and the kettlebell feel. Off: no resistance, only the buzzes and jolts below. = Ağırlıkların ve kettlebell'in ne kadar ağır hissettirdiği. Kapalı: direnç yok, yalnızca aşağıdaki titreşim ve sarsıntılar.
 The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas. = Hız sınırlayıcının gaz kolundaki eşiği. Arabalar gibi: Arabalar > Gaz sayfasındaki ayar.
 Where the notch is on the grip. As cars: as set under Cars > Gas. = Eşiğin gaz kolunda nerede olduğu. Arabalar gibi: Arabalar > Gaz sayfasındaki ayar.
+Low revs: brightness = Düşük devir: parlaklık
+How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = Düşük devirde çubuğun parlaklığı, kendi parlaklığının bir payı olarak. Orta devirden itibaren tamdır.
