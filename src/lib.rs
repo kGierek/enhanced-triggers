@@ -4,6 +4,7 @@
 #![allow(non_snake_case)]
 #![cfg_attr(test, allow(dead_code))]
 
+mod abs;
 mod ammo;
 mod cost;
 mod feel;
@@ -178,6 +179,9 @@ fn start(api: &vh::Api) {
         if title.is_none() {
             let engine = telemetry::install(base);
             tracing::info!("engine: {}", if engine { "its own numbers are read" } else { "not read here: no rev limiter" });
+            if !abs::install(base) {
+                tracing::info!("brakes: the wheels are not read here, only how fast a car slows");
+            }
         }
         title
     };

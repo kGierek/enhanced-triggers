@@ -286,6 +286,11 @@ pub(crate) struct Options {
     /// A car's brake (L2): 0 off, 1 light, 2 medium, 3 firm; and a two-wheeler's.
     pub brake: u8,
     pub bike_brake: u8,
+    /// How many zones more of a car's L2 are free before the brake pushes back (0 to 3): the
+    /// first two always are.
+    pub brake_from: u8,
+    /// L2 pulses while a wheel is about to lock ([`abs`]): 0 off, 1 light, 2 normal, 3 strong.
+    pub abs: u8,
     /// A vehicle's throttle (R2): 0 off, 1 the lightest resistance all the way, 2 the
     /// same from half its travel.
     pub throttle: u8,
@@ -399,6 +404,8 @@ impl Default for Options {
             strength: [Intensity::Strong, Intensity::Medium, Intensity::Strong],
             brake: 2,
             bike_brake: 2,
+            brake_from: 0,
+            abs: 0,
             // Light from half of the travel: the first part is free, then the pedal resistance starts.
             throttle: 2,
             brake_buzz: 2,
@@ -747,6 +754,13 @@ pub(crate) const BRAKE_END: Trigger = Trigger::MultiVibration {
     amplitudes: [0, 0, 0, 0, 0, 0, 0, 1, 2, 2],
 };
 
+/// [`Options::abs`]: the pedal of a car whose ABS works: slow, clear knocks wherever it is
+/// held, unlike the fine buzz of [`BRAKE_END`]. 1 light, 2 normal, 3 strong.
+pub(crate) fn abs(level: u8) -> Trigger {
+    let a = [0, 2, 4, 6][usize::from(level.min(3))];
+    Trigger::MultiVibration { frequency: 13, amplitudes: [0, 0, a, a, a, a, a, a, a, a] }
+}
+
 /// [`Options::aim`]: the lightest even resistance, only over the second half
 /// of the pull, with no step in it (the title's starts in steps, which reads
 /// as a click).
@@ -785,9 +799,9 @@ pub(crate) fn bike_brake(level: u8) -> u8 {
     }
 }
 
-/// A vehicle's brake: a short free travel, then resistance that builds to a
-/// pedal as firm as `brake` asks; firmer when the title asks for more.
-pub(crate) fn brake(title: Trigger, brake: u8) -> Trigger {
+/// A vehicle's brake: a short free travel, `more` zones longer if asked, then resistance that
+/// builds to a pedal as firm as `brake` asks; firmer when the title asks for more.
+pub(crate) fn brake(title: Trigger, brake: u8, more: u8) -> Trigger {
     let hard = matches!(title, Trigger::MultiFeedback(z) if z.iter().any(|&s| s >= 3));
     let (from, to) = match brake {
         0 => return Trigger::Off,
@@ -799,7 +813,7 @@ pub(crate) fn brake(title: Trigger, brake: u8) -> Trigger {
         _ => (5, 8),
     };
     Trigger::Slope {
-        start: 2,
+        start: 2 + more.min(3),
         end: 8,
         start_strength: if hard { (from + 1).min(8) } else { from },
         end_strength: if hard { (to + 2).min(8) } else { to },
@@ -978,7 +992,7 @@ fn for_weapon(effect: Trigger, profile: WeaponProfile, options: Options) -> Trig
 /// bursts made its own; anything else as the title built it.
 pub(crate) fn enhance_on(effect: Trigger, left: bool, weapon: u32, options: Options) -> Trigger {
     if left && is_vehicle_brake(effect) {
-        brake(effect, options.brake)
+        brake(effect, options.brake, options.brake_from)
     } else if !left && is_throttle_notch(effect) {
         throttle(options).unwrap_or(Trigger::Off)
     } else if left && matches!(effect, Trigger::MultiFeedback(_)) {
@@ -1211,7 +1225,7 @@ mod tests {
         // A car's pedals win over a weapon in hand.
         assert!(matches!(enhance_on(brake_light, true, group::RIFLE, o), Trigger::Slope { .. }));
         // The brake starts after some free travel; its end buzzes in its last zones.
-        let b = encode(brake(brake_hard, 2));
+        let b = encode(brake(brake_hard, 2, 0));
         assert_eq!(u16::from_le_bytes([b[1], b[2]]) & 0b11, 0);
         let end = encode(BRAKE_END);
         assert_eq!(end[0], 0x26);

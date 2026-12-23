@@ -212,6 +212,10 @@ pub(crate) const LATER: &[&str] = &[
     "At the surface too.",
     "Also in a boat",
     "In boats, on jet skis and in whatever you paddle too.",
+    "ABS: L2 pulse",
+    "When you brake so hard that a wheel is about to lock, L2 pulses like the pedal of a car with ABS.",
+    "Brake: L2 free travel",
+    "How far L2 moves before the brake pushes back. 50%: the first half free, like the gas.",
 ];
 
 #[cfg(test)]

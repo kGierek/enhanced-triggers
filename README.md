@@ -10,7 +10,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Weapons:** pistols, rifles and shotguns each have their own R2 pull, and heavier weapons are felt earlier on L2. Automatic weapons shake R2 while they fire, the automatic K17 pistol included, and slower in slow motion; the Bullhead speargun gets a taut trigger of its own; grenades end in a small click; and the sticky bomb is a button under R2: free, a click as it is armed, then a push back as you let go
 - **No ammo:** R2 goes free while the weapon loads, as in the game; with no rounds left at all, a small click at the very end (on or off)
 - **Starting vehicles:** two light clicks for a car, like a key in the ignition; a lever that gets heavier and ends in a click for a motorcycle
-- **Driving:** the gas pedal is free for the first half and light after it; the brake gets firmer the further you press and buzzes gently at the end; when L2 drives backwards it feels like the gas; trucks, buses and other heavy vehicles brake firmer
+- **Driving:** the gas pedal is free for the first half and light after it; the brake gets firmer the further you press and buzzes gently at the end; when L2 drives backwards it feels like the gas; trucks, buses and other heavy vehicles brake firmer. If you like, L2 stays free for longer before the brake pushes back, and it pulses like an ABS pedal when you brake so hard that a wheel is about to lock (both off by default)
 - **Rev limiter:** R2 buzzes while the engine is held at its redline, read from the engine itself: spinning wheels, a steep hill; not in the top gear. In a car reversing, on L2. On by default for cars and motorcycles
 - **Gear changes:** R2 lets go for a moment, snaps back and buzzes when the car changes gear on the gas, like a shift lever's gate; the same on L2 while braking (off by default). Motorcycles have their own, like a quickshifter's cut
 - **Speed limiter notch:** a PS5-style bump in R2's pull, at 30 to 90%, with a tap when you push through it (kickdown), both off by default; also on L2 when reversing and on a motorcycle's grip. In VODKA builds with the PS5 limiter, R2 held at the notch keeps the speed limit
@@ -104,8 +104,9 @@ Copy the log **before starting the game again**: each start overwrites it.
 - **VIctory-xmem** (PR #273): the PS5 trigger effects and their encoding, which this mod builds on
 - **VODKA** project: the game addresses this mod uses
 - **ViceHook** and **ViceMenu** (Ethan Aldrich): the plugin loader and the vehicle list
-- **YFTX04** ([YF04 fork](https://github.com/YFTX04/enhanced-triggers_zh-CN)): reading the engine's revolutions, for the rev limiter and the light bar, and the K17 as an automatic pistol
-- **Kerosene** (ACDevkit): the engine's component chain those revolutions are read from
+- **YFTX04** ([YF04 fork](https://github.com/YFTX04/enhanced-triggers_zh-CN)): reading the engine's revolutions, for the rev limiter and the light bar; the K17 as an automatic pistol; the ideas of an ABS pedal and of the brake's longer free travel
+- **Kerosene** (ACDevkit): the engine's component chain those revolutions are read from, and how fast the wheels turn
+- **VISE**: its notes on the game's vehicles, where the wheels were found
 - **mitschud** (VODKA pull request #3695): reading the car's gear, and the timing of the gear-change click
 
 Based on my trigger effects from VODKA pull request

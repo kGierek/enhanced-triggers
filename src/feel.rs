@@ -79,6 +79,8 @@ pub(crate) struct Now {
     pub launch: bool,
     /// L2 is pressed to its end.
     pub brake_at_end: bool,
+    /// A car's wheel is about to lock (see abs.rs).
+    pub abs: bool,
     /// L1, which holds the weapon wheel open.
     pub wheel: bool,
     /// Nothing left at all: the title has let R2 go while L2 aims, and no
@@ -224,6 +226,7 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
     let options = if two_wheels {
         Options {
             brake: t::bike_brake(options.bike_brake),
+            brake_from: 0,
             brake_buzz: options.bike_brake_buzz,
             gear_shift: options.bike_gear_shift,
             gear_brake: options.bike_gear_brake,
@@ -272,7 +275,7 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         // Pedals push back a little; the brake is a light lever, not while it
         // stands or is pushed back.
         let lever = options.brake > 0 && now.rolls != Rolls::Back;
-        raw = [Some(if lever { t::encode(t::brake(Trigger::Off, 1)) } else { FREE }), Some(if options.pedals { t::encode(t::THROTTLE) } else { FREE })];
+        raw = [Some(if lever { t::encode(t::brake(Trigger::Off, 1, 0)) } else { FREE }), Some(if options.pedals { t::encode(t::THROTTLE) } else { FREE })];
     } else if braking || now.in_vehicle {
         // R2 is a pedal even when the title sends it nothing; so is L2 while
         // it reverses.
@@ -319,10 +322,15 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         if braking && options.brake_buzz > 0 && options.brake > 0 && now.brake_at_end && !(bike && now.rolls != Rolls::Forward) {
             raw[0] = Some(t::encode(t::buzz(t::BRAKE_END, options.brake_buzz)));
         }
+        // A wheel about to lock: the pedal pulses, instead of its resistance and its buzz at
+        // the end. A gear change, a jump and its landing are felt over it (below).
+        if braking && now.abs && options.abs > 0 && now.kind == Kind::Other && now.starting.is_none() {
+            raw[0] = Some(t::encode(t::abs(options.abs)));
+        }
         // A motorcycle's brake lever is there as long as it goes forward. Pushed
         // back by foot there is none, where the title keeps its brake's.
         if bike && now.rolls == Rolls::Forward && now.starting.is_none() && idle(&raw[0]) {
-            raw[0] = Some(t::encode(t::brake(Trigger::Off, options.brake)));
+            raw[0] = Some(t::encode(t::brake(Trigger::Off, options.brake, options.brake_from)));
         } else if bike && (now.rolls == Rolls::Back || now.jetski && now.rolls == Rolls::Unknown) && now.titles[0] != Some(t::STARTING) {
             // A jet ski reverses with L2 under power: the same spring as its gas.
             raw[0] = Some(if now.jetski { t::bike_throttle(options).map_or(FREE, t::encode) } else { FREE });
@@ -466,7 +474,7 @@ mod tests {
         let o = made();
         let pedal = Some(t::encode(t::THROTTLE));
         let car = Now { titles: [Some(BRAKE), Some(NOTCH)], in_vehicle: true, ..Now::default() };
-        assert_eq!(enhanced(car), [Some(t::encode(t::brake(BRAKE, o.brake))), pedal]);
+        assert_eq!(enhanced(car), [Some(t::encode(t::brake(BRAKE, o.brake, 0))), pedal]);
         assert_eq!(enhanced(Now { brake_at_end: true, ..car })[0], Some(t::encode(t::BRAKE_END)));
         let off = [Some(Trigger::Off); 2];
         assert_eq!(enhanced(Now { titles: off, ..car }), [pedal, pedal], "reversing");
@@ -531,6 +539,91 @@ mod tests {
         assert_ne!(wanted(&Now { launch: true, ..car }, Style::Enhanced, on)[1], Some(t::encode(t::LIMIT_NOTCH)), "pulling away hard");
         assert_eq!(wanted(&Now { in_vehicle: false, titles: [None; 2], ..car }, Style::Enhanced, on), [None; 2]);
         assert_eq!(t::encode(t::LIMIT_NOTCH), [0x21, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0], "VODKA's bytes");
+    }
+
+    /// Interaction of the ABS with all other L2 effects in a car: it takes priority over the resistance
+    /// and the buzz at the end, and yields to momentary effects.
+    #[test]
+    fn the_abs_beside_l2s_other_effects() {
+        let o = Options { abs: 2, gear_brake: 2, ..made() };
+        let car = Now { titles: [Some(BRAKE), Some(NOTCH)], in_vehicle: true, rolls: Rolls::Forward, abs: true, pulls: [255, 0], brake_at_end: true, ..Now::default() };
+        let l2 = |now: Now, o: Options| wanted(&now, Style::Enhanced, o)[0];
+        let pulse = Some(t::encode(t::abs(2)));
+        for brake in 0..4 {
+            for brake_buzz in 0..4 {
+                for brake_from in 0..4 {
+                    for (heavy, brake_at_end) in [(false, false), (false, true), (true, false), (true, true)] {
+                        let o = Options { brake, brake_buzz, brake_from, heavy_brake: 2, ..o };
+                        assert_eq!(l2(Now { heavy, brake_at_end, ..car }, o), pulse, "with every brake");
+                        assert_eq!(l2(Now { heavy, brake_at_end, ..car }, Options { abs: 0, ..o }), l2(Now { heavy, brake_at_end, abs: false, ..car }, o), "off, as without it");
+                    }
+                }
+            }
+        }
+        for level in 1..4 {
+            for strength in [t::Intensity::Weak, t::Intensity::Medium, t::Intensity::Strong] {
+                assert_eq!(l2(car, Options { abs: level, strength: [strength; 3], ..o }), Some(t::encode(t::abs(level))), "as strong as its own option says");
+            }
+        }
+        // For a moment: a gear change, the air, a landing.
+        for phase in [crate::ride::Phase::Release, crate::ride::Phase::Snap, crate::ride::Phase::Buzz] {
+            let shifts = Now { shift: Some((phase, false)), ..car };
+            assert_eq!(l2(shifts, o), l2(Now { abs: false, ..shifts }, o));
+            assert_ne!(l2(shifts, o), pulse);
+            assert_eq!(l2(shifts, Options { gear_brake: 0, ..o }), pulse);
+        }
+        assert_eq!((l2(Now { airborne: true, ..car }, o), l2(Now { airborne: true, ..car }, Options { air_free: false, ..o })), (Some(FREE), pulse));
+        assert_eq!(l2(Now { landed: true, ..car }, o), Some(t::encode(t::buzz(t::LANDING, o.landing))));
+        // Reversing L2 is the gas, whatever that has; the station's menu, a start and a pause.
+        for now in [
+            Now { titles: [Some(Trigger::Off), Some(Trigger::Off)], rolls: Rolls::Back, ..car },
+            Now { titles: [Some(Trigger::Off), Some(Trigger::Off)], rev_limit: true, rev_back: true, ..car },
+            Now { held_up: true, ..car },
+            Now { starting: Some(Start::Car([true, false])), ..car },
+            Now { titles: [Some(Trigger::Off); 2], paused: true, ..car },
+        ] {
+            assert_eq!(l2(now, Options { reverse_notch: 1, ..o }), l2(Now { abs: false, ..now }, Options { reverse_notch: 1, ..o }), "{now:?}");
+            assert_ne!(l2(now, o), pulse, "{now:?}");
+        }
+        for kind in [Kind::Motorcycle, Kind::Bicycle, Kind::Boat, Kind::Plane, Kind::Helicopter] {
+            assert_ne!(l2(Now { kind, ..car }, o), pulse, "{kind:?}");
+        }
+        // R2 has nothing of it.
+        for now in [car, Now { burnout: true, ..car }, Now { rev_limit: true, revs: true, ..car }, Now { cough: true, ..car }] {
+            assert_eq!(wanted(&now, Style::Enhanced, o)[1], wanted(&Now { abs: false, ..now }, Style::Enhanced, o)[1]);
+        }
+    }
+
+    /// A longer free travel: only where a car's brake pushes back, as firm as before at its end.
+    #[test]
+    fn the_brake_can_be_free_for_longer() {
+        let first = |b: Bytes| (b[0], u16::from_le_bytes([b[1], b[2]]).trailing_zeros());
+        let last = |b: Bytes| u32::from_le_bytes([b[3], b[4], b[5], b[6]]) >> 27 & 7;
+        let car = Now { titles: [Some(BRAKE), Some(NOTCH)], in_vehicle: true, rolls: Rolls::Forward, pulls: [120, 0], ..Now::default() };
+        for brake in 1..4 {
+            for heavy in [false, true] {
+                for strength in [t::Intensity::Weak, t::Intensity::Medium, t::Intensity::Strong] {
+                    let l2 = |brake_from| wanted(&Now { heavy, ..car }, Style::Enhanced, Options { brake, brake_from, strength: [strength; 3], ..made() });
+                    let all = [0, 1, 2, 3].map(l2);
+                    assert_eq!(all.map(|b| first(b[0].unwrap())), [(0x21, 2), (0x21, 3), (0x21, 4), (0x21, 5)]);
+                    assert!(all.iter().all(|b| last(b[0].unwrap()) == last(all[0][0].unwrap()) && b[1] == all[0][1]));
+                }
+            }
+        }
+        let half = Options { brake_from: 3, reverse_notch: 1, ..made() };
+        assert_eq!(wanted(&car, Style::Enhanced, Options { brake: 0, ..half })[0], Some(FREE), "off stays off");
+        // Not where L2 is something else.
+        for now in [
+            Now { brake_at_end: true, ..car },
+            Now { titles: [Some(Trigger::Off); 2], rolls: Rolls::Back, ..car },
+            Now { kind: Kind::Motorcycle, ..car },
+            Now { kind: Kind::Motorcycle, titles: [Some(Trigger::Off); 2], ..car },
+            Now { kind: Kind::Bicycle, ..car },
+            Now { kind: Kind::Boat, ..car },
+            Now { kind: Kind::Plane, ..car },
+        ] {
+            assert_eq!(wanted(&now, Style::Enhanced, half), wanted(&now, Style::Enhanced, Options { brake_from: 0, ..half }), "{now:?}");
+        }
     }
 
     #[test]
@@ -621,8 +714,8 @@ mod tests {
         let o = Options { heavy_brake: 1, ..made() };
         let l2 = |now: &Now, o: Options| wanted(now, Style::Enhanced, o)[0];
         assert_eq!(l2(&truck, made()), l2(&truck, o), "firmer by default");
-        assert_eq!(l2(&truck, o), Some(t::encode(t::brake(BRAKE, o.brake + 1))));
-        assert_eq!(l2(&truck, Options { heavy_brake: 2, ..o }), Some(t::encode(t::brake(BRAKE, o.brake + 2))));
+        assert_eq!(l2(&truck, o), Some(t::encode(t::brake(BRAKE, o.brake + 1, 0))));
+        assert_eq!(l2(&truck, Options { heavy_brake: 2, ..o }), Some(t::encode(t::brake(BRAKE, o.brake + 2, 0))));
         assert_eq!(l2(&truck, Options { heavy_brake: 0, ..o }), l2(&car, o));
         assert_ne!(l2(&truck, o), l2(&car, o));
         assert_eq!(l2(&truck, Options { brake: 0, ..o }), l2(&car, Options { brake: 0, ..o }), "no brake stays none");
@@ -715,7 +808,7 @@ mod tests {
         assert_ne!(wanted(&Now { heavy: true, ..go }, Style::Enhanced, o)[1], Some(t::encode(t::LAUNCH)));
         // The firmest there is: strengths stay within the pad's 8.
         for b in 0..=5 {
-            if let Trigger::Slope { start_strength, end_strength, .. } = t::brake(BRAKE, b) {
+            if let Trigger::Slope { start_strength, end_strength, .. } = t::brake(BRAKE, b, 0) {
                 assert!(start_strength <= 8 && end_strength <= 8 && start_strength <= end_strength, "{b}");
             }
         }
@@ -785,7 +878,7 @@ mod tests {
         assert_eq!(enhanced(pushed), [Some(FREE), grip(1)], "no resistance backwards");
         assert!(enhanced(Now { kind: Kind::Other, ..pushed })[0] != Some(FREE), "a car's brake stays the title's matter");
         let coasting = Now { titles: [Some(Trigger::Off); 2], rolls: Rolls::Forward, ..ride };
-        assert_eq!(enhanced(coasting)[0], Some(t::encode(t::brake(Trigger::Off, t::bike_brake(2)))), "the lever is there without the title's");
+        assert_eq!(enhanced(coasting)[0], Some(t::encode(t::brake(Trigger::Off, t::bike_brake(2), 0))), "the lever is there without the title's");
         for (now, lever) in [(ride, true), (coasting, true), (car, true), (pushed, false)] {
             let [l2, r2] = enhanced(Now { kind: Kind::Bicycle, ..now });
             assert_eq!((l2 != Some(FREE), r2), (lever, Some(t::encode(t::THROTTLE))), "a brake and pedals");
@@ -848,8 +941,8 @@ mod tests {
         let r2 = [1, 2, 3].map(|launch| wanted(&go, Style::Enhanced, Options { launch, ..Options::default() })[1].unwrap());
         assert!(r2.iter().all(|b| b[0] == 0x26) && r2[0] != r2[1] && r2[1] != r2[2]);
         // A motorcycle's brake lever is one step lighter than a car's pedal: its medium equals a car's light.
-        assert_eq!([2, 3].map(|l| t::brake(BRAKE, t::bike_brake(l))), [1, 2].map(|l| t::brake(BRAKE, l)));
-        assert!(matches!(t::brake(Trigger::Off, t::bike_brake(1)), Trigger::Slope { end_strength: 2, .. }), "light: lighter than any car's");
+        assert_eq!([2, 3].map(|l| t::brake(BRAKE, t::bike_brake(l), 0)), [1, 2].map(|l| t::brake(BRAKE, l, 0)));
+        assert!(matches!(t::brake(Trigger::Off, t::bike_brake(1), 0), Trigger::Slope { end_strength: 2, .. }), "light: lighter than any car's");
         // The brakes apart.
         let none = Options { bike_brake: 0, ..Options::default() };
         assert_eq!([car, bike].map(|n| wanted(&n, Style::Enhanced, none)[0] == Some(FREE)), [false, true]);

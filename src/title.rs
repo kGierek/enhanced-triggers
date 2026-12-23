@@ -179,12 +179,18 @@ unsafe extern "system" fn vehicle(owner: usize, player: usize) -> u8 {
         let vehicle = read::<usize>(holder + 2200).filter(|&v| v != 0 && read::<u8>(holder + 16).is_some_and(|f| f & 0x20 != 0))?;
         let class = read::<u8>(vehicle + 250)?;
         CLASS.store(u32::from(class), Relaxed);
-        // The engine's own numbers: its revolutions, for the rev limiter, when chosen.
+        // The engine's own numbers: its revolutions, for the rev limiter and the light bar,
+        // when chosen; and its wheels, for the ABS.
         let o = crate::settings::options();
-        if o.rev_limit > 0 || o.bike_rev_limit > 0 {
+        if o.rev_limit > 0 || o.bike_rev_limit > 0 || crate::settings::engine_light() {
             crate::telemetry::poll(vehicle);
         } else {
             crate::telemetry::clear();
+        }
+        if o.abs > 0 {
+            crate::abs::poll(vehicle);
+        } else {
+            crate::abs::clear();
         }
         // The vehicle's gear, read as in mitschud's PR #3695: the handling component by the
         // vehicle's id, +0xd4; only if enabled, for cars or motorcycles. It exists for a
@@ -210,6 +216,7 @@ unsafe extern "system" fn vehicle(owner: usize, player: usize) -> u8 {
     if !driving {
         crate::ride::note_gear(-1);
         crate::telemetry::clear();
+        crate::abs::clear();
     }
     DRIVING_AT.store(unsafe { GetTickCount64() }, Relaxed);
     if DRIVING.swap(driving, Relaxed) != driving {
@@ -471,6 +478,7 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
         shift: if in_vehicle && matches!(kind, Kind::Other | Kind::Motorcycle) { crate::ride::shift() } else { None },
         limit: in_vehicle && engine.1,
         landed: in_vehicle && air.1,
+        abs: in_vehicle && kind == Kind::Other && crate::abs::on(),
         launch: hard && pulls_away,
         // Backwards only a fast car: there the wheels spin.
         launch_back: back && pulls_away && kind == Kind::Other && fast,

@@ -17,11 +17,11 @@ use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 /// The title's component lookups, and the entity's own: the same accessor.
-const CHECK: usize = 0x0575_280;
+pub(crate) const CHECK: usize = 0x0575_280;
 const ENGINE: usize = 0x505_72A0;
 const GEARBOX: usize = 0x505_6860;
 /// What each of them starts with.
-const ACCESSOR: [u8; 16] = [0x89, 0xC8, 0x25, 0, 0, 0x3E, 0, 0x3D, 0, 0, 4, 0, 0x75, 0x3A, 0x81, 0xE1];
+pub(crate) const ACCESSOR: [u8; 16] = [0x89, 0xC8, 0x25, 0, 0, 0x3E, 0, 0x3D, 0, 0, 4, 0, 0x75, 0x3A, 0x81, 0xE1];
 /// Radians a second to revolutions a minute.
 const RPM_PER_RAD: f32 = 9.549_296_586;
 
@@ -283,18 +283,18 @@ fn read_gears(box0: usize) -> Option<(i32, i32)> {
     Some((gear, gb.top()))
 }
 
-fn component(base: usize, rva: usize, ecs: u32) -> usize {
+pub(crate) fn component(base: usize, rva: usize, ecs: u32) -> usize {
     // SAFETY: the title's own accessor, whose bytes install checked; a handle
     // of another kind is answered with 0 by it.
     unsafe { std::mem::transmute::<usize, unsafe extern "C" fn(u32) -> usize>(base + rva)(ecs) }
 }
 
-fn valid(at: usize) -> bool {
+pub(crate) fn valid(at: usize) -> bool {
     at >= 0x1_0000 && at < 0x8000_0000_0000 && at & 7 == 0
 }
 
 /// The title's own memory, read without a fault if it is not there.
-fn read<T: Copy>(at: usize) -> Option<T> {
+pub(crate) fn read<T: Copy>(at: usize) -> Option<T> {
     if at < 0x1_0000 {
         return None;
     }

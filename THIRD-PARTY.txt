@@ -28,6 +28,8 @@ src/telemetry.rs reads the engine's revolutions, redline and gear through the
 title's component lookups as Kerosene does (its drivetrain_car.cpp), as
 YFTX04 ported it in the YF04 fork of this mod
 (https://github.com/YFTX04/enhanced-triggers_zh-CN, GPL-3.0-or-later).
+src/abs.rs reads how fast the wheels turn, and their radius, where Kerosene
+does (its drivetrain_wheelread.h).
 
 MIT License
 

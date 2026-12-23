@@ -873,6 +873,7 @@ pub(crate) fn poll(api: &Api, driving: bool) {
     let y = f32::from_bits((api.ask(SPEED_VECTOR, &[a, b, 1])[0] >> 32) as u32);
     drop(natives);
     let rolls = last.along.step(speed, y);
+    crate::abs::step(api, vehicle, if last.along.wrong { speed } else { y }, fresh);
     ROLLS.store(rolls as u8, Relaxed);
     if rolls != last.rolls {
         last.rolls = rolls;

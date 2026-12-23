@@ -87,7 +87,9 @@ const PARTS: [(&str, &[Row]); 17] = [
         Row::Choice(s::GAS),
         Row::Choice(s::SLOW_GAS),
         Row::Choice(s::BRAKE),
+        Row::Choice(s::BRAKE_FROM),
         Row::Choice(s::BUZZ),
+        Row::Choice(s::ABS),
         Row::Choice(s::REVERSE),
         Row::Choice(s::HEAVY_BRAKE),
         Row::Choice(s::GEAR_SHIFT),
@@ -900,7 +902,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 23), (Page::Part(2), 12), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 12), (Page::Part(8), 3), (Page::Part(9), 6), (Page::Part(10), 4), (Page::Part(11), 5), (Page::Part(12), 2), (Page::Part(13), 6), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Menu, 9)] {
+            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 25), (Page::Part(2), 12), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 12), (Page::Part(8), 3), (Page::Part(9), 6), (Page::Part(10), 4), (Page::Part(11), 5), (Page::Part(12), 2), (Page::Part(13), 6), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Menu, 9)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();
@@ -1122,7 +1124,7 @@ mod tests {
         assert_eq!(marks(&MAIN_ROWS), [None, None, None, changed, None, None, None, None, None, None]);
         // Every language, for the shots: the marks, and the new default's line.
         for lang in 0..lang::CODES.len() {
-            for (page, sel, top) in [(Page::Main, 0, 0), (Page::Main, 9, 2), (Page::Part(1), 0, 0), (Page::Part(1), 15, 15), (Page::Part(2), 4, 4), (Page::Menu, 0, 0), (Page::Part(1), row_of(1, s::GAS), 0), (Page::Part(3), 0, 0)] {
+            for (page, sel, top) in [(Page::Main, 0, 0), (Page::Main, 9, 2), (Page::Part(1), 0, 0), (Page::Part(1), 17, 17), (Page::Part(2), 4, 4), (Page::Menu, 0, 0), (Page::Part(1), row_of(1, s::GAS), 0), (Page::Part(3), 0, 0)] {
                 afresh(Some("throttle = off\r\n"));
                 at(page, sel, top);
                 let all = shot();
