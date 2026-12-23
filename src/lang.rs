@@ -216,6 +216,15 @@ pub(crate) const LATER: &[&str] = &[
     "When you brake so hard that a wheel is about to lock, L2 pulses like the pedal of a car with ABS.",
     "Brake: L2 free travel",
     "How far L2 moves before the brake pushes back. 50%: the first half free, like the gas.",
+    "light, pulling away",
+    "Light: the lightest there is. From half: the first half of R2 free. Pulling away: only until the car rolls fast.",
+    "Gas",
+    "Brake",
+    "Engine, gears and more",
+    "Engine and gears",
+    "These do not work together. Off now: {}",
+    "On again: {}",
+    "Does nothing until this is on: {}",
 ];
 
 #[cfg(test)]

@@ -53,6 +53,12 @@ pub(crate) fn kind() -> Option<Kind> {
     KINDS[usize::from(KIND.load(Relaxed)).min(7)]
 }
 
+/// Whether its wheels' brakes are of interest: a car's, for the ABS, and a motorcycle's, for
+/// the log. Not what floats or flies.
+pub(crate) fn brakes() -> bool {
+    matches!(kind(), None | Some(Kind::Other | Kind::Motorcycle)) && !jetski()
+}
+
 /// Which way it rolls.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Rolls {
@@ -885,7 +891,9 @@ pub(crate) fn poll(api: &Api, driving: bool) {
     let y = f32::from_bits((api.ask(SPEED_VECTOR, &[a, b, 1])[0] >> 32) as u32);
     drop(natives);
     let rolls = last.along.step(speed, y);
-    crate::abs::step(api, vehicle, if last.along.wrong { speed } else { y }, fresh);
+    if brakes() {
+        crate::abs::step(api, vehicle, if last.along.wrong { speed } else { y }, fresh);
+    }
     ROLLS.store(rolls as u8, Relaxed);
     if rolls != last.rolls {
         last.rolls = rolls;

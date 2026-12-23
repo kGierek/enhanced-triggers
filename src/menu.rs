@@ -14,12 +14,14 @@ use crate::vh::Api;
 use crate::Problem;
 use crate::{inputs, pad, settings as s};
 
-/// Said when turning one refuelling effect on turned the other off.
-const ONE_AT_THE_PUMP: &str = "R2 plays one refuelling effect at a time: the other one is off now.";
-/// The same of the light bar's two.
-const ONE_ON_THE_BAR: &str = "The light bar shows one effect at a time: the other one is off now.";
-/// An effect of the light bar was changed while the bar is not on.
+/// Said when a choice turned on turned off what does not go with it, and when it gave that
+/// back; with their names.
+const NOT_TOGETHER: &str = "These do not work together. Off now: {}";
+const ON_AGAIN: &str = "On again: {}";
+/// Of a choice that does nothing without another one: under its help, and when it is pressed.
+const NEEDS: &str = "Does nothing until this is on: {}";
 const PUT_HERE: &str = "Enter or X: puts it here. The two change places.";
+/// An effect of the light bar was changed while the bar is not on.
 const NOT_LIT: &str = "The light bar is not on: turn it on at the top of its page.";
 /// Under the help of a choice marked as changed, while it is looked at.
 const NEW_DEFAULT: &str = "New default: {}";
@@ -53,7 +55,9 @@ impl Page {
     /// The page it is opened from.
     fn up(self) -> Page {
         match self {
-            Page::Part(8..) => Page::Part(7),
+            Page::Part(8..=16) => Page::Part(7),
+            Page::Part(17..=19) => Page::Part(1),
+            Page::Part(20..) => Page::Part(2),
             _ => Page::Main,
         }
     }
@@ -64,7 +68,7 @@ impl Page {
 const MAIN_ROWS: [Row; 10] =
     [Row::Choice(s::STYLE), Row::Open(Page::Part(0)), Row::Open(Page::Part(7)), Row::Open(Page::Part(1)), Row::Open(Page::Part(2)), Row::Open(Page::Part(3)), Row::Open(Page::Part(4)), Row::Open(Page::Part(5)), Row::Open(Page::Part(6)), Row::Open(Page::Menu)];
 /// A page each, by its name.
-const PARTS: [(&str, &[Row]); 17] = [
+const PARTS: [(&str, &[Row]); 23] = [
     ("Weapons", &[
         Row::Choice(s::WEAPON_STRENGTH),
         Row::Choice(s::PULL),
@@ -75,47 +79,14 @@ const PARTS: [(&str, &[Row]); 17] = [
         Row::Choice(s::STICKY),
         Row::Choice(s::WHEEL),
     ]),
-    // The speed limiter first: it matters most to whoever drives with it.
-    ("Cars", &[
-        Row::Choice(s::CAR_STRENGTH),
-        Row::Choice(s::LIMITER),
-        Row::Choice(s::LIMITER_AT),
-        Row::Choice(s::KICKDOWN),
-        Row::Choice(s::REVERSE_NOTCH),
-        Row::Choice(s::REVERSE_NOTCH_AT),
-        Row::Choice(s::START_CAR),
-        Row::Choice(s::GAS),
-        Row::Choice(s::SLOW_GAS),
-        Row::Choice(s::BRAKE),
-        Row::Choice(s::BRAKE_FROM),
-        Row::Choice(s::BUZZ),
-        Row::Choice(s::ABS),
-        Row::Choice(s::REVERSE),
-        Row::Choice(s::HEAVY_BRAKE),
-        Row::Choice(s::GEAR_SHIFT),
-        Row::Choice(s::GEAR_BRAKE),
-        Row::Choice(s::REFUEL),
-        Row::Choice(s::REFUEL_LEVER),
-        Row::Choice(s::BURNOUT),
-        Row::Choice(s::AIR_FREE),
-        Row::Choice(s::LANDING),
-        Row::Choice(s::COUGH),
-        Row::Choice(s::LIMIT),
-        Row::Choice(s::REV_LIMIT),
-    ]),
+    // Three separate pages each: the gas, the brake, and the remaining options.
+    ("Cars", &[Row::Choice(s::CAR_STRENGTH), Row::Open(Page::Part(17)), Row::Open(Page::Part(18)), Row::Open(Page::Part(19))]),
     ("Motorcycles and bicycles", &[
         Row::Choice(s::BIKE_STRENGTH),
-        Row::Choice(s::BIKE_LIMITER),
-        Row::Choice(s::BIKE_LIMITER_AT),
-        Row::Choice(s::BIKE_KICKDOWN),
-        Row::Choice(s::START_BIKE),
-        Row::Choice(s::GRIP),
-        Row::Choice(s::BIKE_BRAKE),
-        Row::Choice(s::BIKE_BUZZ),
+        Row::Open(Page::Part(20)),
+        Row::Open(Page::Part(21)),
+        Row::Open(Page::Part(22)),
         Row::Choice(s::PEDALS),
-        Row::Choice(s::BIKE_REV_LIMIT),
-        Row::Choice(s::BIKE_GEAR_SHIFT),
-        Row::Choice(s::BIKE_GEAR_BRAKE),
     ]),
     ("Boats", &[Row::Choice(s::BOAT_GAS), Row::Choice(s::BOAT_ENGINE), Row::Choice(s::PADDLE)]),
     ("Planes and helicopters", &[Row::Choice(s::AIR_START), Row::Choice(s::LEVERS), Row::Choice(s::PLANE_ENGINE), Row::Choice(s::HELI_UP), Row::Choice(s::HELI_DOWN)]),
@@ -145,6 +116,34 @@ const PARTS: [(&str, &[Row]); 17] = [
     ("Weather", &[Row::Choice(s::BOLT), Row::Choice(s::STORM_DARK)]),
     ("Boats, planes, helicopters", &[Row::Choice(s::BOAT_LIGHT), Row::Choice(s::PLANE_LIGHT), Row::Choice(s::HELI_LIGHT), Row::Choice(s::THROTTLE_R2), Row::Choice(s::THROTTLE_L2), Row::Choice(s::BEACON)]),
     ("Underwater", &[Row::Choice(s::WATER_LIGHT), Row::Choice(s::WATER_COLOUR), Row::Choice(s::WATER_SWIM), Row::Choice(s::WATER_BOAT)]),
+    // The cars' pages. L2 is the gas backwards.
+    ("Gas", &[
+        Row::Choice(s::GAS),
+        Row::Choice(s::LIMITER),
+        Row::Choice(s::LIMITER_AT),
+        Row::Choice(s::KICKDOWN),
+        Row::Choice(s::REVERSE),
+        Row::Choice(s::REVERSE_NOTCH),
+        Row::Choice(s::REVERSE_NOTCH_AT),
+    ]),
+    ("Brake", &[Row::Choice(s::BRAKE), Row::Choice(s::BRAKE_FROM), Row::Choice(s::ABS), Row::Choice(s::HEAVY_BRAKE)]),
+    ("Engine, gears and more", &[
+        Row::Choice(s::START_CAR),
+        Row::Choice(s::GEAR_SHIFT),
+        Row::Choice(s::GEAR_BRAKE),
+        Row::Choice(s::REV_LIMIT),
+        Row::Choice(s::LIMIT),
+        Row::Choice(s::COUGH),
+        Row::Choice(s::BURNOUT),
+        Row::Choice(s::AIR_FREE),
+        Row::Choice(s::LANDING),
+        Row::Choice(s::REFUEL),
+        Row::Choice(s::REFUEL_LEVER),
+    ]),
+    // The motorcycles'.
+    ("Gas", &[Row::Choice(s::GRIP), Row::Choice(s::BIKE_LIMITER), Row::Choice(s::BIKE_LIMITER_AT), Row::Choice(s::BIKE_KICKDOWN)]),
+    ("Brake", &[Row::Choice(s::BIKE_BRAKE), Row::Choice(s::BIKE_BUZZ)]),
+    ("Engine and gears", &[Row::Choice(s::START_BIKE), Row::Choice(s::BIKE_GEAR_SHIFT), Row::Choice(s::BIKE_GEAR_BRAKE), Row::Choice(s::BIKE_REV_LIMIT)]),
 ];
 const MENU_ROWS: [Row; 9] = [
     Row::Choice(s::LANGUAGE),
@@ -167,6 +166,8 @@ const MARK_GAP: f32 = 0.45;
 const MARK_LEAST: f32 = 0.0115;
 /// A marked choice selected this long was looked at; less is only passed by.
 const READ: Duration = Duration::from_millis(1000);
+/// Delay between a change and saving it, since the menu may stay open while the player is driving.
+const KEPT: Duration = Duration::from_millis(2000);
 /// Rows on screen at once; a longer list scrolls.
 const VISIBLE: usize = 8;
 /// Under the rows: a line that says there are more of them.
@@ -194,9 +195,15 @@ struct Menu {
     main_sel: usize,
     top: usize,
     dirty: bool,
+    /// Since when, while the menu is open.
+    dirty_at: Option<Instant>,
     problem: Option<Problem>,
-    /// Said under the list until the next press.
+    /// Said under the list until the next press, and the choices it names.
     said: &'static str,
+    said_of: Vec<usize>,
+    /// What the choice looked at turned off, as it was: back once that one is off again, so
+    /// that looking through its choices leaves the others alone.
+    lent: Option<(usize, settings::Off)>,
     /// Reset was pressed once: the next press does it.
     sure: bool,
     /// The light bar's order: the effect looked at for a place, not put there yet.
@@ -215,15 +222,19 @@ struct Menu {
     opened: [bool; PARTS.len() + 1],
 }
 
-static MENU: Mutex<Menu> = Mutex::new(Menu {
+static MENU: Mutex<Menu> = Mutex::new(CLOSED);
+const CLOSED: Menu = Menu {
     open: false,
     page: Page::Main,
     sel: 0,
     main_sel: 0,
     top: 0,
     dirty: false,
+    dirty_at: None,
     problem: None,
     said: "",
+    said_of: Vec::new(),
+    lent: None,
     sure: false,
     pick: None,
     repeat: None,
@@ -231,7 +242,7 @@ static MENU: Mutex<Menu> = Mutex::new(Menu {
     on: None,
     noted: [false; CHOICES.len()],
     opened: [false; PARTS.len() + 1],
-});
+};
 
 impl Menu {
     fn rows(&self) -> Vec<Row> {
@@ -279,27 +290,42 @@ impl Menu {
         if !self.open {
             return;
         }
-        self.said = "";
+        self.say("", &[]);
         let sure = std::mem::take(&mut self.sure);
         let pick = self.pick.take();
+        let lent = self.lent.take();
         let rows = self.rows();
         self.sel = self.sel.min(rows.len() - 1);
         let by = if what == Do::Left { -1 } else { 1 };
+        // Nothing to change where it would do nothing.
+        if let (Do::Left | Do::Right | Do::Ok | Do::Default, Row::Choice(i)) = (what, rows[self.sel])
+            && let Some(other) = settings::needs(i)
+        {
+            self.say(NEEDS, &[other]);
+            self.land(Instant::now());
+            return;
+        }
         match what {
             Do::Up => self.sel = (self.sel + rows.len() - 1) % rows.len(),
             Do::Down => self.sel = (self.sel + 1) % rows.len(),
             Do::Back if self.page == Page::Main => self.close(),
             Do::Back => self.go(self.page.up()),
             Do::Default => {
-                let (changed, off) = match rows[self.sel] {
-                    Row::Choice(i) => settings::to_default(i),
-                    Row::Key => (inputs::set_key(inputs::defaults().0), false),
-                    Row::Pad => (inputs::set_pad(inputs::defaults().1), false),
-                    _ => return,
+                self.say("Back to the default.", &[]);
+                let changed = match rows[self.sel] {
+                    Row::Choice(i) => {
+                        let (changed, off) = settings::to_default(i);
+                        self.others(i, off, lent) || changed
+                    }
+                    Row::Key => inputs::set_key(inputs::defaults().0),
+                    Row::Pad => inputs::set_pad(inputs::defaults().1),
+                    _ => {
+                        self.say("", &[]);
+                        return;
+                    }
                 };
                 self.dirty |= changed;
                 self.touched();
-                self.said = if off { one_of_two(rows[self.sel]) } else { "Back to the default." };
             }
             Do::Left | Do::Right | Do::Ok => match rows[self.sel] {
                 // Only looked at until it is confirmed: each step would move another effect.
@@ -309,21 +335,20 @@ impl Menu {
                     if what != Do::Ok {
                         let v = (i32::from(seen) + by).rem_euclid(CHOICES[i].choices.len() as i32) as u8;
                         self.pick = Some((i, v)).filter(|_| v != here);
-                        self.said = if v != here { PUT_HERE } else { "" };
+                        self.say(if v != here { PUT_HERE } else { "" }, &[]);
                     } else if seen != here {
                         settings::put(i, seen);
-                        self.said = if settings::value(s::LIGHT_BAR) != 0 { NOT_LIT } else { "" };
+                        self.say(if settings::value(s::LIGHT_BAR) != 0 { NOT_LIT } else { "" }, &[]);
                         self.dirty = true;
                         self.touched();
                     }
                 }
                 Row::Choice(i) => {
-                    if settings::step(i, by) {
-                        self.said = one_of_two(rows[self.sel]);
-                    }
-                    let light = i == s::LIGHT_BASE || i == s::LIGHT_LEVEL || matches!(self.page, Page::Part(8..));
+                    let off = settings::step(i, by);
+                    self.others(i, off, lent);
+                    let light = i == s::LIGHT_BASE || i == s::LIGHT_LEVEL || matches!(self.page, Page::Part(8..=16));
                     if light && settings::value(s::LIGHT_BAR) != 0 {
-                        self.said = NOT_LIT;
+                        self.say(NOT_LIT, &[]);
                     }
                     self.dirty = true;
                     self.touched();
@@ -337,10 +362,10 @@ impl Menu {
                     if sure {
                         settings::reset();
                         self.dirty = true;
-                        self.said = "Everything is as on the first start.";
+                        self.say("Everything is as on the first start.", &[]);
                     } else {
                         self.sure = true;
-                        self.said = "Press again to reset all settings of this mod.";
+                        self.say("Press again to reset all settings of this mod.", &[]);
                     }
                 }
                 _ => {}
@@ -348,6 +373,31 @@ impl Menu {
             Do::Toggle => {}
         }
         self.land(Instant::now());
+    }
+
+    fn say(&mut self, what: &'static str, of: &[usize]) {
+        self.said = what;
+        self.said_of = of.to_vec();
+    }
+
+    /// `i` was changed and turned `off` what does not go with it: that is said. Off itself
+    /// again, it gives back what it had turned off since it was selected (`lent`); whether
+    /// it did.
+    fn others(&mut self, i: usize, off: settings::Off, lent: Option<(usize, settings::Off)>) -> bool {
+        let names = |off: &settings::Off| off.iter().map(|o| o.0).collect::<Vec<_>>();
+        let lent = lent.filter(|l| l.0 == i).map(|l| l.1).unwrap_or_default();
+        if !off.is_empty() {
+            self.say(NOT_TOGETHER, &names(&off));
+            self.lent = Some((i, off));
+        } else if lent.is_empty() {
+        } else if settings::is_on(i) {
+            self.lent = Some((i, lent));
+        } else {
+            settings::give_back(&lent);
+            self.say(ON_AGAIN, &names(&lent));
+            return true;
+        }
+        false
     }
 
     /// Where the selection is now. A marked choice keeps its mark while it is selected;
@@ -460,6 +510,11 @@ impl Menu {
                     return all(c.label, shown(i, v), c.help, true);
                 }
                 let v = settings::value(i);
+                if settings::needs(i).is_some() {
+                    // What it comes to, whatever is kept for later.
+                    let off = c.choices.iter().position(|&c| c == "off").map_or(v, |off| off as u8);
+                    return all(c.label, shown(i, off), c.help, false);
+                }
                 all(c.label, marked(shown(i, v), v != c.default), c.help, v != c.default)
             }
             Row::Key => {
@@ -477,14 +532,6 @@ impl Menu {
             Row::Open(Page::Part(i)) => all(PARTS[i].0, ">".into(), "Opens this page. Every effect can be switched off.", false),
             Row::Open(Page::Main) => Default::default(),
         }
-    }
-}
-
-/// Said when the choice of `row` turned the other of its two off.
-fn one_of_two(row: Row) -> &'static str {
-    match row {
-        Row::Choice(s::PEDAL_LIGHT | s::RPM_LIGHT) => ONE_ON_THE_BAR,
-        _ => ONE_AT_THE_PUMP,
     }
 }
 
@@ -597,8 +644,13 @@ pub(crate) fn frame(api: &Api) {
     if !menu.open {
         menu.land(Instant::now());
     }
-    if !menu.open && std::mem::take(&mut menu.dirty) {
+    // Menu open while the player is driving: save shortly after a change, as the game may be closed with it open.
+    let now = Instant::now();
+    menu.dirty_at = if menu.dirty { menu.dirty_at.or(Some(now)) } else { None };
+    let kept = menu.dirty_at.is_some_and(|at| now.saturating_duration_since(at) >= KEPT);
+    if (!menu.open || kept) && std::mem::take(&mut menu.dirty) {
         settings::save();
+        menu.dirty_at = None;
     }
     pad::set(menu.open, inputs::pad().1);
     let (pressed, held) = pad::poll(api);
@@ -734,6 +786,8 @@ fn draw(menu: &mut Menu, api: &Api) {
     let theme = &THEMES[usize::from(settings::value(s::COLOURS)).min(THEMES.len() - 1)];
     let solid = |rgb: u32| rgb << 8 | 0xFF;
     let (base_ink, dim) = (solid(theme.ink), solid(theme.dim));
+    // A choice that does nothing now.
+    let faint = solid(mix(theme.ink, theme.back, 0.5));
     // New and changed: the headings' colour.
     let accent = solid(theme.from);
     let rows = menu.rows();
@@ -789,7 +843,13 @@ fn draw(menu: &mut Menu, api: &Api) {
             pen.rect(P * 0.5, at, 0.003, ROW, solid(theme.to));
         }
         let (label, value, _, changed) = menu.label(row);
-        let ink = if sel { WHITE } else { base_ink };
+        let idle = matches!(row, Row::Choice(i) if settings::needs(i).is_some());
+        let ink = match (idle, sel) {
+            (true, false) => faint,
+            (true, true) => dim,
+            (false, true) => WHITE,
+            (false, false) => base_ink,
+        };
         let ty = at + (ROW - TEXT) * 0.4;
         // New or changed: a small word after the label. Its room stays once it
         // is seen, so that the row's size does not jump.
@@ -817,7 +877,7 @@ fn draw(menu: &mut Menu, api: &Api) {
             pen.text(mark_word(m), P + label_w * size + MARK_GAP * size, ty + (size - small) * 0.7, small, accent, 0);
         }
         if !value.is_empty() {
-            let value = if sel && matches!(row, Row::Choice(_) | Row::Key | Row::Pad) { format!("< {value} >") } else { value };
+            let value = if sel && !idle && matches!(row, Row::Choice(_) | Row::Key | Row::Pad) { format!("< {value} >") } else { value };
             pen.text(&value, W - P, ty, size, if changed { solid(theme.changed) } else { ink }, 2);
         }
         at += ROW;
@@ -842,18 +902,23 @@ fn draw(menu: &mut Menu, api: &Api) {
         }
     }
     let foot = HEAD + BODY;
-    let (help, ink) = if menu.said.is_empty() { (menu.label(rows[menu.sel]).2, base_ink) } else { (tr(menu.said).to_owned(), WARN) };
-    // A changed default, while it is looked at: a line more under the help, the
-    // help a little smaller where it has two already.
-    let new_default = match rows[menu.sel] {
-        Row::Choice(i) if menu.said.is_empty() && (menu.noted[i] || settings::mark(i).is_some()) && settings::marked(i) == Some(Mark::Changed) => {
-            Some(lang::fill(NEW_DEFAULT, &[&shown(i, CHOICES[i].default)]))
-        }
+    let named = |text: &str, of: &[usize]| lang::fill(text, &[&of.iter().map(|&i| tr(CHOICES[i].label)).collect::<Vec<_>>().join(", ")]);
+    let (help, ink) = if menu.said.is_empty() { (menu.label(rows[menu.sel]).2, base_ink) } else { (named(menu.said, &menu.said_of), WARN) };
+    // Why it does nothing now, or a changed default, while it is looked at: a line more
+    // under the help, the help a little smaller where it has two already.
+    let more = match rows[menu.sel] {
+        Row::Choice(i) if menu.said.is_empty() => match settings::needs(i) {
+            Some(other) => Some(named(NEEDS, &[other])),
+            None if (menu.noted[i] || settings::mark(i).is_some()) && settings::marked(i) == Some(Mark::Changed) => {
+                Some(lang::fill(NEW_DEFAULT, &[&shown(i, CHOICES[i].default)]))
+            }
+            None => None,
+        },
         _ => None,
     };
     let [first, second] = lang::wrap(&help, LINE / 0.016);
     let mut lines = vec![(first, ink), (second, ink)];
-    let (size, ys): (f32, &[f32]) = match new_default {
+    let (size, ys): (f32, &[f32]) = match more {
         // Too long for two lines: three, a little smaller.
         None if lang::width(&lines[1].0) * 0.0145 > LINE => {
             let [first, rest] = lang::wrap(&help, LINE / 0.0145);
@@ -868,8 +933,13 @@ fn draw(menu: &mut Menu, api: &Api) {
         }
         Some(line) => {
             let [first, second] = lang::wrap(&help, LINE / 0.0145);
-            lines = vec![(first, ink), (second, ink), (line, accent)];
-            (0.0145, &[0.006, 0.0225, 0.039])
+            if second.is_empty() {
+                lines = vec![(first, ink), (line, accent)];
+                (0.0145, &[0.010, 0.031])
+            } else {
+                lines = vec![(first, ink), (second, ink), (line, accent)];
+                (0.0145, &[0.006, 0.0225, 0.039])
+            }
         }
     };
     for ((line, ink), y) in lines.iter().zip(ys) {
@@ -902,7 +972,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 25), (Page::Part(2), 12), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 12), (Page::Part(8), 3), (Page::Part(9), 6), (Page::Part(10), 4), (Page::Part(11), 5), (Page::Part(12), 2), (Page::Part(13), 6), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Menu, 9)] {
+            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 4), (Page::Part(2), 5), (Page::Part(3), 3), (Page::Part(4), 5), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 12), (Page::Part(8), 3), (Page::Part(9), 6), (Page::Part(10), 4), (Page::Part(11), 5), (Page::Part(12), 2), (Page::Part(13), 6), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Part(17), 7), (Page::Part(18), 4), (Page::Part(19), 11), (Page::Part(20), 4), (Page::Part(21), 2), (Page::Part(22), 4), (Page::Menu, 9)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();
@@ -910,7 +980,7 @@ mod tests {
                 }
             }
             settings::CHOICES.iter().flat_map(|c| c.choices).for_each(|c| { tr(c); });
-            for said in [ONE_AT_THE_PUMP, ONE_ON_THE_BAR, NOT_LIT, PUT_HERE, "Back to the default.", "Everything is as on the first start.", "Press again to reset all settings of this mod."] {
+            for said in [NOT_TOGETHER, ON_AGAIN, NEEDS, NOT_LIT, PUT_HERE, "Back to the default.", "Everything is as on the first start.", "Press again to reset all settings of this mod."] {
                 tr(said);
             }
             lang::fill(crate::update::NOTICE, &["v1.0.0", "v0.1.0"]);
@@ -926,12 +996,27 @@ mod tests {
         let known = |t: &str| t == "vice city" || lang::CODES.contains(&t) || t.ends_with('%') || t.ends_with(" ms") || lang::LATER.contains(&t);
         assert!(missing.iter().all(|t| known(t)), "{:?}", missing.iter().filter(|t| !known(t)).collect::<Vec<_>>());
         // The chosen option reaches the triggers; Delete brings the default back.
-        let brake = PARTS[1].1.iter().position(|r| *r == Row::Choice(s::BRAKE)).unwrap();
-        { let mut m = MENU.lock().unwrap(); m.page = Page::Part(1); m.sel = brake; }
+        { let mut m = MENU.lock().unwrap(); m.page = Page::Part(18); m.sel = 0; }
         press(&[VK_RIGHT]);
         assert_eq!(settings::options().brake, 3);
         press(&[VK_DELETE]);
         assert_eq!(settings::options(), crate::trigger::Options::default());
+        // The cars' and the motorcycles' own pages, and back by the way they were opened.
+        for (main, page, inner) in [(3, 1, [(1, 17), (2, 18), (3, 19)]), (4, 2, [(1, 20), (2, 21), (3, 22)])] {
+            { let mut m = MENU.lock().unwrap(); m.page = Page::Main; m.sel = main; }
+            press(&[VK_RETURN]);
+            for (sel, part) in inner {
+                { let mut m = MENU.lock().unwrap(); assert_eq!(m.page, Page::Part(page)); m.sel = sel; }
+                press(&[VK_RETURN]);
+                { let m = MENU.lock().unwrap(); assert_eq!((m.page, m.sel), (Page::Part(part), 0)); }
+                press(&[VK_BACK]);
+                let m = MENU.lock().unwrap();
+                assert_eq!((m.page, m.sel), (Page::Part(page), sel));
+            }
+            press(&[VK_BACK]);
+            let m = MENU.lock().unwrap();
+            assert_eq!((m.page, m.sel), (Page::Main, main));
+        }
         // Back to the main page, where it was left; every page opens from there.
         { let mut m = MENU.lock().unwrap(); m.page = Page::Main; m.sel = 0; }
         for (at, row) in MAIN_ROWS.iter().enumerate().skip(1) {
@@ -952,7 +1037,7 @@ mod tests {
             assert_eq!(MENU.lock().unwrap().page, Page::Part(part));
             press(&[VK_RIGHT]);
             assert_eq!((settings::pedal_light(), settings::rpm_light()), if part == 8 { (1, 0) } else { (0, 1) });
-            assert_eq!(MENU.lock().unwrap().said, if part == 8 { "" } else { ONE_ON_THE_BAR });
+            assert_eq!(MENU.lock().unwrap().said, if part == 8 { "" } else { NOT_TOGETHER });
             press(&[VK_BACK]);
             let m = MENU.lock().unwrap();
             assert_eq!((m.page, m.sel), (Page::Part(7), sel));
@@ -975,10 +1060,7 @@ mod tests {
 
     #[test]
     fn a_held_arrow_key_repeats_once() {
-        let mut m = Menu {
-            open: true, page: Page::Part(1), sel: 0, main_sel: 0, top: 0, dirty: false, problem: None, said: "", sure: false, pick: None,
-            repeat: None, key_repeat: None, on: None, noted: [false; CHOICES.len()], opened: [false; PARTS.len() + 1],
-        };
+        let mut m = Menu { open: true, page: Page::Part(19), ..CLOSED };
         let t0 = Instant::now();
         let ms = |ms| t0 + Duration::from_millis(ms);
         m.key_repeat = Some((VK_DOWN, ms(400)));
@@ -999,13 +1081,97 @@ mod tests {
         assert_eq!((m.page, settings::value(s::BOAT_GAS)), (Page::Part(3), was));
     }
 
+    /// Enabling the gas pedal resistance disables the speed limiter notch, and the kickdown tap
+    /// cannot be enabled without the notch.
+    #[test]
+    fn what_does_not_go_together_and_what_does_nothing() {
+        settings::reset();
+        let row = |i: usize| PARTS[17].1.iter().position(|r| *r == Row::Choice(i)).unwrap();
+        let mut m = Menu { open: true, page: Page::Part(17), ..CLOSED };
+        let of = |m: &Menu, i: usize| { let (_, value, _, changed) = m.label(Row::Choice(i)); (value, changed) };
+        let gas = || settings::value(s::GAS);
+        // No notch: its place and the tap are looked at only.
+        for i in [s::LIMITER_AT, s::KICKDOWN] {
+            m.sel = row(i);
+            for what in [Do::Left, Do::Right, Do::Ok, Do::Default] {
+                m.act(what);
+                assert_eq!((settings::value(i), m.said, m.said_of.as_slice(), m.dirty), (CHOICES[i].default, NEEDS, [s::LIMITER].as_slice(), false));
+            }
+        }
+        assert_eq!((of(&m, s::KICKDOWN), of(&m, s::LIMITER_AT)), (("off".into(), false), ("70%".into(), false)));
+        m.act(Do::Down);
+        assert_eq!((m.said, m.said_of.len()), ("", 0));
+        // The notch on: the resistance goes, and is said to. Off again: it is back.
+        m.sel = row(s::LIMITER);
+        m.act(Do::Right);
+        assert_eq!((gas(), m.said, m.said_of.clone(), m.dirty), (0, NOT_TOGETHER, vec![s::GAS], true));
+        m.act(Do::Right);
+        assert_eq!((settings::value(s::LIMITER), gas(), m.said), (2, 0, ""));
+        m.act(Do::Right);
+        assert_eq!((settings::value(s::LIMITER), gas(), m.said, m.said_of.clone()), (0, 2, ON_AGAIN, vec![s::GAS]));
+        // Left while on: it stays so, and the tap can be chosen.
+        m.act(Do::Right);
+        m.act(Do::Down);
+        m.act(Do::Down);
+        assert_eq!((m.sel, settings::needs(s::KICKDOWN)), (row(s::KICKDOWN), None));
+        m.act(Do::Right);
+        assert_eq!((settings::options().kickdown, of(&m, s::KICKDOWN)), (1, ("light".into(), true)));
+        m.sel = row(s::LIMITER);
+        m.act(Do::Left);
+        assert_eq!((settings::value(s::LIMITER), gas(), m.said), (0, 0, ""), "what was turned off before is not brought back");
+        assert_eq!(of(&m, s::KICKDOWN), ("off".into(), false), "it comes to that");
+        // The resistance on turns off every notch, L2's own too; its default as well.
+        m.act(Do::Right);
+        assert_eq!(of(&m, s::KICKDOWN), ("light".into(), true), "kept for when there is a notch");
+        settings::step(s::REVERSE_NOTCH, 2);
+        m.sel = row(s::GAS);
+        m.act(Do::Right);
+        assert_eq!((m.said, m.said_of.clone(), settings::options().notch, settings::options().reverse_notch), (NOT_TOGETHER, vec![s::LIMITER, s::REVERSE_NOTCH], 0, 0));
+        m.act(Do::Left);
+        assert_eq!((m.said, settings::options().notch, settings::options().reverse_notch), (ON_AGAIN, 1, 1));
+        m.act(Do::Default);
+        assert_eq!((gas(), m.said, settings::options().notch), (2, NOT_TOGETHER, 0));
+        m.act(Do::Default);
+        assert_eq!((gas(), m.said), (2, "Back to the default."));
+        // A default that is off gives back too.
+        m.sel = row(s::LIMITER);
+        m.act(Do::Right);
+        m.act(Do::Default);
+        assert_eq!((settings::value(s::LIMITER), gas(), m.said), (0, 2, ON_AGAIN));
+        // Another choice changed meanwhile: nothing comes back.
+        m.act(Do::Right);
+        m.act(Do::Down);
+        m.act(Do::Right);
+        m.act(Do::Up);
+        m.act(Do::Left);
+        assert_eq!((settings::value(s::LIMITER), gas()), (0, 0));
+        settings::reset();
+    }
+
+    /// The menu is left open while the player is driving: changes are still written to the ini.
+    #[test]
+    fn a_change_is_saved_with_the_menu_open() {
+        let api = crate::vh::fake::api();
+        settings::reset();
+        { let mut m = MENU.lock().unwrap(); m.act(Do::Toggle); m.page = Page::Part(18); m.sel = 0; }
+        frame(&api);
+        { let mut m = MENU.lock().unwrap(); assert!(m.open && !m.dirty && m.dirty_at.is_none()); m.act(Do::Right); }
+        frame(&api);
+        let at = { let m = MENU.lock().unwrap(); assert!(m.dirty); m.dirty_at.unwrap() };
+        frame(&api);
+        { let mut m = MENU.lock().unwrap(); assert_eq!((m.dirty, m.dirty_at), (true, Some(at)), "not at once"); m.dirty_at = at.checked_sub(KEPT); }
+        frame(&api);
+        { let m = MENU.lock().unwrap(); assert_eq!((m.open, m.dirty, m.dirty_at), (true, false, None)); }
+        settings::reset();
+        let mut m = MENU.lock().unwrap();
+        m.act(Do::Toggle);
+        (m.page, m.sel, m.on) = (Page::Main, 0, None);
+    }
+
     #[test]
     fn an_effect_is_put_in_a_place_only_when_confirmed() {
         settings::reset();
-        let mut m = Menu {
-            open: true, page: Page::Part(13), sel: 0, main_sel: 0, top: 0, dirty: false, problem: None, said: "", sure: false, pick: None,
-            repeat: None, key_repeat: None, on: None, noted: [false; CHOICES.len()], opened: [false; PARTS.len() + 1],
-        };
+        let mut m = Menu { open: true, page: Page::Part(13), ..CLOSED };
         let order = || [s::PLACE_1, s::PLACE_2, s::PLACE_3, s::PLACE_4, s::PLACE_5, s::PLACE_6].map(settings::value);
         let first = order();
         (0..4).for_each(|_| m.act(Do::Right));
@@ -1061,7 +1227,7 @@ mod tests {
         assert!(!all.contains(" NEW") && !all.contains(" CHANGED"), "{all}");
         // From 0.2.4: the pages with something new, and the new and changed options.
         afresh(Some("throttle = off\r\n"));
-        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, new, None, None, None, new]);
+        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, new, None, changed, None, new]);
         assert_eq!(marks(PARTS[3].1), [changed, changed, new]);
         assert_eq!(marks(&MENU_ROWS).iter().filter(|m| m.is_some()).count(), 1);
         assert_eq!(shot().matches(" 0 NEW\n").count(), 5, "Weapons, Light bar, Cars, Motorcycles, Boats");
@@ -1096,7 +1262,7 @@ mod tests {
         assert_eq!(marks(PARTS[3].1), [None, None, None]);
         assert!(shot().contains("New default: light, from half"), "still, as long as the game runs");
         press(&[VK_BACK]);
-        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, None, None, None, None, new]);
+        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, None, None, changed, None, new]);
         // Saved and loaded again: what was seen stays seen.
         assert!(MENU.lock().unwrap().dirty);
         settings::as_if_saved_and_loaded();
@@ -1124,11 +1290,11 @@ mod tests {
         assert_eq!(marks(&MAIN_ROWS), [None, None, None, changed, None, None, None, None, None, None]);
         // Every language, for the shots: the marks, and the new default's line.
         for lang in 0..lang::CODES.len() {
-            for (page, sel, top) in [(Page::Main, 0, 0), (Page::Main, 9, 2), (Page::Part(1), 0, 0), (Page::Part(1), 17, 17), (Page::Part(2), 4, 4), (Page::Menu, 0, 0), (Page::Part(1), row_of(1, s::GAS), 0), (Page::Part(3), 0, 0)] {
+            for (page, sel, top) in [(Page::Main, 0, 0), (Page::Main, 9, 2), (Page::Part(1), 0, 0), (Page::Part(19), 3, 0), (Page::Part(2), 0, 0), (Page::Menu, 0, 0), (Page::Part(17), row_of(17, s::GAS), 0), (Page::Part(3), 0, 0)] {
                 afresh(Some("throttle = off\r\n"));
                 at(page, sel, top);
                 let all = shot();
-                let gas = (page, sel) == (Page::Part(1), row_of(1, s::GAS));
+                let gas = (page, sel) == (Page::Part(17), row_of(17, s::GAS));
                 let help = lang::fill(NEW_DEFAULT, &[&shown(s::GAS, CHOICES[s::GAS].default)]);
                 let tagged = all.contains(mark_word(Mark::New)) || all.contains(mark_word(Mark::Changed));
                 assert!(if gas { all.contains(&help) } else { tagged }, "{lang} {page:?}: {all}");

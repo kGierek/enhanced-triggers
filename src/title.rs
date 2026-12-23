@@ -187,7 +187,7 @@ unsafe extern "system" fn vehicle(owner: usize, player: usize) -> u8 {
         } else {
             crate::telemetry::clear();
         }
-        if o.abs > 0 {
+        if o.abs > 0 && crate::ride::brakes() {
             crate::abs::poll(vehicle);
         } else {
             crate::abs::clear();
@@ -487,6 +487,9 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
         revs: car && crate::telemetry::engine().is_some(),
         kayak: in_vehicle && crate::ride::hull().0,
         jetski: in_vehicle && crate::ride::jetski(),
+        // The Shift-E FAN-E: the list has it among the bicycles, the title assigns it the
+        // class of a motorcycle.
+        scooter: in_vehicle && kind == Kind::Bicycle && CLASS.load(Relaxed) == 7,
         airboat: in_vehicle && crate::ride::hull().1,
         inflatable: in_vehicle && crate::ride::hull().2,
         fires: crate::ammo::fires(HASH.load(Relaxed)),

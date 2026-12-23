@@ -289,14 +289,13 @@ pub(crate) struct Options {
     /// How many zones more of a car's L2 are free before the brake pushes back (0 to 3): the
     /// first two always are.
     pub brake_from: u8,
-    /// L2 pulses while a wheel is about to lock ([`abs`]): 0 off, 1 light, 2 normal, 3 strong.
+    /// L2 pulses while a car's wheel is about to lock ([`abs`]): 0 off, 1 light, 2 normal, 3 strong.
     pub abs: u8,
     /// A vehicle's throttle (R2): 0 off, 1 the lightest resistance all the way, 2 the
     /// same from half its travel.
     pub throttle: u8,
-    /// A car's brake buzzes once pressed to its end: 0 off, 1 light, 2 normal,
-    /// 3 strong; and a motorcycle's.
-    pub brake_buzz: u8,
+    /// A motorcycle's brake buzzes once pressed to its end ([`BRAKE_END`]): 0 off, 1 light,
+    /// 2 normal, 3 strong. A car has the ABS there.
     pub bike_brake_buzz: u8,
     /// A grenade's R2 clicks at its very end ([`idle_r2`]).
     pub throw_click: bool,
@@ -315,12 +314,12 @@ pub(crate) struct Options {
     /// A motorcycle's throttle (R2): 0 off, 1 light, 2 firmer.
     pub bike_throttle: u8,
     /// R2 buzzes ([`LAUNCH`]) while a car pulls away at full gas: as
-    /// [`Options::brake_buzz`].
+    /// [`Options::bike_brake_buzz`].
     pub launch: u8,
-    /// The lightest resistance on R2, only while a car pulls away.
+    /// The lightest resistance on the gas, only while a car pulls away: instead of `throttle`.
     pub slow_throttle: bool,
     /// A boat's throttle lever (R2) as [`Options::bike_throttle`], its engine at
-    /// full throttle ([`BOAT_ENGINE`]) as [`Options::brake_buzz`], and the same lever astern on L2.
+    /// full throttle ([`BOAT_ENGINE`]) as [`Options::bike_brake_buzz`], and the same lever astern on L2.
     pub boat_throttle: u8,
     pub boat_engine: u8,
     /// Planes: both levers as [`Options::bike_throttle`], the engine as one takes off (0 to
@@ -380,9 +379,9 @@ pub(crate) struct Options {
     pub gym: u8,
     pub kettlebell: bool,
     pub gym_strength: Intensity,
-    /// Both buzz while cross has to be pressed to get a weight up, as [`Options::brake_buzz`].
+    /// Both buzz while cross has to be pressed to get a weight up, as [`Options::bike_brake_buzz`].
     pub gym_buzz: u8,
-    /// Both jolt when a weight falls on the player, as [`Options::brake_buzz`].
+    /// Both jolt when a weight falls on the player, as [`Options::bike_brake_buzz`].
     pub gym_hit: u8,
     /// A leg machine let go jolts too.
     pub gym_legs: bool,
@@ -405,10 +404,10 @@ impl Default for Options {
             brake: 2,
             bike_brake: 2,
             brake_from: 0,
-            abs: 0,
+            // Light: takes the place of the vibration at the end of a car's brake travel.
+            abs: 1,
             // Light from half of the travel: the first part is free, then the pedal resistance starts.
             throttle: 2,
-            brake_buzz: 2,
             bike_brake_buzz: 2,
             throw_click: true,
             sticky: true,
@@ -455,7 +454,8 @@ impl Default for Options {
             air_start: true,
             gym: 2,
             kettlebell: true,
-            gym_strength: Intensity::Strong,
+            // Medium by default since 0.2.5.
+            gym_strength: Intensity::Medium,
             gym_buzz: 2,
             gym_hit: 2,
             gym_legs: true,
@@ -747,7 +747,7 @@ pub(crate) fn buzz(effect: Trigger, level: u8) -> Trigger {
     }
 }
 
-/// [`Options::brake_buzz`]: the brake once pressed to its end, a gentle buzz
+/// [`Options::bike_brake_buzz`]: the brake once pressed to its end, a gentle buzz
 /// in its last zones, as a brake at its limit.
 pub(crate) const BRAKE_END: Trigger = Trigger::MultiVibration {
     frequency: 30,
@@ -784,6 +784,11 @@ pub(crate) fn aim_of(group: u32) -> Trigger {
         strength: 1,
     }
 }
+
+/// Electric scooter thumb lever and brake: free up to half of the travel, then the lightest
+/// resistance available (the bicycle effects are far too heavy for a scooter).
+pub(crate) const SCOOTER_GAS: Trigger = Trigger::Feedback { position: 5, strength: 1 };
+pub(crate) const SCOOTER_BRAKE: Trigger = Trigger::Slope { start: 5, end: 8, start_strength: 1, end_strength: 2 };
 
 /// A motorcycle's lightest brake lever, below a car's light pedal (see [`brake`]).
 pub(crate) const LIGHTEST_BRAKE: u8 = 9;
