@@ -498,8 +498,12 @@ impl Out {
             }
             (self.theirs, self.assumed) = (Some(light::DEFAULT), true);
         }
+        // On a bar kept dark by choice, the launcher's colour is what the layer has.
+        let dark = base == Some([0; 3]) && self.tint.is_none();
+        let theirs = self.theirs.filter(|rgb| dark && *rgb != [0; 3]);
+        let of = |p: Pedal| by.look.of(p).or(theirs);
         // What it blinks in: its own colour, else what is shown without it.
-        let own = p.and_then(|p| by.look.of(p)).or(base).or(self.theirs);
+        let own = p.and_then(of).or(base).or(self.theirs);
         let theirs = own.filter(|rgb| *rgb != [0; 3]);
         let p = match (p, theirs, by.owner) {
             (Some(_), _, Some(owner)) => {
@@ -522,7 +526,7 @@ impl Out {
             (None, None) => return None,
             (None, Some(_)) if !may => return None,
             (None, Some(pedal)) => {
-                self.blink = Some(Blink { pedal, dark: by.look.of(pedal).is_none(), level: if pedal == Pedal::Shift { by.look.shift_level } else { by.level }, lit: by.look.of(pedal) });
+                self.blink = Some(Blink { pedal, dark: of(pedal).is_none(), level: if pedal == Pedal::Shift { by.look.shift_level } else { by.level }, lit: of(pedal) });
                 self.changed = Some(by.at);
             }
             // In the bright half the layer's colour is on: it ends without a change.
@@ -542,7 +546,7 @@ impl Out {
                 if since.is_none_or(|s| s >= light::half(pedal)) {
                     b.dark = !b.dark;
                     // Another pedal's colour with the change, not between two.
-                    b.lit = by.look.of(pedal);
+                    b.lit = of(pedal);
                     self.changed = Some(by.at);
                 }
                 self.blink = Some(b);
@@ -1665,11 +1669,14 @@ mod tests {
             let torch = |ms| By { seen: crate::watch::Seen { torch: true, ..Default::default() }, ..idle(ms) };
             assert_eq!(colours(&sent(&mut out, 4000, 5000, torch)), [light::PALETTE[12]], "{len}");
         }
-        // Dark: chosen, not the layer's; the pedals blink only in a colour of their own.
+        // Dark: chosen, not the layer's.
         let mut out = lit_pad(2, 64, 1);
-        let look = light::Look { base: Some([0; 3]), brake: Some([0; 3]), ..look };
-        let r = sent(&mut out, 0, 2000, |ms| By { look, ..full(ms) });
-        assert_eq!((r.len(), light_of(&r[0].1, 1)), (1, Some([0; 3])));
+        let look = light::Look { base: Some([0; 3]), gas: Some([0; 3]), ..look };
+        let r = sent(&mut out, 0, 1000, |ms| By { look, ..full(ms) });
+        assert_eq!((r.len(), light_of(&r[0].1, 1)), (1, Some([0; 3])), "off: it does not blink");
+        // The launcher's colour is the launcher's, on a dark bar too.
+        let r = sent(&mut out, 1000, 2000, |ms| By { look: light::Look { gas: None, ..look }, ..full(ms) });
+        assert_eq!(r.iter().take(3).map(|r| light_of(&r.1, 1).unwrap()).collect::<Vec<_>>(), [[10, 20, 30], [0; 3], [10, 20, 30]]);
         let r = sent(&mut out, 2000, 2600, |ms| By { look: light::Look { gas: Some([0, 255, 0]), ..look }, ..full(ms) });
         assert_eq!(light_of(&r[0].1, 1), Some([0, 255, 0]));
         let mut out = lit_pad(2, 64, 1);

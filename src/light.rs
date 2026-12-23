@@ -202,7 +202,7 @@ pub(crate) const STEP: Duration = Duration::from_millis(60);
 
 /// `mode`: 0 off, 1 the shift light, 2 the colours, 3 both.
 pub(crate) fn rev(now: &Now, engine: Option<Engine>, mode: u8) -> Option<Rev> {
-    let drives = now.in_vehicle && !now.paused && !now.jetski && matches!(now.kind, Kind::Other | Kind::Motorcycle);
+    let drives = now.in_vehicle && !now.paused && !now.kayak && !now.inflatable && matches!(now.kind, Kind::Other | Kind::Motorcycle | Kind::Boat);
     let e = engine.filter(|e| mode != 0 && drives && e.rpm > 0.0 && e.redline > e.idle && e.redline > 0.0)?;
     let up = (1..e.top).contains(&e.gear);
     Some(Rev {
@@ -357,9 +357,12 @@ mod tests {
         assert!(!near(6300.0, 2, 1, false) && near(6500.0, 2, 1, false) && near(6300.0, 2, 3, true) && !near(6000.0, 2, 3, true));
         assert!(!near(7000.0, 5, 1, false), "the top gear: nothing to shift to");
         assert!(!near(7000.0, -1, 3, false) && !near(7000.0, 2, 2, false));
-        for n in [Now { paused: true, ..now }, Now { in_vehicle: false, ..now }, Now { jetski: true, ..now }, Now { kind: Kind::Boat, ..now }, Now { kind: Kind::Plane, ..now }] {
+        for n in [Now { paused: true, ..now }, Now { in_vehicle: false, ..now }, Now { kayak: true, ..now }, Now { inflatable: true, ..now }, Now { kind: Kind::Plane, ..now }] {
             assert_eq!(rev(&n, e(4000.0, 2), 3), None);
         }
+        // A boat has one gear: the colours, never the shift light.
+        let boat = rev(&Now { kind: Kind::Boat, ..now }, Some(Engine { rpm: 7900.0, redline: 8000.0, idle: 500.0, gear: 1, top: 1 }), 3).unwrap();
+        assert!(boat.t.unwrap() > 0.9 && boat.near.is_none());
         let of = |t| tint(t, Look::default().revs);
         assert_eq!((of(0.0), of(0.45), of(0.72), of(0.92), of(1.0)), ([0, 60, 0], [0, 200, 0], [220, 150, 0], RED, RED));
         let other = [PALETTE[8], PALETTE[9], PALETTE[12]];

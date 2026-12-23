@@ -196,7 +196,7 @@ pub(crate) const CHOICES: [Choice; 89] = [
     choice("check_updates", "Check for updates", SWITCH, 1,
         "At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game."),
     choice("rpm_light", "Engine speed: light bar", &["off", "shift light", "colours", "both"], 0,
-        "By the engine's speed, in cars and on motorcycles. Shift light: it blinks red near the redline, while there is a gear to shift up to. Colours: from green to red. Both: the two together."),
+        "By the engine's speed, in cars and boats and on motorcycles. Shift light: it blinks red near the redline, while there is a gear to shift up to. Colours: from green to red. Both: the two together."),
     choice("gas_light_colour", "Full gas: colour", WITH_LAUNCHER, 0, "The colour it blinks in. Launcher's: the one your launcher shows."),
     choice("brake_light_colour", "Full brake: colour", WITH_LAUNCHER, 0, "The colour it blinks in. Launcher's: the one your launcher shows."),
     choice("shift_light_colour", "Shift light: colour", COLOUR_NAMES, 0, "The colour the shift light blinks in."),

@@ -781,7 +781,16 @@ fn draw(menu: &mut Menu, api: &Api) {
         // Said in words too: a scroll bar alone is easily missed.
         let below = rows.len() - menu.top - visible;
         let more = if below > 0 { format!("\u{25BC} {}: {below}", tr("More options below")) } else { format!("\u{25B2} {}", tr("More options above")) };
-        pen.text(&more, P, HEAD + whole + 0.004, fit(&more, 0.015, LINE), solid(theme.to), 0);
+        // Beside it, in the marks' colour: how many of those are new.
+        let hidden = if below > 0 { &rows[menu.top + visible..] } else { &rows[..menu.top] };
+        let new = hidden.iter().filter(|&&r| menu.mark(r) == Some(Mark::New)).count();
+        let new = if new > 0 { format!("{}: {new}", tr(if below > 0 { "New options below" } else { "New options above" })) } else { String::new() };
+        let apart = lang::width(&more) + 1.5;
+        let size = 0.015_f32.min(LINE / (apart + lang::width(&new)));
+        pen.text(&more, P, HEAD + whole + 0.004, size, solid(theme.to), 0);
+        if !new.is_empty() {
+            pen.text(&new, P + apart * size, HEAD + whole + 0.004, size, accent, 0);
+        }
     }
     let foot = HEAD + BODY;
     let (help, ink) = if menu.said.is_empty() { (menu.label(rows[menu.sel]).2, base_ink) } else { (tr(menu.said).to_owned(), WARN) };
@@ -978,6 +987,10 @@ mod tests {
         assert_eq!(marks(PARTS[3].1), [changed, None, new]);
         assert_eq!(marks(&MENU_ROWS).iter().filter(|m| m.is_some()).count(), 1);
         assert_eq!(shot().matches(" 0 NEW\n").count(), 3, "Cars, Motorcycles, Boats");
+        assert!(shot().contains("More options below: 2") && shot().contains("New options below: 2"), "the light bar, the menu settings");
+        at(Page::Main, 9, 2);
+        assert!(shot().contains("More options above: ") == false && shot().contains("More options above") && !shot().contains("New options"), "none new above");
+        at(Page::Main, 0, 0);
         at(Page::Part(1), 0, 0);
         let all = shot();
         assert!(all.lines().any(|l| l.ends_with(" CHANGED")) && !all.contains("New default"), "{all}");
