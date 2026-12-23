@@ -7,7 +7,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 
 ## Features
 
-- **Weapons:** pistols, rifles and shotguns each have their own R2 pull, and heavier weapons are felt earlier on L2. Automatic weapons shake R2 while they fire, the automatic K17 pistol included; the Bullhead speargun gets a taut trigger of its own; and grenades end in a small click
+- **Weapons:** pistols, rifles and shotguns each have their own R2 pull, and heavier weapons are felt earlier on L2. Automatic weapons shake R2 while they fire, the automatic K17 pistol included, and slower in slow motion; the Bullhead speargun gets a taut trigger of its own; and grenades end in a small click
 - **No ammo:** R2 goes free while the weapon loads, as in the game; with no rounds left at all, a small click at the very end (on or off)
 - **Starting vehicles:** two light clicks for a car, like a key in the ignition; a lever that gets heavier and ends in a click for a motorcycle
 - **Driving:** the gas pedal is free for the first half and light after it; the brake gets firmer the further you press and buzzes gently at the end; when L2 drives backwards it feels like the gas; trucks, buses and other heavy vehicles brake firmer
@@ -34,7 +34,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Update check:** a short notice in the game when a newer version is out (one request to GitHub at start-up; can be turned off)
 - **17 languages:** English, Spanish, Portuguese (Brazil), French, German, Italian, Polish, Czech, Hungarian, Ukrainian, Russian, Turkish, Arabic, Simplified Chinese, Japanese, Korean and Hindi
 
-The mod changes only the triggers, not the vibration motors or the controller's speaker; the light bar only when you turn on one of its options.
+The mod changes only the triggers, not the vibration motors or the controller's speaker; the light bar and the small lights under the touchpad only when you turn on one of their options.
 
 ## Install
 
@@ -60,7 +60,7 @@ To remove it, delete `EnhancedTriggers.asi`, `.ini` and `.log`. It does not writ
 
 - In game: VODKA 0.7.6, 0.7.7 (also a build with the PS5 parity and haptics pull requests) and 0.8.1, over USB and Bluetooth, with VODKA's own triggers on and off. Gear changes, refuelling, the petrol station's menu and the gym's QTE: VODKA 0.8.1 with ViceHook 0.11.0.
 - In game: LarpMoreBetter (AmericasLauncher) with ViceHook 0.3.3, over USB: weapons, reloading and the menu.
-- In game: VISE 0.9.5 and 0.9.7 on VODKA 0.8.1 (its own ViceHook, 0.20.0), over USB.
+- In game: VISE 0.9.5 and 0.9.7 on VODKA 0.8.1 (its own ViceHook, 0.20.0), over USB. The light bar's effects: here only.
 - Not yet: the original larp, VIctory and darner. Reports are welcome.
 
 ## Settings
