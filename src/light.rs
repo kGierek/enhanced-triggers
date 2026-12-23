@@ -128,6 +128,9 @@ pub(crate) enum Alert {
     Death,
     /// Back at half the health.
     Healed,
+    /// A short one for something that has just happened: which (a number of its own), and whether
+    /// it is a long one.
+    Flash(u8, Flash, bool),
     /// The player has just switched to Jason or Lucia; fade-out progress in tenths.
     Who(bool, u8),
     /// A chase begins: quick changes, a few.
@@ -174,7 +177,7 @@ impl Alert {
             Alert::Begins => Some(Duration::from_millis(QUICK)),
             Alert::Chase => Some(Duration::from_millis(250)),
             Alert::Search => Some(Duration::from_millis(500)),
-            Alert::Weak | Alert::Death | Alert::Healed | Alert::Who(..) | Alert::Bolt(..) | Alert::Adrenaline | Alert::Joint(_) | Alert::Cocaine | Alert::Torch => None,
+            Alert::Weak | Alert::Death | Alert::Healed | Alert::Flash(..) | Alert::Who(..) | Alert::Bolt(..) | Alert::Adrenaline | Alert::Joint(_) | Alert::Cocaine | Alert::Torch => None,
         }
     }
 
@@ -204,6 +207,7 @@ impl Alert {
             Alert::Weak => pulse(look.weak, since),
             Alert::Death => heartbeat(look.death, since),
             Alert::Healed => look.healed,
+            Alert::Flash(_, flash, long) => blaze(look.flash[flash as usize], under, since, if long { 3 } else { 1 }),
             Alert::Who(lucia, over) => mix(look.who[usize::from(lucia)].map(f32::from), under.map(f32::from), f32::from(over.min(10)) / 10.0),
             Alert::Adrenaline => look.adrenaline,
             Alert::Cocaine => look.cocaine,
@@ -226,6 +230,44 @@ fn heartbeat(rgb: [u8; 3], since: Duration) -> [u8; 3] {
         _ => 0.0,
     };
     rgb.map(|v| (f32::from(v) * pair * beat).round() as u8)
+}
+
+/// Short flashes for events that the game also marks on screen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Flash {
+    /// A person shot by the player can no longer fight, but is alive.
+    Down,
+    Killed,
+    /// The Criminal Profile: a violent action (the game's purple devil), or a professional one
+    /// (its yellow one).
+    ProfileDown,
+    ProfileUp,
+    /// Jason and Lucia's relationship: the broken heart, or the pink one.
+    LoveDown,
+    LoveUp,
+}
+
+/// How long such a one lasts (ms); and a long one, for a whole level: three in a row.
+pub(crate) const FLASH: u64 = 700;
+pub(crate) const LONG: u64 = 3 * FLASH;
+
+/// `rgb`, then in steps into the dark; after `times` of that `under` comes back from it. So it is
+/// seen over any colour, its own too.
+fn blaze(rgb: [u8; 3], under: [u8; 3], since: Duration, times: u64) -> [u8; 3] {
+    const STEP: u64 = 60;
+    const FULL: u64 = 300;
+    const DARK: u64 = 480;
+    let ms = since.as_millis().min(60_000) as u64;
+    let round = (ms / FLASH).min(times - 1);
+    let last = round + 1 == times;
+    let ms = (ms - round * FLASH) / STEP * STEP;
+    let (rgb, share) = match ms {
+        ..FULL => (rgb, 1.0),
+        ..DARK => (rgb, 1.0 - (ms - FULL + STEP) as f32 / (DARK - FULL) as f32),
+        _ if !last => (rgb, 0.0),
+        _ => (under, ((ms - DARK + STEP) as f32 / (FLASH - DARK) as f32).min(1.0)),
+    };
+    rgb.map(|v| (f32::from(v) * share).round() as u8)
 }
 
 /// How long the colour of the character switched to is shown.
@@ -281,6 +323,8 @@ pub(crate) struct Look {
     pub revs: [[u8; 3]; 3],
     pub weak: [u8; 3],
     pub healed: [u8; 3],
+    /// By [`Flash`].
+    pub flash: [[u8; 3]; 6],
     /// The colours of Jason and Lucia, shown when the player switches to them.
     pub who: [[u8; 3]; 2],
     pub bolt: [u8; 3],
@@ -301,7 +345,7 @@ pub(crate) struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [dim(PALETTE[2], 70), PALETTE[1], RED], weak: RED, healed: PALETTE[4], joint: PALETTE[4], cocaine: PALETTE[12], who: [PALETTE[7], PALETTE[10]], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: EFFECTS }
+        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [dim(PALETTE[2], 70), PALETTE[1], RED], weak: RED, healed: PALETTE[4], joint: PALETTE[4], cocaine: PALETTE[12], flash: [PALETTE[2], RED, PALETTE[9], PALETTE[2], PALETTE[8], PALETTE[11]], who: [PALETTE[7], PALETTE[10]], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: EFFECTS }
     }
 }
 

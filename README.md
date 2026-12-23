@@ -24,6 +24,8 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
   - **Adrenaline:** yellow for as long as the shot works
   - **Joint and cocaine:** green while you smoke, white while you take it, then yellow while it works (for a joint that is 30 seconds, as the game does not tell)
   - **Jason and Lucia:** sky blue or magenta for a moment when you switch to one of them, load a game or come back after dying; **Keep the colour** lets it stay while nothing else is shown
+  - **Hits:** a yellow flash when someone you shot can no longer fight but lives, a red one when you kill someone, as the marks at the game's crosshair
+  - **Criminal profile and relationship:** a flash when Jason's or Lucia's profile goes down (purple) or up (yellow), and when they drift apart (blue) or grow closer (pink); three in a row for a whole level
   - **Flashlight:** white while yours is on
   - **Underwater:** cyan, or another blue, while you dive; if you like, also while you swim at the surface or sit in a boat
   - **Lightning:** the bar flashes and fades with the lightning you see in the clouds, while nothing else is shown

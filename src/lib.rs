@@ -11,6 +11,7 @@ mod cost;
 mod feel;
 mod fishing;
 mod gym;
+mod hits;
 mod inputs;
 mod lang;
 mod light;
@@ -230,6 +231,7 @@ unsafe extern "C" fn script() {
             drop(part);
             chute::poll(api, title::driving());
             watch::poll(api);
+            hits::poll(api);
             update::poll(api);
         }
         api.wait();

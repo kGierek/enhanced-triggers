@@ -177,7 +177,7 @@ pub(crate) fn wrap(text: &str, most: f32) -> [String; 2] {
 
 /// Texts only in Polish so far. Empty before a release.
 #[cfg(test)]
-pub(crate) const LATER: &[&str] = &["The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving.", "Not saved, the same effect: {}", "Saved.", "Not saved yet.", "save"];
+pub(crate) const LATER: &[&str] = &["The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving.", "Not saved, the same effect: {}", "Saved.", "Not saved yet.", "save", "Shot down: colour", "A flash when someone you shot can no longer fight but lives, as the mark at the crosshair. Off: nothing is shown.", "Killed: colour", "A flash when you kill someone you aimed at, as the mark at the crosshair. Off: nothing is shown.", "Criminal profile down: colour", "The game's purple devil: a violent action. Down a whole level: longer. Off: nothing is shown.", "Criminal profile up: colour", "The game's yellow devil: a professional action. Up a whole level: longer. Off: nothing is shown.", "Relationship down: colour", "The broken heart: Jason and Lucia drift apart. Down a whole level: longer. Off: nothing is shown.", "Relationship up: colour", "The pink heart: Jason and Lucia grow closer. Up a whole level: longer. Off: nothing is shown.", "Flashes: brightness", "How bright these flashes are, as a share of the bar's brightness.", "Flashes"];
 
 #[cfg(test)]
 mod tests {

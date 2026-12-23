@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed};
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 
 use crate::ammo::PLAYER_PED_ID;
+use crate::light::Flash;
 use crate::settings;
 use crate::vh::Api;
 
@@ -59,6 +60,8 @@ pub(crate) struct Seen {
     pub weak: bool,
     /// Just back at half the health.
     pub healed: bool,
+    /// Something that has just happened, as the game marks it.
+    pub flash: Option<(u8, crate::light::Flash, bool)>,
     /// The player has just switched character: to Lucia (or to Jason).
     pub who: Option<(bool, u8)>,
     /// The player is dead, until the respawn.
@@ -304,6 +307,28 @@ impl Switch {
     }
 }
 
+/// ("jason" or "lucia") -> the character's Criminal Profile: the score (f32, -100 to 10; a violent
+/// action lowers it, a professional one raises it), its level (i32: 7 Professional, 5 Hardened,
+/// 4 Violent, 2 Psycho) and its state (i32: 3 is Irredeemable). From Kerosene's research/temperament.
+const PROFILE: [u64; 3] = [0xDBC5_FD94_E329_B1B7, 0x6FD0_83FF_CF8D_1155, 0x8E7E_5529_D775_CC9F];
+const PROFILE_OF: [u32; 2] = [0x257E_5BAC, 0x2FE5_AF54];
+/// -> Jason and Lucia's relationship (f32, 0 to 100), and from where on its levels are (Kerosene's
+/// relationship.cpp): Running on Empty, Not So Hot, Crazy in Love, Hot Together.
+const LOVE: u64 = 0x90E7_41FD_01D3_9097;
+const LOVE_LEVELS: [f32; 3] = [21.0, 61.0, 86.0];
+
+/// What the game stores for the character: a value, and the level that results from it.
+type Kept = (f32, i32);
+
+/// Whether it went up, and by a whole level; None: not at all, or nothing is known from before.
+fn moved(was: Option<Kept>, now: Kept) -> Option<(bool, bool)> {
+    let was = was?;
+    if now.1 != was.1 {
+        return Some((now.1 > was.1, true));
+    }
+    ((now.0 - was.0).abs() >= 0.01).then_some((now.0 > was.0, false))
+}
+
 /// (ped) -> the state of the ped's interaction with an item (u32). The states of a joint, in the
 /// order observed in game. Without `smoke_joint_discard` (0x79EEBF15), in which the joint is thrown away.
 const ITEM_STATE: u64 = 0x390A_1492_955C_235D;
@@ -387,7 +412,7 @@ static READ_AT: AtomicU64 = AtomicU64::new(0);
 
 fn unpack(bits: u8) -> Seen {
     let police = match bits & 3 { 1 => Police::See, 2 => Police::Search, 3 => Police::Reported, _ => Police::None };
-    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, who: None, dead: DEAD.load(Relaxed), adrenaline: ADRENALINE.load(Relaxed), joint: None, cocaine: TAKES.load(Relaxed), bolt: None, storm: false, water: match WATER.load(Relaxed) { 1 => Water::Swims, 2 => Water::Under, _ => Water::None }, stars: bits >> 4, lost: police == Police::Search }
+    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, flash: None, who: None, dead: DEAD.load(Relaxed), adrenaline: ADRENALINE.load(Relaxed), joint: None, cocaine: TAKES.load(Relaxed), bolt: None, storm: false, water: match WATER.load(Relaxed) { 1 => Water::Swims, 2 => Water::Under, _ => Water::None }, stars: bits >> 4, lost: police == Police::Search }
 }
 
 fn ticks() -> u64 {
@@ -415,6 +440,7 @@ pub(crate) fn now() -> Seen {
         torch: seen.torch && settings::torch_light(),
         weak: seen.weak && settings::weak_light().is_some(),
         healed: settings::healed_light() && ticks().saturating_sub(HEALED_AT.load(Relaxed)) < HEALED,
+        flash: crate::hits::now(),
         who: crate::light::who_over(ticks().saturating_sub(SWITCHED_AT.load(Relaxed))).map(|over| (LUCIA.load(Relaxed), over)).filter(|w| settings::who_light(w.0)),
         dead: seen.dead && settings::death_light(),
         adrenaline: seen.adrenaline && settings::adrenaline_light(),
@@ -448,6 +474,13 @@ fn tell_engine(at: u64) {
     }
 }
 
+/// A save is being loaded: no time to ask for people.
+static LOADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn loading() -> bool {
+    LOADING.load(Relaxed)
+}
+
 /// From the script, each frame.
 pub(crate) fn poll(api: &Api) {
     /// Lines said.
@@ -459,13 +492,14 @@ pub(crate) fn poll(api: &Api) {
     let wet = settings::wet_light();
     let (joint, cocaine) = (settings::joint_light(), settings::cocaine_light());
     let who = settings::who_light(false) || settings::who_light(true);
+    let [hits, profile, love] = [[Flash::Down, Flash::Killed], [Flash::ProfileDown, Flash::ProfileUp], [Flash::LoveDown, Flash::LoveUp]].map(|f| f.into_iter().any(settings::flash_light));
     if settings::bolt_light() || settings::storm_dark() {
         storm(api, at);
-        if at.saturating_sub(READ_AT.load(Relaxed)) >= 100 && !(chase || torch || heals || shot || death || wet || who || joint || cocaine || limit.is_some()) {
+        if at.saturating_sub(READ_AT.load(Relaxed)) >= 100 && !(chase || torch || heals || shot || death || wet || who || profile || love || hits || joint || cocaine || limit.is_some()) {
             READ_AT.store(at, Relaxed);
         }
     }
-    if !(chase || torch || heals || shot || death || wet || who || joint || cocaine || limit.is_some()) || at.saturating_sub(READ_AT.load(Relaxed)) < 100 || !api.has(PLAYER_PED_ID) {
+    if !(chase || torch || heals || shot || death || wet || who || profile || love || hits || joint || cocaine || limit.is_some()) || at.saturating_sub(READ_AT.load(Relaxed)) < 100 || !api.has(PLAYER_PED_ID) {
         return;
     }
     let [a, b] = api.ask(PLAYER_PED_ID, &[]);
@@ -474,7 +508,8 @@ pub(crate) fn poll(api: &Api) {
     }
     let ask = |id: u64, cells: &[u64]| api.has(id).then(|| api.ask(id, cells)[0] as i32);
     // While the game loads, the player's ped appears and disappears: held and consumed items are not queried.
-    let loads = (who || joint || cocaine || shot) && ask(LOADS, &[0]).is_some_and(|v| v & 0xFF != 0);
+    let loads = (who || profile || love || hits || joint || cocaine || shot) && ask(LOADS, &[0]).is_some_and(|v| v & 0xFF != 0);
+    LOADING.store(loads, Relaxed);
     let was = SEEN.load(Relaxed);
     let old = unpack(was);
     let mut bits = 0;
@@ -508,7 +543,7 @@ pub(crate) fn poll(api: &Api) {
     }
     let died = (who || shot || death) && ask(IS_DEAD, &[a, b]).is_some_and(|v| v & 0xFF == 1);
     // Also for the joint: its focus belongs to the character who smoked it.
-    if (who || shot) && api.has(WHO) {
+    if (who || shot || profile || love) && api.has(WHO) {
         static SWITCH: Mutex<Switch> = Mutex::new(Switch::NEW);
         let mut switch = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
         let tells = |id: &u64| ask(*id, &[0]).is_some_and(|v| v & 0xFF != 0);
@@ -520,6 +555,34 @@ pub(crate) fn poll(api: &Api) {
             LUCIA.store(lucia, Relaxed);
         }
         SWITCHED_AT.store(switch.from, Relaxed);
+        // The character's profile, and the relationship of both characters: within this save only, and the
+        // previous value belongs to the character currently played.
+        static KEPT: Mutex<[Option<(bool, Kept)>; 2]> = Mutex::new([None; 2]);
+        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        let settled = !loads && news.is_none();
+        let is = [
+            switch.played.filter(|_| profile && settled && PROFILE.iter().all(|&id| api.has(id))).map(|lucia| {
+                let [score, level, state] = PROFILE.map(|id| api.ask(id, &[u64::from(PROFILE_OF[usize::from(lucia)])])[0] as u32);
+                (lucia, (f32::from_bits(score), if state == 3 { 0 } else { level as i32 }))
+            }),
+            (love && settled && api.has(LOVE)).then(|| {
+                let value = f32::from_bits(api.ask(LOVE, &[])[0] as u32);
+                (false, (value, LOVE_LEVELS.iter().filter(|&&from| value >= from).count() as i32))
+            }),
+        ];
+        for (n, is) in is.into_iter().enumerate() {
+            let is = is.filter(|i| i.1.0.is_finite());
+            let was = kept[n].filter(|w| is.is_some_and(|i| i.0 == w.0)).map(|w| w.1);
+            kept[n] = is;
+            let Some((_, now)) = is else { continue };
+            static SAID: AtomicU64 = AtomicU64::new(0);
+            if was != Some(now) && SAID.fetch_add(1, Relaxed) < 200 {
+                tracing::info!("light bar: {} {:.2}, level {} (before: {was:?})", ["criminal profile", "relationship"][n], now.0, now.1);
+            }
+            if let Some((up, level)) = moved(was, now) {
+                crate::hits::add([[Flash::ProfileDown, Flash::ProfileUp], [Flash::LoveDown, Flash::LoveUp]][n][usize::from(up)], level);
+            }
+        }
     }
     let item = if !loads && (joint || cocaine || shot) { ask(ITEM_STATE, &[a, b]).map_or(0, |v| v as u32) } else { 0 };
     if (cocaine && item == COCAINE) != TAKES.swap(cocaine && item == COCAINE, Relaxed) {
@@ -641,6 +704,17 @@ mod tests {
         assert_eq!(lit(&clouds)[2], 0, "not as known");
         clouds[one + 7] = f32::NAN.to_bits();
         assert_eq!(flash(&clouds, 2, 4, [0.0, 0.0], 0.0), 0.0);
+    }
+
+    #[test]
+    fn what_the_game_keeps_of_him_goes_up_and_down() {
+        assert_eq!(moved(None, (-25.0, 5)), None, "a save is loaded");
+        assert_eq!(moved(Some((-25.0, 5)), (-25.0, 5)), None);
+        assert_eq!(moved(Some((-25.0, 5)), (-25.5, 5)), Some((false, false)));
+        assert_eq!(moved(Some((-25.0, 5)), (-24.0, 5)), Some((true, false)));
+        assert_eq!(moved(Some((-40.5, 5)), (-42.5, 4)), Some((false, true)), "Hardened to Violent");
+        assert_eq!(moved(Some((-90.0, 2)), (-90.0, 0)), Some((false, true)), "Irredeemable");
+        assert_eq!(moved(Some((60.0, 1)), (62.0, 2)), Some((true, true)));
     }
 
     #[test]

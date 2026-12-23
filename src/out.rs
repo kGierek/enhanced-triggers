@@ -546,7 +546,7 @@ impl Out {
         let first = |of: &[light::Effect]| if alerts { of.iter().find_map(|e| light::Alert::of(*e, by.seen)) } else { None };
         let (before, after) = (first(&by.look.order[..at]), first(&by.look.order[at..]));
         // Whatever the player's order is.
-        let before = if alerts && by.seen.dead { Some(light::Alert::Death) } else if alerts && let Some((lucia, over)) = by.seen.who { Some(light::Alert::Who(lucia, over)) } else { before };
+        let before = if alerts && by.seen.dead { Some(light::Alert::Death) } else if alerts && let Some((n, flash, long)) = by.seen.flash { Some(light::Alert::Flash(n, flash, long)) } else if alerts && let Some((lucia, over)) = by.seen.who { Some(light::Alert::Who(lucia, over)) } else { before };
         if let Some(a) = before {
             return Some(self.alarm(by, a));
         }
@@ -594,8 +594,8 @@ impl Out {
                 return self.chosen.or(self.theirs).unwrap_or([0; 3]);
             }
             was => {
-                // One lightning after another: both fade into what was there before them.
-                if !matches!((was, a), (Some((light::Alert::Bolt(..), ..)), light::Alert::Bolt(..))) {
+                // One lightning after another, or one flash: what was there before them comes back.
+                if !matches!((was, a), (Some((light::Alert::Bolt(..), ..)), light::Alert::Bolt(..)) | (Some((light::Alert::Flash(..), ..)), light::Alert::Flash(..))) {
                     self.under = self.chosen.or(self.theirs);
                 }
                 (by.at, false)
@@ -2246,7 +2246,7 @@ mod tests {
             let look = light::Look {
                 base: [None, Some([0; 3]), Some(white), Some(some(dice(14)))][dice(4) as usize],
                 gas: Some(white), brake: Some(some(dice(14))), throttle: [white, some(dice(14))], beacon: [white, light::RED][dice(2) as usize],
-                who: [some(dice(14)), some(dice(14))], joint: some(dice(14)), cocaine: white,
+                flash: std::array::from_fn(|_| some(dice(14))), who: [some(dice(14)), some(dice(14))], joint: some(dice(14)), cocaine: white,
                 shift_level: 1 + dice(2) as u8, bright, order, ..light::Look::default()
             };
             let craft = [None, None, Some(Craft::Throttle), Some(Craft::Beacon)][dice(4) as usize];
@@ -2254,7 +2254,8 @@ mod tests {
             let mut out = lit_pad(2, 64, 1);
             (out.theirs, out.shown) = (Some([0, 0, 64]), Some([0, 0, 64]));
             // Each input holds for a while of its own, short ones too.
-            let mut until = [0u64; 12];
+            let mut until = [0u64; 13];
+            let mut flashes = crate::hits::Flashes::NONE;
             let (mut police, mut torch, mut weak, mut adrenaline, mut water, mut pulls, mut t, mut healed_at) = (Police::None, false, false, false, None, [0u8; 2], 0.2f32, 0u64);
             let (mut bolt_at, mut bolt_no, mut storm_at) = (0u64, 0u8, 0u64);
             let (mut cocaine, mut smoked_at, mut who, mut who_at) = (false, 0u64, false, 0u64);
@@ -2277,7 +2278,8 @@ mod tests {
                         8 => if dice(6) == 0 { healed_at = ms },
                         9 => cocaine = dice(4) == 0,
                         10 => if dice(4) == 0 { smoked_at = ms },
-                        _ => if dice(4) == 0 { (who, who_at) = (dice(2) == 0, ms) },
+                        11 => if dice(4) == 0 { (who, who_at) = (dice(2) == 0, ms) },
+                        _ => if dice(3) == 0 { flashes.add(ms, [light::Flash::Down, light::Flash::Killed, light::Flash::ProfileDown, light::Flash::LoveUp][dice(4) as usize], dice(4) == 0) },
                     }
                 }
                 // As watch.rs tells them: two lightnings a second at most.
@@ -2287,7 +2289,7 @@ mod tests {
                 let seen = Seen {
                     police, torch, weak, adrenaline, healed: healed_at > 0 && ms - healed_at < 1500, storm: storm_at > 0 && ms - storm_at < 3000,
                     bolt: (bolt_at > 0 && ms - bolt_at < 720).then_some((bolt_no, bolt_no % 2 == 0)),
-                    who: (who_at > 0).then(|| light::who_over(ms - who_at)).flatten().map(|over| (who, over)),
+                    flash: flashes.at(ms), who: (who_at > 0).then(|| light::who_over(ms - who_at)).flatten().map(|over| (who, over)),
                     joint: (smoked_at > 0).then(|| crate::watch::joint_over(ms - smoked_at)).flatten(), cocaine, ..Seen::default()
                 };
                 let rev = revs.then_some(light::Rev { t: Some(t), near: Some(t), flat: None });
@@ -2355,13 +2357,15 @@ mod tests {
         let _one = serial();
         let idle = |ms, seen| By { seen, ..let_go(full(ms)) };
         let driving = |ms: u64, pulls, near| By { rev: Some(light::Rev { t: Some(0.95), near, flat: None }), now: feel::Now { pulls, ..full(0).now }, look: light::Look { shift_level: 2, ..light::Look::default() }, ..full(ms) };
-        let all: [(&str, &dyn Fn(u64) -> By); 15] = [
+        let all: [(&str, &dyn Fn(u64) -> By); 17] = [
             ("a chase", &|ms| idle(ms, Seen { police: if ms < 1360 { Police::Begins } else { Police::See }, ..Seen::default() })),
             ("the search", &|ms| idle(ms, Seen { police: Police::Search, ..Seen::default() })),
             ("lightning after lightning", &|ms| idle(ms, Seen { bolt: Some(((ms / 500) as u8, ms / 500 % 2 == 0)), ..Seen::default() })),
             ("low health", &|ms| idle(ms, Seen { weak: true, ..Seen::default() })),
             ("healed", &|ms| idle(ms, Seen { healed: ms % 3000 < 1500, ..Seen::default() })),
             ("death", &|ms| idle(ms, Seen { dead: true, ..Seen::default() })),
+            ("a flash", &|ms| idle(ms, Seen { flash: (ms % 2000 < light::FLASH).then_some(((ms / 2000) as u8, light::Flash::Killed, false)), ..Seen::default() })),
+            ("a long flash", &|ms| idle(ms, Seen { flash: (ms % 5000 < light::LONG).then_some(((ms / 5000) as u8, light::Flash::ProfileDown, true)), ..Seen::default() })),
             ("cocaine", &|ms| idle(ms, Seen { cocaine: ms % 9000 < 6500, adrenaline: ms % 9000 >= 3000, ..Seen::default() })),
             ("a joint", &|ms| idle(ms, Seen { joint: crate::watch::joint_over(ms % 4_000), ..Seen::default() })),
             ("switched", &|ms| idle(ms, Seen { who: light::who_over(ms % 5000).map(|over| (ms % 10_000 < 5000, over)), ..Seen::default() })),
@@ -2514,6 +2518,28 @@ mod tests {
         let mut out = lit_pad(2, 64, 1);
         let r = sent(&mut out, 0, 4000, |ms| By { look: if ms < 1000 { his } else { look }, seen: who(ms), ..idle(ms) });
         assert_eq!(r.iter().map(|r| light_of(&r.1, 1).unwrap()).collect::<Vec<_>>(), [light::PALETTE[7], light::PALETTE[10]]);
+        // Shot down, then dead, and a violent action: each its colour, then dark, and what was there comes
+        // back only after the last.
+        let mut flashes = crate::hits::Flashes::NONE;
+        flashes.add(1000, light::Flash::Down, false);
+        let mut told = std::collections::HashMap::new();
+        for ms in (1000..5000u64).step_by(5) {
+            if ms == 1300 {
+                flashes.add(ms, light::Flash::Killed, false);
+                flashes.add(ms, light::Flash::ProfileDown, false);
+            }
+            told.insert(ms, flashes.at(ms));
+        }
+        let orange = light::Look { base: Some(light::PALETTE[1]), ..light::Look::default() };
+        let mut out = lit_pad(2, 64, 1);
+        let r = sent(&mut out, 0, 5000, |ms| By { look: orange, seen: Seen { flash: told.get(&ms).copied().flatten(), ..Seen::default() }, ..idle(ms) });
+        let all: Vec<_> = r.iter().map(|(ms, r)| (*ms, light_of(r, 1).unwrap())).collect();
+        let at = |rgb| all.iter().find(|a| a.1 == rgb).map(|a| a.0);
+        let [down, killed, bad] = [light::PALETTE[2], light::RED, light::PALETTE[9]].map(|c| at(c).unwrap());
+        assert!((1000..=1010).contains(&down) && (1450..=1460).contains(&killed) && (1900..=1910).contains(&bad), "{all:?}");
+        assert!(!all.iter().any(|&(ms, c)| (1000..2380).contains(&ms) && c[1] > 0 && c[0] / 3 > c[1] && c[2] == 0), "nothing of the orange between them: {all:?}");
+        assert_eq!((all[0].1, all.last().unwrap().1), (light::PALETTE[1], light::PALETTE[1]));
+        assert!(all.last().unwrap().0 < 2620, "{all:?}");
         // Healed: green, once, then theirs.
         let mut out = lit_pad(2, 64, 1);
         let r = sent(&mut out, 0, 3000, |ms| By { seen: Seen { healed: ms < 1500, police: Police::None, ..Seen::default() }, ..idle(ms) });
