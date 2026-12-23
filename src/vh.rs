@@ -12,7 +12,7 @@ pub(crate) type KeyHandler = unsafe extern "C" fn(u32, u16, u8, i32, i32, i32, i
 pub(crate) type Script = unsafe extern "C" fn();
 
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Pad {
     pub buttons: u16,
     pub triggers: [u8; 2],
