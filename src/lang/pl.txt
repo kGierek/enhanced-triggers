@@ -353,3 +353,5 @@ Keep the colour = Zostaw kolor
 The character's colour stays, in place of the default colour. Every other effect goes before it. = Kolor postaci zostaje na stałe zamiast domyślnego. Każdy inny efekt ma przed nim pierwszeństwo.
 Joint: colour = Joint: kolor
 Shown while you smoke a joint and for 10 seconds after it. Off: nothing is shown. = Świeci, gdy palisz jointa, i jeszcze 10 sekund po nim. Wył.: nic się nie pokazuje.
+Cocaine: colour = Kokaina: kolor
+Shown while you take it, until the adrenaline sets in. Off: nothing is shown. = Świeci, gdy ją bierzesz, aż zacznie działać adrenalina. Wył.: nic się nie pokazuje.

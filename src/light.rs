@@ -141,6 +141,8 @@ pub(crate) enum Alert {
     Adrenaline,
     /// The player is smoking a joint or has just finished; fade-out progress in tenths.
     Joint(u8),
+    /// The player is taking cocaine, and it has not taken effect yet.
+    Cocaine,
     Torch,
 }
 
@@ -158,6 +160,7 @@ impl Alert {
             },
             Effect::Storm => seen.bolt.map(|(which, strong)| Alert::Bolt(which, strong)),
             Effect::Adrenaline if seen.joint.is_some() => seen.joint.map(Alert::Joint),
+            Effect::Adrenaline if seen.cocaine && !seen.adrenaline => Some(Alert::Cocaine),
             Effect::Adrenaline => seen.adrenaline.then_some(Alert::Adrenaline),
             Effect::Torch => seen.torch.then_some(Alert::Torch),
             Effect::Drive => None,
@@ -171,7 +174,7 @@ impl Alert {
             Alert::Begins => Some(Duration::from_millis(QUICK)),
             Alert::Chase => Some(Duration::from_millis(250)),
             Alert::Search => Some(Duration::from_millis(500)),
-            Alert::Weak | Alert::Death | Alert::Healed | Alert::Who(..) | Alert::Bolt(..) | Alert::Adrenaline | Alert::Joint(_) | Alert::Torch => None,
+            Alert::Weak | Alert::Death | Alert::Healed | Alert::Who(..) | Alert::Bolt(..) | Alert::Adrenaline | Alert::Joint(_) | Alert::Cocaine | Alert::Torch => None,
         }
     }
 
@@ -185,6 +188,7 @@ impl Alert {
             Alert::Healed => look.healed,
             Alert::Who(lucia, over) => mix(look.who[usize::from(lucia)].map(f32::from), under.map(f32::from), f32::from(over.min(10)) / 10.0),
             Alert::Adrenaline => look.adrenaline,
+            Alert::Cocaine => look.cocaine,
             Alert::Joint(over) => mix(look.joint.map(f32::from), under.map(f32::from), f32::from(over.min(10)) / 10.0),
             Alert::Bolt(_, strong) => fade(look.bolt, under, strong, since),
         }
@@ -264,6 +268,7 @@ pub(crate) struct Look {
     pub bolt: [u8; 3],
     pub adrenaline: [u8; 3],
     pub joint: [u8; 3],
+    pub cocaine: [u8; 3],
     pub death: [u8; 3],
     /// In turn while the police are after the player.
     pub police: [[u8; 3]; 2],
@@ -278,7 +283,7 @@ pub(crate) struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [dim(PALETTE[2], 70), PALETTE[1], RED], weak: RED, healed: PALETTE[4], joint: PALETTE[4], who: [PALETTE[7], PALETTE[11]], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: EFFECTS }
+        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [dim(PALETTE[2], 70), PALETTE[1], RED], weak: RED, healed: PALETTE[4], joint: PALETTE[4], cocaine: PALETTE[12], who: [PALETTE[7], PALETTE[11]], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: EFFECTS }
     }
 }
 

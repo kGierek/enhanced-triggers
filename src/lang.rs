@@ -177,7 +177,7 @@ pub(crate) fn wrap(text: &str, most: f32) -> [String; 2] {
 
 /// Texts only in Polish so far. Empty before a release.
 #[cfg(test)]
-pub(crate) const LATER: &[&str] = &["Switch to Jason: colour", "Switch to Lucia: colour", "Shown for a moment when you switch to this character, or load a game with it. Off: nothing is shown.", "Joint: colour", "Shown while you smoke a joint and for 10 seconds after it. Off: nothing is shown.", "Character switch", "Keep the colour", "The character's colour stays, in place of the default colour. Every other effect goes before it."];
+pub(crate) const LATER: &[&str] = &["Switch to Jason: colour", "Switch to Lucia: colour", "Shown for a moment when you switch to this character, or load a game with it. Off: nothing is shown.", "Cocaine: colour", "Shown while you take it, until the adrenaline sets in. Off: nothing is shown.", "Joint: colour", "Shown while you smoke a joint and for 10 seconds after it. Off: nothing is shown.", "Character switch", "Keep the colour", "The character's colour stays, in place of the default colour. Every other effect goes before it."];
 
 #[cfg(test)]
 mod tests {
