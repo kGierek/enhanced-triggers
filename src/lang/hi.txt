@@ -344,3 +344,14 @@ The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas
 Where the notch is on the grip. As cars: as set under Cars > Gas. = ग्रिप पर नॉच कहाँ है। कारों जैसा: कारें > थ्रॉटल में जो चुना हो।
 Low revs: brightness = कम रेव: चमक
 How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = कम रेव पर लाइट बार की चमक, उसकी अपनी चमक के हिस्से के रूप में। मध्यम रेव से पूरी चमक।
+Switch to Jason: colour = Jason पर बदलना: रंग
+Switch to Lucia: colour = Lucia पर बदलना: रंग
+Shown for a moment when you switch to this character, load a game with it or come back after dying. Off: nothing is shown. = थोड़ी देर दिखता है जब आप इस किरदार पर जाते हैं, इसके साथ गेम लोड करते हैं या मरने के बाद लौटते हैं। बंद: कुछ नहीं दिखता।
+Cocaine: colour = कोकीन: रंग
+Shown while you take it, until the adrenaline sets in. Off: nothing is shown. = लेते समय दिखता है, जब तक एड्रेनालिन का असर शुरू न हो। बंद: कुछ नहीं दिखता।
+Joint: colour = जॉइंट: रंग
+Shown while you smoke it, until it works. Off: nothing is shown. = पीते समय दिखता है, जब तक असर शुरू न हो। बंद: कुछ नहीं दिखता।
+Shown for as long as an adrenaline shot, cocaine or a joint works. Off: nothing is shown. = जब तक एड्रेनालिन, कोकीन या जॉइंट का असर रहता है, तब तक दिखता है। बंद: कुछ नहीं दिखता।
+Character switch = किरदार बदलना
+Keep the colour = रंग बनाए रखें
+The character's colour stays, in place of the default colour. Every other effect goes before it. = डिफ़ॉल्ट रंग की जगह किरदार का रंग बना रहता है। बाकी हर असर इससे पहले आता है।

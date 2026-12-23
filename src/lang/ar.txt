@@ -344,3 +344,14 @@ The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas
 Where the notch is on the grip. As cars: as set under Cars > Gas. = موضع العتبة على المقبض. مثل السيارات: كما ضُبط في السيارات > التسارع.
 Low revs: brightness = دوران منخفض: السطوع
 How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = مدى سطوع الشريط عند الدوران المنخفض، كنسبة من سطوعه. من الدوران المتوسط فصاعداً يكون كاملاً.
+Switch to Jason: colour = التبديل إلى Jason: اللون
+Switch to Lucia: colour = التبديل إلى Lucia: اللون
+Shown for a moment when you switch to this character, load a game with it or come back after dying. Off: nothing is shown. = يظهر للحظة عندما تنتقل إلى هذه الشخصية أو تحمّل لعبة بها أو تعود بعد الموت. إيقاف: لا يظهر شيء.
+Cocaine: colour = الكوكايين: اللون
+Shown while you take it, until the adrenaline sets in. Off: nothing is shown. = يظهر أثناء تعاطيه إلى أن يبدأ مفعول الأدرينالين. إيقاف: لا يظهر شيء.
+Joint: colour = سيجارة الحشيش: اللون
+Shown while you smoke it, until it works. Off: nothing is shown. = يظهر أثناء تدخينها إلى أن يبدأ مفعولها. إيقاف: لا يظهر شيء.
+Shown for as long as an adrenaline shot, cocaine or a joint works. Off: nothing is shown. = يظهر طوال مدة مفعول حقنة الأدرينالين أو الكوكايين أو سيجارة الحشيش. إيقاف: لا يظهر شيء.
+Character switch = تبديل الشخصية
+Keep the colour = إبقاء اللون
+The character's colour stays, in place of the default colour. Every other effect goes before it. = يبقى لون الشخصية بدلًا من اللون الافتراضي. وكل تأثير آخر له الأولوية عليه.

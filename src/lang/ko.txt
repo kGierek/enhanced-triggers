@@ -344,3 +344,14 @@ The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas
 Where the notch is on the grip. As cars: as set under Cars > Gas. = 그립에서 걸림의 위치. 자동차처럼: '자동차 > 가속' 설정을 따름.
 Low revs: brightness = 낮은 회전수: 밝기
 How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = 낮은 회전수에서 라이트 바의 밝기로, 설정한 밝기에 대한 비율입니다. 중간 회전수부터는 전부 적용됩니다.
+Switch to Jason: colour = Jason으로 전환: 색상
+Switch to Lucia: colour = Lucia로 전환: 색상
+Shown for a moment when you switch to this character, load a game with it or come back after dying. Off: nothing is shown. = 이 캐릭터로 전환하거나, 이 캐릭터로 게임을 불러오거나, 죽은 뒤 돌아오면 잠깐 표시됩니다. 끄기: 표시하지 않음.
+Cocaine: colour = 코카인: 색상
+Shown while you take it, until the adrenaline sets in. Off: nothing is shown. = 복용하는 동안 아드레날린 효과가 시작될 때까지 표시됩니다. 끄기: 표시하지 않음.
+Joint: colour = 대마초: 색상
+Shown while you smoke it, until it works. Off: nothing is shown. = 피우는 동안 효과가 시작될 때까지 표시됩니다. 끄기: 표시하지 않음.
+Shown for as long as an adrenaline shot, cocaine or a joint works. Off: nothing is shown. = 아드레날린, 코카인 또는 대마초 효과가 지속되는 동안 표시됩니다. 끄기: 표시하지 않음.
+Character switch = 캐릭터 전환
+Keep the colour = 색상 유지
+The character's colour stays, in place of the default colour. Every other effect goes before it. = 기본 색상 대신 캐릭터의 색상이 유지됩니다. 다른 모든 효과가 우선합니다.

@@ -344,3 +344,14 @@ The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas
 Where the notch is on the grip. As cars: as set under Cars > Gas. = Dónde está la muesca en el puño. Como coches: lo elegido en Coches > Gas.
 Low revs: brightness = Pocas revoluciones: brillo
 How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = El brillo a pocas revoluciones, como parte del brillo de la barra. Desde las revoluciones medias, todo.
+Switch to Jason: colour = Cambio a Jason: color
+Switch to Lucia: colour = Cambio a Lucia: color
+Shown for a moment when you switch to this character, load a game with it or come back after dying. Off: nothing is shown. = Se muestra un momento cuando cambias a este personaje, cargas una partida con él o vuelves tras morir. No: no se muestra nada.
+Cocaine: colour = Cocaína: color
+Shown while you take it, until the adrenaline sets in. Off: nothing is shown. = Se muestra mientras la tomas, hasta que sube la adrenalina. No: no se muestra nada.
+Joint: colour = Porro: color
+Shown while you smoke it, until it works. Off: nothing is shown. = Se muestra mientras lo fumas, hasta que hace efecto. No: no se muestra nada.
+Shown for as long as an adrenaline shot, cocaine or a joint works. Off: nothing is shown. = Se muestra mientras dura el efecto de la adrenalina, la cocaína o un porro. No: no se muestra nada.
+Character switch = Cambio de personaje
+Keep the colour = Mantener el color
+The character's colour stays, in place of the default colour. Every other effect goes before it. = El color del personaje se queda en lugar del predeterminado. Cualquier otro efecto tiene prioridad.

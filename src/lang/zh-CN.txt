@@ -344,3 +344,14 @@ The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas
 Where the notch is on the grip. As cars: as set under Cars > Gas. = 段落在把手行程中的位置。如汽车:沿用“汽车 > 油门”的设置。
 Low revs: brightness = 低转速:亮度
 How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = 低转速时灯条的亮度，占其自身亮度的比例。从中转速起为全亮。
+Switch to Jason: colour = 切换到 Jason:颜色
+Switch to Lucia: colour = 切换到 Lucia:颜色
+Shown for a moment when you switch to this character, load a game with it or come back after dying. Off: nothing is shown. = 切换到该角色、用该角色读取存档或死亡后复活时短暂显示。关:不显示。
+Cocaine: colour = 可卡因:颜色
+Shown while you take it, until the adrenaline sets in. Off: nothing is shown. = 使用时显示,直到肾上腺素生效。关:不显示。
+Joint: colour = 大麻烟:颜色
+Shown while you smoke it, until it works. Off: nothing is shown. = 吸食时显示,直到生效。关:不显示。
+Shown for as long as an adrenaline shot, cocaine or a joint works. Off: nothing is shown. = 肾上腺素、可卡因或大麻烟生效期间一直显示。关:不显示。
+Character switch = 角色切换
+Keep the colour = 保持颜色
+The character's colour stays, in place of the default colour. Every other effect goes before it. = 角色的颜色会一直保留,代替默认颜色。其他所有效果优先。

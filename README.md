@@ -22,6 +22,8 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
   - **Wanted stars** on the five small lights under the touchpad: with six, the middle one blinks; all blink while the police have lost you
   - **Low health:** a slow red pulse under 40% (or 30, or 20), green for a moment as you are healed to half, and three last heartbeats as you die, each fainter
   - **Adrenaline:** yellow for as long as the shot works
+  - **Joint and cocaine:** green while you smoke, white while you take it, then yellow while it works
+  - **Jason and Lucia:** sky blue or pink for a moment when you switch to one of them, load a game or come back after dying; **Keep the colour** lets it stay while nothing else is shown
   - **Flashlight:** white while yours is on
   - **Underwater:** cyan, or another blue, while you dive; if you like, also while you swim at the surface or sit in a boat
   - **Lightning:** the bar flashes and fades with the lightning you see in the clouds, while nothing else is shown

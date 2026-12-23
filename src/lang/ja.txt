@@ -344,3 +344,14 @@ The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas
 Where the notch is on the grip. As cars: as set under Cars > Gas. = グリップのどこにノッチがあるか。車と同じ:「車 > アクセル」の設定を使います。
 Low revs: brightness = 低回転:明るさ
 How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = 低回転でのライトバーの明るさ。設定した明るさに対する割合。中回転からは全開。
+Switch to Jason: colour = Jasonに切り替え:色
+Switch to Lucia: colour = Luciaに切り替え:色
+Shown for a moment when you switch to this character, load a game with it or come back after dying. Off: nothing is shown. = このキャラクターに切り替えたとき、このキャラクターでロードしたとき、死亡後に復帰したときに少しの間表示します。オフ:何も表示しません。
+Cocaine: colour = コカイン:色
+Shown while you take it, until the adrenaline sets in. Off: nothing is shown. = 使用中、アドレナリンが効き始めるまで表示します。オフ:何も表示しません。
+Joint: colour = ジョイント:色
+Shown while you smoke it, until it works. Off: nothing is shown. = 吸っている間、効き始めるまで表示します。オフ:何も表示しません。
+Shown for as long as an adrenaline shot, cocaine or a joint works. Off: nothing is shown. = アドレナリン注射、コカイン、ジョイントの効果が続く間、表示します。オフ:何も表示しません。
+Character switch = キャラクターの切り替え
+Keep the colour = 色を保つ
+The character's colour stays, in place of the default colour. Every other effect goes before it. = 標準の色の代わりにキャラクターの色を保ちます。ほかの効果がすべて優先されます。

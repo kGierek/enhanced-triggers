@@ -344,3 +344,14 @@ The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas
 Where the notch is on the grip. As cars: as set under Cars > Gas. = Где порог на ручке газа. Как машины: как выбрано в Машины > Газ.
 Low revs: brightness = Низкие обороты: яркость
 How bright the bar is at low revs, as a share of its brightness. From the middle revs on it has all of it. = Насколько ярко светится панель на низких оборотах, как доля её яркости. Со средних оборотов — полная.
+Switch to Jason: colour = Переход к Джейсону: цвет
+Switch to Lucia: colour = Переход к Люсии: цвет
+Shown for a moment when you switch to this character, load a game with it or come back after dying. Off: nothing is shown. = Показывается на миг, когда вы переключаетесь на этого персонажа, загружаете за него игру или возвращаетесь после смерти. Выкл.: ничего.
+Cocaine: colour = Кокаин: цвет
+Shown while you take it, until the adrenaline sets in. Off: nothing is shown. = Светится во время приёма, пока не подействует адреналин. Выкл.: ничего.
+Joint: colour = Косяк: цвет
+Shown while you smoke it, until it works. Off: nothing is shown. = Светится, пока вы его курите, до начала действия. Выкл.: ничего.
+Shown for as long as an adrenaline shot, cocaine or a joint works. Off: nothing is shown. = Светится, пока действует адреналин, кокаин или косяк. Выкл.: ничего.
+Character switch = Смена персонажа
+Keep the colour = Оставлять цвет
+The character's colour stays, in place of the default colour. Every other effect goes before it. = Цвет персонажа остаётся вместо цвета по умолчанию. Любой другой эффект важнее.
