@@ -365,6 +365,11 @@ pub(crate) fn poll(api: &Api) {
     }
     let yes = |id: u64| ask(id, &[a, b]).is_some_and(|v| v & 0xFF == 1);
     let water = if !wet { 0 } else if yes(SWIMS_UNDER) { 2 } else { u8::from(yes(SWIMS)) };
+    // While the game loads, the player is deep in the sea for a moment (in-game log): the water counts
+    // only after the player has been out of it once.
+    static DRY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    DRY.fetch_or(wet && water == 0, Relaxed);
+    let water = if DRY.load(Relaxed) { water } else { 0 };
     static WET_SAID: AtomicU8 = AtomicU8::new(0);
     if water != WATER.swap(water, Relaxed) && WET_SAID.load(Relaxed) < 100 {
         WET_SAID.fetch_add(1, Relaxed);

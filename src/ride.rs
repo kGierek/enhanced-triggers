@@ -396,21 +396,33 @@ fn of_model(id: u64) -> Option<Kind> {
 }
 
 /// The speed along the vehicle, as long as it makes sense as that.
+#[derive(Clone, Copy)]
 struct Along {
     /// It went forward once; it said what cannot be.
     works: bool,
     wrong: bool,
+    /// The reading has previously shown a vehicle moving forward: it is treated as correct from then on,
+    /// regardless of later values. A spinning car moves backwards fast (from an in-game log: -4.8 at
+    /// 8.9 m/s, after which its direction was no longer accepted).
+    proven: bool,
 }
 
 impl Along {
+    /// Another vehicle: its direction is learnt again.
+    fn another(self) -> Along {
+        Along { works: false, wrong: false, proven: self.proven }
+    }
+
     /// `speed` is how fast it goes, `y` how fast forward (m/s).
     fn step(&mut self, speed: f32, y: f32) -> Rolls {
-        if !self.wrong && speed > 8.0 && y.is_finite() && y < -0.5 * speed {
+        if !self.wrong && !self.proven && speed > 8.0 && y.is_finite() && y < -0.5 * speed {
             // Nothing is ridden backwards like that: it is not along the vehicle.
             self.wrong = true;
             tracing::info!("vehicle: its direction cannot be read here");
         }
         self.works |= y > 2.0 && y > 0.7 * speed;
+        // Not by chance: along a street, not across it.
+        self.proven |= !self.wrong && speed > 8.0 && y > 0.95 * speed;
         match self.works && !self.wrong {
             false => Rolls::Unknown,
             true if y < 0.4 => Rolls::Back,
@@ -802,7 +814,7 @@ fn by_the_car(api: &Api, vehicle: [u64; 2]) {
 /// From the script, each frame.
 pub(crate) fn poll(api: &Api, driving: bool) {
     static LAST: Mutex<Last> =
-        Mutex::new(Last { vehicle: [0; 2], along: Along { works: false, wrong: false }, rolls: Rolls::Unknown, lines: 0 });
+        Mutex::new(Last { vehicle: [0; 2], along: Along { works: false, wrong: false, proven: false }, rolls: Rolls::Unknown, lines: 0 });
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     let there = || [PLAYER_PED_ID, VEHICLE_USING, ENTITY_MODEL, ON_BIKE, SPEED, SPEED_VECTOR].iter().all(|&id| api.has(id));
     let vehicle = if driving && there() {
@@ -834,7 +846,7 @@ pub(crate) fn poll(api: &Api, driving: bool) {
         last.vehicle = vehicle;
         // Each vehicle's direction is learnt again: one driven backwards fast is no
         // reason to doubt the next.
-        last.along = Along { works: false, wrong: false };
+        last.along = last.along.another();
         let model = api.ask(ENTITY_MODEL, &[a, b])[0];
         let [p, q] = api.ask(PLAYER_PED_ID, &[]);
         let on_bike = api.ask(ON_BIKE, &[p, q])[0] & 0xFF != 0;
@@ -1072,9 +1084,14 @@ mod tests {
 
     #[test]
     fn backwards_is_believed_only_after_forwards() {
-        let mut a = Along { works: false, wrong: false };
+        let mut a = Along { works: false, wrong: false, proven: false };
         assert_eq!([a.step(0.0, 0.0), a.step(1.0, -1.0)], [Rolls::Unknown; 2], "the native may not answer");
-        assert_eq!([a.step(9.0, 8.8), a.step(0.1, 0.1), a.step(1.5, -1.4), a.step(1.0, 0.9)], [Rolls::Forward, Rolls::Back, Rolls::Back, Rolls::Forward]);
+        assert_eq!([a.step(7.0, 6.8), a.step(0.1, 0.1), a.step(1.5, -1.4), a.step(1.0, 0.9)], [Rolls::Forward, Rolls::Back, Rolls::Back, Rolls::Forward]);
+        let mut spun = a;
         assert_eq!([a.step(12.0, -11.0), a.step(1.0, -1.0)], [Rolls::Unknown; 2], "not along the vehicle");
+        // Once it was driven down a street by it: a spin is a spin, in the next car too.
+        assert_eq!([spun.step(15.0, 14.9), spun.step(9.3, 0.1), spun.step(8.9, -4.8), spun.step(3.0, 2.9)], [Rolls::Forward, Rolls::Back, Rolls::Back, Rolls::Forward]);
+        let mut next = spun.another();
+        assert_eq!([next.step(9.0, -8.9), next.step(9.0, 8.9), next.step(9.0, -8.9)], [Rolls::Unknown, Rolls::Forward, Rolls::Back]);
     }
 }
