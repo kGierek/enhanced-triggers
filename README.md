@@ -101,8 +101,8 @@ Copy the log **before starting the game again**: each start overwrites it.
 - **VIctory-xmem** (PR #273): the PS5 trigger effects and their encoding, which this mod builds on
 - **VODKA** project: the game addresses this mod uses
 - **ViceHook** and **ViceMenu** (Ethan Aldrich): the plugin loader and the vehicle list
-- **YFTX04** ([YF04 fork](https://github.com/YFTX04/enhanced-triggers_zh-CN)): reading the engine's revolutions for the rev limiter, and the K17 as an automatic pistol
-- **Kerosene** (ACDevkit): the engine's component chain the rev limiter reads
+- **YFTX04** ([YF04 fork](https://github.com/YFTX04/enhanced-triggers_zh-CN)): reading the engine's revolutions, for the rev limiter and the light bar, and the K17 as an automatic pistol
+- **Kerosene** (ACDevkit): the engine's component chain those revolutions are read from
 - **mitschud** (VODKA pull request #3695): reading the car's gear, and the timing of the gear-change click
 
 Based on my trigger effects from VODKA pull request
