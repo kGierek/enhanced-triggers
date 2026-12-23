@@ -188,7 +188,7 @@ pub(crate) const CHOICES: [Choice; 110] = [
     choice("motorcycle_abs_pulse", "ABS: L2 pulse", BUZZES, 1, ABS_HELP),
     choice("boat_throttle", "Throttle lever: R2 and L2 resistance", &["off", "light", "light, from half", "medium"], 2, "The spring of the throttle lever: ahead on R2, astern on L2. From half: the first half of the pull free."),
     choice("boat_engine_buzz", "Engine: R2 buzz", BUZZES, 0, "The engine at full throttle, until the boat is fast."),
-    choice("gym_strength", "Resistance strength", &["light weight baby", "medium", "yeah buddy"], 1, STRENGTH_HELP),
+    choice("gym_strength", "Resistance strength", &["off", "light weight baby", "medium", "yeah buddy"], 0, "How heavy the weights and the kettlebell feel. Off: no resistance, only the buzzes and jolts below."),
     choice("gym_weights", "Weights: L2 and R2", &["off", "unchanged", "growing"], 2, "Growing: the slower the weight goes up, the harder the next one."),
     choice("gym_kettlebell", "Kettlebell: L2 and R2", SWITCH, 1, "The game itself gives nothing here."),
     choice("gym_struggle_buzz", "Too heavy: L2 and R2 buzz", BUZZES, 2, "While your character can hardly get the weight up."),
@@ -198,10 +198,10 @@ pub(crate) const CHOICES: [Choice; 110] = [
     choice("fishing_bite", "Bite: jolt", BUZZES, 2, "A light tremble: too early. A strong jolt: press R2."),
     choice("fishing_line_cut", "Cutting the line: two snips", SWITCH, 1, "When you cut the line with circle."),
     choice("plane_levers", "Plane: L2 and R2 resistance", &["off", "light", "medium"], 1, "R2 pushes the throttle forward, L2 back."),
-    choice("plane_engine_buzz", "Take-off: R2 buzz", BUZZES, 2, "The engine at full throttle, until the plane is fast."),
+    choice("plane_engine_buzz", "Take-off: R2 buzz", BUZZES, 2, "Plane: the engine at full throttle, until it is fast. Helicopter: the rotor, until just after it leaves the ground."),
     choice("plane_start", "Engine start: R2", SWITCH, 1, "Plane: a lever pushed forward. Helicopter: a switch that clicks."),
-    choice("helicopter_up", "Helicopter: R2 resistance", &["off", "light", "medium", "firm"], 2, "The lever at the seat, pulled up to climb."),
-    choice("helicopter_down", "Helicopter: L2 resistance", &["off", "light", "medium", "firm"], 2, "The same lever, let down to sink."),
+    choice("helicopter_up", "Helicopter: R2 resistance", &["off", "light", "medium", "firm"], 1, "The lever at the seat, pulled up to climb."),
+    choice("helicopter_down", "Helicopter: L2 resistance", &["off", "light", "medium", "firm"], 1, "The same lever, let down to sink."),
     choice("speed_limiter", "Speed limiter: R2 notch", &["off", "on", "firm"], 0, "A bump in R2's pull, where you choose below. In VODKA builds with the PS5 limiter, R2 held there keeps the speed limit. Requested by Negpa."),
     choice("speed_limiter_at", "Speed limiter: notch at", &["30%", "40%", "50%", "60%", "70%", "80%", "90%"], 4, "Where the notch is in R2's pull. 70%: as on the PS5."),
     choice("kickdown_click", "Speed limiter: kickdown tap", &["off", "light", "strong"], 0, "A short tap when R2 is pushed past the notch, and the car lets go of the limit."),
@@ -214,8 +214,8 @@ pub(crate) const CHOICES: [Choice; 110] = [
     choice("landing_jolt", "Landing: jolt", BUZZES, 2, "A short thump in both triggers when the vehicle comes down from a jump."),
     choice("damaged_engine", "Damaged engine: R2 coughs", &["off", "rarely", "normally", "often"], 0, "Below half its health the engine coughs on the gas, more often the worse it is."),
     choice("top_speed_buzz", "Top speed: R2 buzz", &["off", "short", "constant"], 0, "At full gas, when the speed rises no more. Short: once, until you let off the gas."),
-    choice("motorcycle_limiter", "Speed limiter: R2 notch", &["as cars", "off", "weak", "firm"], 0, "The speed limiter's notch on the throttle grip, where it is for cars. As cars: as the Cars page has it."),
-    choice("motorcycle_limiter_at", "Speed limiter: notch at", &["as cars", "30%", "40%", "50%", "60%", "70%", "80%", "90%"], 0, "Where the notch is on the grip. As cars: where the Cars page has it."),
+    choice("motorcycle_limiter", "Speed limiter: R2 notch", &["as cars", "off", "weak", "firm"], 0, "The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas."),
+    choice("motorcycle_limiter_at", "Speed limiter: notch at", &["as cars", "30%", "40%", "50%", "60%", "70%", "80%", "90%"], 0, "Where the notch is on the grip. As cars: as set under Cars > Gas."),
     choice("gear_shift", "Gear change: on the gas", BUZZES, 1, "A gear change on the gas: R2 lets go, snaps back and buzzes, like a shift lever's gate."),
     choice("gear_shift_braking", "Gear change: while braking", BUZZES, 0, "A gear change while you brake: the same click on L2."),
     choice("refuel_buzz", "Refuelling: fuel flow buzz", &["off", "normal", "strong"], 1, "At the pump, R2 buzzes as the petrol flows while you hold it. A full tank shuts off with a knock."),
@@ -340,6 +340,8 @@ pub(crate) fn needs(i: usize) -> Option<usize> {
         REVERSE_NOTCH_AT => (o.reverse_notch > 0, REVERSE_NOTCH),
         BRAKE_FROM | HEAVY_BRAKE => (o.brake > 0, BRAKE),
         BIKE_LIMITER_AT => (o.bike_notch > 0, BIKE_LIMITER),
+        GYM | KETTLEBELL => (o.gym_strength != Intensity::Off, GYM_STRENGTH),
+        GYM_LEGS => (o.gym_hit > 0, GYM_HIT),
         _ => return None,
     };
     (!works).then_some(other)
@@ -441,7 +443,7 @@ pub(crate) fn options() -> Options {
         boat_engine: value(BOAT_ENGINE),
         gym: value(GYM),
         kettlebell: on(KETTLEBELL),
-        gym_strength: strength(GYM_STRENGTH),
+        gym_strength: [Intensity::Off, Intensity::Weak, Intensity::Medium, Intensity::Strong][usize::from(value(GYM_STRENGTH)).min(3)],
         gym_buzz: value(GYM_BUZZ),
         gym_hit: value(GYM_HIT),
         gym_legs: on(GYM_LEGS),
@@ -652,11 +654,14 @@ pub(crate) enum Mark {
 /// What each release added or changed against the one before (0.2.5 against
 /// 0.2.4), oldest first. An ini written by an older version than the release
 /// shows the mark; a first start shows none.
-const MARKS: [(usize, Mark, &str); 59] = [
+const MARKS: [(usize, Mark, &str); 62] = [
     (GAS, Mark::Changed, "0.2.5"),
     (BOAT_GAS, Mark::Changed, "0.2.5"),
     (BOAT_ENGINE, Mark::Changed, "0.2.5"),
     (GYM_STRENGTH, Mark::Changed, "0.2.5"),
+    (PLANE_ENGINE, Mark::New, "0.2.5"),
+    (HELI_UP, Mark::Changed, "0.2.5"),
+    (HELI_DOWN, Mark::Changed, "0.2.5"),
     (BIKE_STRENGTH, Mark::Changed, "0.2.5"),
     (BIKE_BRAKE, Mark::Changed, "0.2.5"),
     (GRIP, Mark::New, "0.2.5"),
@@ -1132,7 +1137,11 @@ mod tests {
         read("gym_strength = strong\r\n");
         assert!(options().gym_strength == Intensity::Strong && text().contains("gym_strength = yeah buddy\r\n"));
         reset();
-        assert!(options().gym_strength == Intensity::Medium && text().contains("gym_strength = medium\r\n"), "since 0.2.5");
+        assert!(options().gym_strength == Intensity::Off && text().contains("gym_strength = off\r\n"), "since 0.2.5");
+        assert_eq!([GYM, KETTLEBELL].map(needs), [Some(GYM_STRENGTH); 2]);
+        step(GYM_STRENGTH, 1);
+        assert_eq!((options().gym_strength, [GYM, KETTLEBELL].map(needs)), (Intensity::Weak, [None; 2]));
+        reset();
         reset();
         // Up to 0.2.1 the empty click had a weak one: now on.
         read("empty_weapon_click = off\r\n");
@@ -1394,7 +1403,7 @@ mod tests {
     #[test]
     fn new_and_changed_wait_until_seen() {
         let now = || (0..CHOICES.len()).filter(|&i| mark(i).is_some()).collect::<Vec<_>>();
-        let all = vec![GAS, GRIP, PEDALS, BIKE_STRENGTH, BIKE_BRAKE, BIKE_ABS, BOAT_GAS, GYM_STRENGTH, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT];
+        let all = vec![GAS, GRIP, PEDALS, BIKE_STRENGTH, BIKE_BRAKE, BIKE_ABS, BOAT_GAS, GYM_STRENGTH, PLANE_ENGINE, HELI_UP, HELI_DOWN, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT];
         let sorted = |mut v: Vec<usize>| { v.sort(); v };
         // A first start: nothing is marked, and the file says what wrote it.
         as_if_loaded(None);
@@ -1412,9 +1421,9 @@ mod tests {
         // Seen ones stay seen after saving; the others stay marked, the version now 0.2.5.
         assert!(see(GAS) && !see(GAS) && see(PEDAL_LIGHT));
         let kept = text();
-        assert!(kept.contains("\r\nunseen = abs_pulse, motorcycle_throttle, brake_free_travel, bicycle_pedals, motorcycle_strength, motorcycle_brake, motorcycle_abs_pulse, boat_throttle, boat_engine_buzz, gym_strength, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button, boat_light, healed_colour, light_priority_5, light_priority_6, lightning_colour, adrenaline_colour, death_colour, light_bar_brightness, storm_dark, plane_light, helicopter_light, throttle_r2_colour, throttle_l2_colour, beacon_colour, underwater_light, underwater_colour, underwater_swimming, underwater_boat, parachute_lines, parachute_jolt\r\n"), "{kept}");
+        assert!(kept.contains("\r\nunseen = abs_pulse, motorcycle_throttle, brake_free_travel, bicycle_pedals, motorcycle_strength, motorcycle_brake, motorcycle_abs_pulse, boat_throttle, boat_engine_buzz, gym_strength, plane_engine_buzz, helicopter_up, helicopter_down, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button, boat_light, healed_colour, light_priority_5, light_priority_6, lightning_colour, adrenaline_colour, death_colour, light_bar_brightness, storm_dark, plane_light, helicopter_light, throttle_r2_colour, throttle_l2_colour, beacon_colour, underwater_light, underwater_colour, underwater_swimming, underwater_boat, parachute_lines, parachute_jolt\r\n"), "{kept}");
         as_if_saved_and_loaded();
-        assert_eq!(now(), sorted(vec![GRIP, PEDALS, BIKE_STRENGTH, BIKE_BRAKE, BIKE_ABS, BOAT_GAS, GYM_STRENGTH, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT]));
+        assert_eq!(now(), sorted(vec![GRIP, PEDALS, BIKE_STRENGTH, BIKE_BRAKE, BIKE_ABS, BOAT_GAS, GYM_STRENGTH, PLANE_ENGINE, HELI_UP, HELI_DOWN, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT]));
         assert_eq!(marked(GAS), Some(Mark::Changed), "seen, still what it is");
         // Written by this version: only what it lists; unknown and unmarked keys are nothing.
         as_if_loaded(Some("version = 0.2.5\r\nunseen = throttle, brake, nonsense\r\n"));

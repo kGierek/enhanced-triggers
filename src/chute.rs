@@ -95,12 +95,16 @@ struct Told {
     /// The player's fall speed, every tenth of a second since the parachute began to open.
     speeds: Vec<i32>,
     done: bool,
+    /// Under the parachute: when it was last checked, and for each setting of the lines how long (ms) it
+    /// was active and how far L2 and R2 were pulled.
+    seen: u64,
+    had: [(u64, [u8; 2]); 4],
 }
 
 /// From the script, each frame.
 pub(crate) fn poll(api: &Api, driving: bool) {
     static CANOPY: Mutex<Canopy> = Mutex::new(Canopy::new());
-    static TOLD: Mutex<Told> = Mutex::new(Told { lines: 0, openings: 0, speeds: Vec::new(), done: false });
+    static TOLD: Mutex<Told> = Mutex::new(Told { lines: 0, openings: 0, speeds: Vec::new(), done: false, seen: 0, had: [(0, [0; 2]); 4] });
     let o = crate::settings::options();
     let mut canopy = CANOPY.lock().unwrap_or_else(|e| e.into_inner());
     if driving || o.chute == 0 && o.chute_jolt == 0 || !api.has(STATE) {
@@ -138,7 +142,20 @@ pub(crate) fn poll(api: &Api, driving: bool) {
         tracing::info!("parachute: it caught the air after {:.1} s, {speed:.0} m/s", since as f32 / 1000.0);
     }
     if up && !matches!(was, OPENS | OPEN) {
-        (told.speeds, told.done) = (Vec::new(), false);
+        (told.speeds, told.done, told.seen, told.had) = (Vec::new(), false, ms, Default::default());
+    }
+    if up {
+        // Not the pause menu's time.
+        let gone = ms.saturating_sub(std::mem::replace(&mut told.seen, ms)).min(500);
+        let (time, most) = &mut told.had[usize::from(o.chute.min(3))];
+        *time += gone;
+        for (most, pull) in most.iter_mut().zip(crate::pad::for_triggers().1) {
+            *most = pull.max(*most);
+        }
+    } else if matches!(was, OPENS | OPEN) && told.lines < 100 {
+        told.lines += 1;
+        let had = told.had.map(|(time, [l2, r2])| format!("{:.0} s, L2 {l2}, R2 {r2}", time as f32 / 1000.0));
+        tracing::info!("parachute: under it with the lines off: {}; light: {}; medium: {}; firm: {}", had[0], had[1], had[2], had[3]);
     }
     if up && !told.done && told.openings < 10 {
         while (told.speeds.len() as u64) * 100 <= since && told.speeds.len() < 26 {

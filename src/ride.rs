@@ -15,6 +15,8 @@ const ENTITY_MODEL: u64 = 0x6DEF_2C9A_2589_560C;
 /// Read only for the log for now: whether they tell what their names say.
 const IN_BURNOUT: u64 = 0x03F9_F3B7_C0AF_D657;
 const ON_ALL_WHEELS: u64 = 0xD69A_B11F_F2A2_EE6A;
+/// IS_ENTITY_IN_AIR (entity) -> bool: asked of a helicopter only.
+const IN_AIR: u64 = 0xB68D_FF49_7791_C813;
 const MAX_SPEED: u64 = 0x6EAD_60F4_01AD_0CBB;
 const ENGINE_HEALTH: u64 = 0xBC4D_DF7E_6F24_0053;
 /// (vehicle as 16 bytes: two cells, &capacity, &level): the litres in its tanks.
@@ -128,13 +130,15 @@ struct AirStart {
 }
 
 impl AirStart {
-    /// Whether it is still to start, with R2 pressed this far.
-    fn step(&mut self, at: u64, pull: u8, speed: f32) -> bool {
-        if self.waits && pull >= 230 {
+    /// Whether it is still to start, with R2 pressed this far. A lever goes to its end; a
+    /// switch is thrown past its click, and the rotor's buzz comes soon after it.
+    fn step(&mut self, at: u64, pull: u8, speed: f32, switch: bool) -> bool {
+        let (end, held) = if switch { (160, 300) } else { (230, 1500) };
+        if self.waits && pull >= end {
             self.pulled.get_or_insert(at);
         }
         // Over with the pull, or held for long; or it moves: it runs already.
-        let over = self.pulled.is_some_and(|from| pull < 40 || at.wrapping_sub(from) >= 1500);
+        let over = self.pulled.is_some_and(|from| pull < 40 || at.wrapping_sub(from) >= held);
         self.waits &= !over && !(speed > 3.0);
         self.waits
     }
@@ -154,6 +158,62 @@ pub(crate) fn burnout() -> bool {
 /// How long a landing's jolt lasts, and how long a flight must have been for one.
 const LANDING_MS: u64 = 160;
 const FLIGHT_MS: u64 = 500;
+
+/// A helicopter: 0 not known (or none), 1 on the ground, 2 in the air.
+static HELI: AtomicU8 = AtomicU8::new(0);
+
+/// A helicopter's take-off: R2 pulled on the ground, and until a moment after it has left it.
+struct Lift {
+    left_at: Option<u64>,
+    /// In the air since: for a moment only, it is no flight.
+    up_at: Option<u64>,
+    pulls: bool,
+    /// It has flown: who sets down with R2 pulled, or touches a roof, does not take off. Only
+    /// with R2 let go on the ground first.
+    flew: bool,
+}
+
+/// That moment (ms).
+const LIFTS: u64 = 2500;
+
+impl Lift {
+    /// `heli`: as [`HELI`]; R2 pulled a quarter of its way counts, with a gap.
+    fn step(&mut self, ms: u64, heli: u8, pull: u8) -> bool {
+        self.pulls = pull >= if self.pulls { 40 } else { 64 };
+        match heli {
+            1 => {
+                self.flew &= self.pulls;
+                (self.left_at, self.up_at) = ((!self.flew).then_some(ms), None);
+                self.pulls && !self.flew
+            }
+            2 => {
+                self.flew |= ms.saturating_sub(*self.up_at.get_or_insert(ms)) >= LIFTS;
+                self.pulls && self.left_at.is_some_and(|at| ms.saturating_sub(at) < LIFTS)
+            }
+            _ => {
+                (self.left_at, self.up_at, self.flew) = (None, None, false);
+                false
+            }
+        }
+    }
+}
+
+/// Whether a helicopter stands on the ground: the title's word (nothing: it does not say), but
+/// for what cannot be. In the air to the title, yet still (m/s) and on all its wheels, or
+/// skids: it stands. And none does at this speed: a native that fails says no to everything.
+fn stands(in_air: Option<bool>, wheels: Option<bool>, speed: f32) -> bool {
+    match in_air {
+        Some(false) => speed.is_nan() || speed < 8.0,
+        _ => wheels == Some(true) && speed < 1.0,
+    }
+}
+
+/// Whether the helicopter takes off now, with R2 pressed this far.
+pub(crate) fn lifts(pull: u8) -> bool {
+    static NOW: Mutex<Lift> = Mutex::new(Lift { left_at: None, up_at: None, pulls: false, flew: false });
+    // SAFETY: only reads the clock.
+    NOW.lock().unwrap_or_else(|e| e.into_inner()).step(unsafe { GetTickCount64() }, HELI.load(Relaxed), pull)
+}
 
 /// The vehicle off the ground (IS_VEHICLE_ON_ALL_WHEELS false; confirmed in game: 2 s
 /// over a ramp), and the time of landing after an actual flight.
@@ -387,7 +447,7 @@ static AIR_START: Mutex<AirStart> = Mutex::new(AirStart { waits: false, pulled: 
 
 pub(crate) fn air_start(pull: u8) -> bool {
     let at = unsafe { GetTickCount64() };
-    AIR_START.lock().unwrap_or_else(|e| e.into_inner()).step(at, pull, f32::from_bits(SPEED_NOW.load(Relaxed)))
+    AIR_START.lock().unwrap_or_else(|e| e.into_inner()).step(at, pull, f32::from_bits(SPEED_NOW.load(Relaxed)), switch())
 }
 
 fn has_start(kind: Option<Kind>, model: u64) -> bool {
@@ -847,6 +907,7 @@ pub(crate) fn poll(api: &Api, driving: bool) {
         last.vehicle = vehicle;
         KIND.store(0, Relaxed);
         JETSKI_NOW.store(false, Relaxed);
+        HELI.store(0, Relaxed);
         HULL.store(0, Relaxed);
         ROLLS.store(0, Relaxed);
         BURNOUT.store(false, Relaxed);
@@ -916,14 +977,60 @@ pub(crate) fn poll(api: &Api, driving: bool) {
     let _natives = crate::cost::Timed::start(crate::cost::Site::Natives);
     let ask = |id: u64| api.has(id).then(|| api.ask(id, &[a, b])[0]);
     BURNOUT.store(ask(IN_BURNOUT).is_some_and(|v| v & 0xFF != 0), Relaxed);
-    GROUND.store(if ask(ON_ALL_WHEELS).is_none_or(|v| v & 0xFF != 0) { 1 } else { 2 }, Relaxed);
+    let says = |id: u64| ask(id).map(|v| v & 0xFF != 0);
+    let wheels = says(ON_ALL_WHEELS);
+    GROUND.store(if wheels != Some(false) { 1 } else { 2 }, Relaxed);
     HEALTH.store(ask(ENGINE_HEALTH).map_or(f32::NAN, |v| f32::from_bits(v as u32)).to_bits(), Relaxed);
+    if kind() != Some(Kind::Helicopter) || crate::settings::options().plane_engine == 0 {
+        HELI.store(0, Relaxed);
+        return;
+    }
+    let in_air = says(IN_AIR);
+    let heli = if stands(in_air, wheels, speed) { 1 } else { 2 };
+    if heli != HELI.swap(heli, Relaxed) {
+        // One a second at most: what flickers tells nothing new.
+        static LINES: Mutex<(u8, u64)> = Mutex::new((0, 0));
+        let mut lines = LINES.lock().unwrap_or_else(|e| e.into_inner());
+        let ms = unsafe { GetTickCount64() };
+        if lines.0 < 60 && ms.saturating_sub(lines.1) >= 1000 {
+            *lines = (lines.0 + 1, ms);
+            let (at, r2) = (["", "on the ground", "in the air"][heli as usize], crate::pad::for_triggers().1[1]);
+            tracing::info!("helicopter: {at} (the game: in the air {in_air:?}, on all wheels {wheels:?}), {speed:.1} m/s, R2 {r2}");
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
 
     use super::*;
+
+    /// A helicopter: R2 on the ground, off it, higher, and down again.
+    #[test]
+    fn a_helicopter_takes_off_from_the_ground_only() {
+        let mut lift = Lift { left_at: None, up_at: None, pulls: false, flew: false };
+        let mut run = |steps: &[(u64, u8, u8)]| steps.iter().map(|&(ms, heli, pull)| lift.step(ms, heli, pull)).collect::<Vec<_>>();
+        assert_eq!(run(&[(0, 1, 0), (100, 1, 50), (200, 1, 70), (300, 1, 45), (400, 1, 30)]), [false, false, true, true, false], "R2 from a quarter on");
+        assert_eq!(run(&[(500, 1, 255), (1000, 2, 255), (2900, 2, 255), (3000, 2, 255), (9000, 2, 255)]), [true, true, true, false, false]);
+        assert_eq!(run(&[(20_000, 2, 200), (30_000, 1, 0), (31_000, 1, 200)]), [false, false, true], "again after a landing");
+        assert_eq!(run(&[(40_000, 0, 255), (41_000, 2, 255)]), [false, false], "got into in the air, or not known");
+        assert_eq!(run(&[(44_000, 2, 200), (45_000, 1, 200), (46_000, 1, 100), (47_000, 1, 0), (48_000, 1, 200)]), [false, false, false, false, true], "set down with R2 pulled");
+        assert_eq!(run(&[(49_000, 2, 200), (52_000, 2, 200), (53_000, 1, 200), (53_100, 2, 200)]), [true, false, false, false], "a roof touched");
+        assert_eq!(run(&[(60_000, 1, 0), (61_000, 1, 200), (61_500, 2, 200), (62_000, 1, 200), (62_500, 2, 200)]), [false, true, true, true, true], "a hop");
+        assert_eq!(run(&[(70_000, 0, 200), (71_000, 2, 200), (71_200, 1, 200), (72_000, 2, 200)]), [false, false, true, true], "just got into, R2 held, and it settles");
+        assert_eq!(run(&[(80_000, 0, 200), (81_000, 2, 200), (84_000, 2, 200), (85_000, 1, 200)]), [false; 4], "got into in the air, set down with R2 pulled");
+    }
+
+    #[test]
+    fn a_helicopter_on_the_ground() {
+        let yes = Some(true);
+        for (in_air, wheels, speed) in [(Some(false), None, 0.0), (Some(false), Some(false), 3.0), (Some(false), yes, f32::NAN), (yes, yes, 0.2), (None, yes, 0.2)] {
+            assert!(stands(in_air, wheels, speed), "{in_air:?} {wheels:?} {speed}");
+        }
+        for (in_air, wheels, speed) in [(yes, Some(false), 0.0), (yes, None, 0.0), (yes, yes, 3.0), (yes, yes, f32::NAN), (None, None, 0.0), (Some(false), yes, 20.0)] {
+            assert!(!stands(in_air, wheels, speed), "{in_air:?} {wheels:?} {speed}");
+        }
+    }
 
     /// A bicycle: from the first push to 30 km/h, up a hill, and to a stop.
     #[test]
@@ -1092,13 +1199,17 @@ mod tests {
 
     #[test]
     fn the_first_pull_starts_a_plane() {
-        let run = |steps: &[(u64, u8, f32)]| {
+        let of = |switch: bool, steps: &[(u64, u8, f32)]| {
             let mut a = AirStart { waits: true, pulled: None };
-            steps.iter().map(|&(at, pull, speed)| a.step(at, pull, speed)).collect::<Vec<_>>()
+            steps.iter().map(|&(at, pull, speed)| a.step(at, pull, speed, switch)).collect::<Vec<_>>()
         };
+        let run = |steps: &[_]| of(false, steps);
         assert_eq!(run(&[(0, 0, 0.0), (900, 120, 0.0), (1000, 20, 0.0), (2000, 255, 0.0), (2400, 200, 0.0), (2500, 10, 0.0), (3000, 255, 0.0)]), [true, true, true, true, true, false, false]);
         assert_eq!(run(&[(0, 255, f32::NAN), (1400, 255, 0.5), (1500, 255, 0.5)]), [true, true, false], "held");
         assert_eq!(run(&[(0, 0, 20.0), (10, 0, 0.0)]), [false; 2], "in the air");
+        // A switch: past its click, wherever R2 then stays.
+        assert_eq!(of(true, &[(0, 0, 0.0), (900, 120, 0.0), (1000, 170, 0.0), (1200, 170, 0.0), (1300, 170, 0.0)]), [true, true, true, true, false]);
+        assert_eq!(of(true, &[(0, 200, 0.0), (100, 10, 0.0), (200, 255, 0.0)]), [true, false, false]);
     }
 
     #[test]

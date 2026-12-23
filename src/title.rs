@@ -479,7 +479,7 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
         limit: in_vehicle && engine.1,
         landed: in_vehicle && air.1,
         abs: in_vehicle && matches!(kind, Kind::Other | Kind::Motorcycle) && crate::abs::on(),
-        launch: hard && pulls_away,
+        launch: hard && pulls_away || in_vehicle && kind == Kind::Helicopter && crate::ride::lifts(pulls[1]),
         // Backwards only a fast car: there the wheels spin.
         launch_back: back && pulls_away && kind == Kind::Other && fast,
         rev_limit: car && rev.0,

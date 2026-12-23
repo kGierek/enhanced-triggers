@@ -233,6 +233,10 @@ pub(crate) const LATER: &[&str] = &[
     "Bicycle: R2 resistance",
     "light once it rolls",
     "The pedals. Light once it rolls: heavier as you set off, lighter the faster you go.",
+    "Plane: the engine at full throttle, until it is fast. Helicopter: the rotor, until just after it leaves the ground.",
+    "How heavy the weights and the kettlebell feel. Off: no resistance, only the buzzes and jolts below.",
+    "The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas.",
+    "Where the notch is on the grip. As cars: as set under Cars > Gas.",
 ];
 
 #[cfg(test)]

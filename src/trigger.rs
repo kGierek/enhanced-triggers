@@ -433,7 +433,8 @@ impl Default for Options {
             chute: 1,
             chute_jolt: 2,
             levers: 1,
-            heli: [2; 2],
+            // Light by default since 0.2.5.
+            heli: [1; 2],
             notch: 0,
             notch_zone: 7,
             reverse_notch: 0,
@@ -463,8 +464,8 @@ impl Default for Options {
             air_start: true,
             gym: 2,
             kettlebell: true,
-            // Medium by default since 0.2.5.
-            gym_strength: Intensity::Medium,
+            // Off by default since 0.2.5: the shake and jolt effects are present without it.
+            gym_strength: Intensity::Off,
             gym_buzz: 2,
             gym_hit: 2,
             gym_legs: true,
@@ -526,13 +527,29 @@ pub(crate) const LANDING: Trigger = Trigger::MultiVibration {
 
 /// Parachute line being pulled down: slight slack, then continuously increasing resistance.
 pub(crate) fn line(level: u8) -> Option<Trigger> {
+    // Widely spaced values: 1-3, 1-5 and 2-7 were not distinguishable in game.
     let (start_strength, end_strength) = match level {
         0 => return None,
         1 => (1, 3),
-        2 => (1, 5),
-        _ => (2, 7),
+        2 => (2, 6),
+        _ => (4, 8),
     };
     Some(Trigger::Slope { start: 2, end: 9, start_strength, end_strength })
+}
+
+/// [`Options::plane_engine`] in a helicopter that takes off: its rotor, slower and rougher than
+/// a plane's engine. 1 light, 2 normal, 3 strong.
+pub(crate) fn rotor(level: u8) -> Trigger {
+    let a = [0, 2, 4, 6][usize::from(level.min(3))];
+    Trigger::MultiVibration { frequency: 14, amplitudes: [0, 0, a, a, a, a, a, a, a, a] }
+}
+
+/// In a plane: its engine at full throttle. It begins at 80% of the pull and holds down to 70%
+/// ([`crate::ride::launch`]): there each level has to be another one, and 1 of 8 (light, until
+/// 0.2.4) is nothing at all to the finger.
+pub(crate) fn take_off(level: u8) -> Trigger {
+    let a = [0, 2, 3, 5][usize::from(level.min(3))];
+    Trigger::MultiVibration { frequency: 22, amplitudes: [0, 0, 0, 0, 0, 0, a, a, a, a] }
 }
 
 /// The canopy catches the air: a tug at both lines, 1 light to 3 strong.

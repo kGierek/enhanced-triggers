@@ -226,6 +226,9 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         if set.tremble && options.gym_buzz > 0 {
             return [Some(t::encode(t::buzz(t::TREMBLE, options.gym_buzz))); 2];
         }
+        if options.gym_strength == t::Intensity::Off {
+            return [Some(FREE); 2];
+        }
         let effect = match set.kind {
             crate::gym::Kind::Kettlebell if options.kettlebell => crate::gym::growing(set),
             crate::gym::Kind::Kettlebell => Trigger::Off,
@@ -284,7 +287,7 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         if now.air_start && options.air_start && raw[1] == Some(levers[1]) {
             raw[1] = Some(t::encode(if now.switch { t::START_SWITCH } else { t::START_PLANE }));
         } else if now.launch && options.plane_engine > 0 && raw[1] == Some(levers[1]) {
-            raw[1] = Some(t::encode(t::buzz(t::BOAT_ENGINE, options.plane_engine)));
+            raw[1] = Some(t::encode(if now.kind == Kind::Plane { t::take_off(options.plane_engine) } else { t::rotor(options.plane_engine) }));
         }
     } else if now.in_vehicle && now.kind == Kind::Bicycle {
         // Pedals push back a little; the brake is a light lever, not while it
@@ -1047,16 +1050,31 @@ mod tests {
         for titles in [[None; 2], [Some(Trigger::Off); 2], [Some(BRAKE), Some(NOTCH)]] {
             assert_eq!(get(&Now { titles, ..plane }, o), [lever(1); 2]);
         }
-        assert_eq!(get(&Now { kind: Kind::Helicopter, ..plane }, o), [lever(2); 2]);
+        assert_eq!(get(&Now { kind: Kind::Helicopter, ..plane }, o), [lever(1); 2], "light since 0.2.5");
         assert_eq!(get(&Now { kind: Kind::Helicopter, ..plane }, Options { heli: [1, 3], levers: 0, ..o }), [lever(1), lever(3)]);
         assert_eq!(get(&plane, Options { levers: 0, ..o }), [Some(FREE); 2]);
         let takes_off = Now { launch: true, slow: true, ..plane };
         let [l2, r2] = get(&takes_off, o);
-        assert!(l2 == lever(1) && r2 == Some(t::encode(t::BOAT_ENGINE)));
+        assert!(l2 == lever(1) && r2 == Some(t::encode(t::take_off(2))));
         assert_eq!(get(&takes_off, Options { plane_engine: 0, ..o }), [lever(1); 2]);
+        // A helicopter's rotor, rougher. Wherever they play (a plane's from 70% of the pull, a
+        // helicopter's from a quarter) each level is felt, and is another one than the next.
+        let heli = Now { kind: Kind::Helicopter, ..takes_off };
+        for (now, from) in [(takes_off, 7), (heli, 2)] {
+            for zone in from..10 {
+                let [light, normal, strong] = [1, 2, 3].map(|plane_engine| {
+                    let b = get(&now, Options { plane_engine, ..o })[1].unwrap();
+                    assert!(b[0] == 0x26 && u16::from_le_bytes([b[1], b[2]]) >> zone & 1 == 1, "{b:?}");
+                    (u32::from_le_bytes([b[3], b[4], b[5], b[6]]) >> (3 * zone) & 7) + 1
+                });
+                assert!(2 <= light && light < normal && normal < strong, "zone {zone}: {light} {normal} {strong}");
+            }
+        }
+        assert_eq!(get(&heli, o), [lever(1), Some(t::encode(t::rotor(2)))]);
+        assert_eq!(get(&heli, Options { plane_engine: 0, ..o }), [lever(1); 2]);
         let starts = Now { air_start: true, ..takes_off };
         assert_eq!(get(&starts, o), [lever(1), Some(t::encode(t::START_PLANE))]);
-        assert_eq!(get(&Now { kind: Kind::Helicopter, switch: true, ..starts }, o), [lever(2), Some(t::encode(t::START_SWITCH))]);
+        assert_eq!(get(&Now { kind: Kind::Helicopter, switch: true, ..starts }, o), [lever(1), Some(t::encode(t::START_SWITCH))]);
         assert_eq!(get(&starts, Options { air_start: false, ..o }), get(&takes_off, o));
         let gun = Now { titles: [Some(Trigger::Off), Some(Trigger::Weapon { start: 2, end: 6, strength: 3 })], ..plane };
         assert_ne!(get(&gun, o)[1], lever(1), "a weapon's own");
@@ -1134,11 +1152,14 @@ mod tests {
         let lines = [1, 2, 3].map(|chute| get(hangs, Options { chute, ..o }));
         assert_eq!(get(hangs, o), lines[0], "light by default");
         let force = |b: Bytes, zone: usize| if u16::from_le_bytes([b[1], b[2]]) >> zone & 1 == 0 { 0 } else { (u32::from_le_bytes([b[3], b[4], b[5], b[6]]) >> (3 * zone) & 7) + 1 };
-        for (line, end) in lines.iter().zip([3, 5, 7]) {
+        for (line, end) in lines.iter().zip([3, 6, 8]) {
             let b = line[0].unwrap();
             assert_eq!((line[0], b[0], force(b, 0), force(b, 1), force(b, 9)), (line[1], 0x21, 0, 0, end), "both alike, a little slack first");
             assert!((2..9).all(|z| force(b, z) <= force(b, z + 1)));
         }
+        // From the first zone on each is another one, by halfway by two of eight.
+        let at = |i: usize, zone| force(lines[i][0].unwrap(), zone);
+        assert!((2..10).all(|z| at(0, z) < at(1, z) && at(1, z) < at(2, z)) && (5..10).all(|z| at(0, z) + 2 <= at(1, z) && at(1, z) + 2 <= at(2, z)), "{lines:?}");
         let jolts = [0, 1, 2, 3].map(|chute_jolt| get(Now { opens: true, ..hangs }, Options { chute_jolt, ..o }));
         assert_eq!((jolts[0], jolts[2]), (lines[0], [Some(t::encode(t::canopy(2))); 2]));
         assert!(jolts[1] != jolts[2] && jolts[2] != jolts[3] && jolts[1][0].unwrap()[0] == 0x26);
@@ -1219,7 +1240,14 @@ mod tests {
         let o = Options { gym_strength: t::Intensity::Strong, ..Options::default() };
         let hard = Lifting { kind: K::Lift, level: 12, height: 0, struggle: false, tremble: false, gives_way: 0 };
         assert_eq!(get(K::Lift, 0, o), [Some(t::encode(title)); 2], "starts as the title's");
-        assert_eq!(Options::default().gym_strength, t::Intensity::Medium, "a third lighter since 0.2.5");
+        // Off by default: free, but for the shakes and jolts.
+        let off = Options::default();
+        for kind in [K::Lift, K::Kettlebell] {
+            assert_eq!(get(kind, 12, off), [Some(FREE); 2]);
+            assert_eq!(get(kind, 12, Options { gym: 1, ..off }), [Some(FREE); 2]);
+            let tired = Now { titles: [Some(title); 2], gym: Some(Lifting { kind, level: 12, height: 1, struggle: true, tremble: false, gives_way: 0 }), ..Now::default() };
+            assert_eq!(wanted(&tired, Style::Enhanced, off), wanted(&tired, Style::Enhanced, o));
+        }
         assert_eq!(get(K::Lift, 12, o), [Some(t::encode(growing(hard))); 2]);
         assert_eq!(get(K::Lift, 12, Options { gym: 1, ..o }), [Some(t::encode(title)); 2]);
         assert_eq!(get(K::Lift, 12, Options { gym: 0, ..o }), [Some(FREE); 2]);

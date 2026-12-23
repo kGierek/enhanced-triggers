@@ -24,8 +24,11 @@ const LIST: usize = 0x98;
 /// In a wheel: what of it moves, and its radius (m).
 const STATE: usize = 0x1188;
 const RADIUS: usize = 0x1290;
-/// In that: how fast it turns (radians a second).
+/// In that: how fast it turns (radians a second), and what the brake took off that in the
+/// title's last step. The second only for the log: whether the title eases a full brake
+/// itself, as an ABS of its own would, in cars and on motorcycles.
 const TURNS: usize = 0x14;
+const TAKES: usize = 0x10;
 /// More than this no vehicle has.
 const MOST: usize = 12;
 
@@ -52,10 +55,11 @@ struct Rig {
     read_at: u64,
     wheels: Vec<Wheel>,
     speeds: Vec<f32>,
+    takes: Vec<f32>,
     told: u32,
 }
 
-static RIG: Mutex<Rig> = Mutex::new(Rig { vehicle: 0, found_at: 0, read_at: 0, wheels: Vec::new(), speeds: Vec::new(), told: 0 });
+static RIG: Mutex<Rig> = Mutex::new(Rig { vehicle: 0, found_at: 0, read_at: 0, wheels: Vec::new(), speeds: Vec::new(), takes: Vec::new(), told: 0 });
 /// The title, once its bytes are the ones expected (0: not read here).
 static BASE: AtomicUsize = AtomicUsize::new(0);
 
@@ -118,15 +122,15 @@ pub(crate) fn poll(vehicle: usize) {
         }
         (rig.vehicle, rig.found_at, rig.wheels) = (vehicle, now, list.unwrap_or_default());
     }
-    let speeds = rig.wheels.iter().map(|w| read::<f32>(w.state + TURNS).filter(|t| t.abs() < 2000.0).map_or(f32::NAN, |t| t.abs() * w.radius)).collect();
-    (rig.speeds, rig.read_at) = (speeds, now);
+    let all = |what: usize| rig.wheels.iter().map(|w| read::<f32>(w.state + what).filter(|t| t.abs() < 2000.0).map_or(f32::NAN, |t| t.abs() * w.radius)).collect();
+    (rig.speeds, rig.takes, rig.read_at) = (all(TURNS), all(TAKES), now);
 }
 
 /// Not in a vehicle, or not asked for.
 pub(crate) fn clear() {
     let mut rig = RIG.lock().unwrap_or_else(|e| e.into_inner());
     if rig.vehicle != 0 {
-        (rig.vehicle, rig.wheels, rig.speeds) = (0, Vec::new(), Vec::new());
+        (rig.vehicle, rig.wheels, rig.speeds, rig.takes) = (0, Vec::new(), Vec::new(), Vec::new());
     }
     ON.store(false, Relaxed);
 }
@@ -139,6 +143,7 @@ struct Look<'a> {
     /// How fast it goes along itself (m/s, either way), and each wheel at its tread.
     along: f32,
     wheels: &'a [f32],
+    takes: &'a [f32],
     hand: bool,
 }
 
@@ -165,6 +170,8 @@ struct Braking {
     /// The most it slowed (m/s²), and the most each wheel was slower than the car (percent).
     slowed: f32,
     slips: [f32; MOST],
+    /// With L2 at its end, all that each turning wheel's brake took off it in a step.
+    takes: [Vec<f32>; MOST],
     count: usize,
     pulsed: u64,
     seen: u64,
@@ -201,7 +208,7 @@ impl Brakes {
 
     /// Whether the pedal pulses now.
     fn step(&mut self, look: Look) -> bool {
-        let Look { ms, l2, along, wheels, hand } = look;
+        let Look { ms, l2, along, wheels, hand, .. } = look;
         let slows = self.slows(ms, along);
         // Without the brakes each wheel rolls as fast as the car (a driven one may spin): one
         // that does not is broken off, or not what is read here.
@@ -241,7 +248,7 @@ impl Brakes {
 
     /// For the log: a line for each braking, once it is over.
     fn write_down(&mut self, look: Look, slows: f32, slips: &[f32; MOST], by: &'static str) {
-        let Look { ms, l2, along, wheels, .. } = look;
+        let Look { ms, l2, along, wheels, takes, .. } = look;
         if self.now.is_none() && l2 >= PRESSED[0] && along >= FAST[0] {
             self.now = Some(Braking { since: ms, from: along, count: wheels.len().min(MOST), seen: ms, ..Braking::default() });
         }
@@ -253,6 +260,11 @@ impl Brakes {
         for (most, s) in b.slips.iter_mut().zip(slips) {
             *most = most.max(*s);
         }
+        if l2 >= 230 && along >= FAST[0] {
+            for ((all, &v), _) in b.takes.iter_mut().zip(takes).zip(slips).filter(|((all, v), slip)| all.len() < 400 && v.is_finite() && **slip < 0.9) {
+                all.push(v);
+            }
+        }
         if self.on {
             b.pulsed += ms.saturating_sub(b.seen);
         }
@@ -261,7 +273,7 @@ impl Brakes {
         }
         b.seen = ms;
         if l2 < LET_GO || along < 1.0 {
-            let b = self.now.take().unwrap_or_default();
+            let mut b = self.now.take().unwrap_or_default();
             static LINES: AtomicU32 = AtomicU32::new(0);
             if ms.saturating_sub(b.since) >= 200 && LINES.fetch_add(1, Relaxed) < 200 {
                 let slips: Vec<_> = b.slips[..b.count].iter().map(|s| (s * 100.0).round() as i32).collect();
@@ -270,6 +282,14 @@ impl Brakes {
                     b.from * 3.6, along * 3.6, ms.saturating_sub(b.since) as f32 / 1000.0, b.l2, b.slowed, b.pulsed as f32 / 1000.0,
                     if b.by.is_empty() { "" } else { ", begun by " }, b.by
                 );
+                if b.takes[0].len() >= 20 {
+                    let of = |all: &mut Vec<f32>| {
+                        all.sort_by(f32::total_cmp);
+                        [0, 10, 50, 90, 100].map(|p| all.get((all.len().saturating_sub(1)) * p / 100).copied().unwrap_or(f32::NAN))
+                    };
+                    let takes: Vec<_> = b.takes[..b.count].iter_mut().map(of).collect();
+                    tracing::info!("brakes: with L2 at its end each wheel's own took (m/s a step; least, 10%, half, 90%, most of the looks) {takes:.2?}");
+                }
             }
         }
     }
@@ -299,9 +319,9 @@ pub(crate) fn step(api: &Api, vehicle: [u64; 2], along: f32, fresh: bool) {
     }
     let ms = ticks();
     let hand = api.has(HANDBRAKE) && api.ask(HANDBRAKE, &vehicle)[0] & 0xFF != 0;
-    let wheels = {
+    let (wheels, takes) = {
         let rig = RIG.lock().unwrap_or_else(|e| e.into_inner());
-        if ms.saturating_sub(rig.read_at) < 100 { rig.speeds.clone() } else { Vec::new() }
+        if ms.saturating_sub(rig.read_at) < 100 { (rig.speeds.clone(), rig.takes.clone()) } else { Default::default() }
     };
     let l2 = crate::pad::for_triggers().1[0];
     let mut slot = BRAKES.lock().unwrap_or_else(|e| e.into_inner());
@@ -309,7 +329,7 @@ pub(crate) fn step(api: &Api, vehicle: [u64; 2], along: f32, fresh: bool) {
     if fresh {
         brakes.another();
     }
-    ON.store(brakes.step(Look { ms, l2, along: along.abs(), wheels: &wheels, hand }), Relaxed);
+    ON.store(brakes.step(Look { ms, l2, along: along.abs(), wheels: &wheels, takes: &takes, hand }), Relaxed);
     STEPPED_AT.store(ms, Relaxed);
 }
 
@@ -322,7 +342,7 @@ mod tests {
     fn drive(b: &mut Brakes, from: u64, to: u64, car: impl Fn(f32) -> (f32, [f32; 4], u8, bool)) -> Vec<u64> {
         (from..to).step_by(16).filter(|&ms| {
             let (along, wheels, l2, hand) = car((ms - from) as f32 / 1000.0);
-            b.step(Look { ms, l2, along, wheels: &wheels, hand })
+            b.step(Look { ms, l2, along, wheels: &wheels, takes: &wheels, hand })
         }).collect()
     }
 
@@ -367,7 +387,7 @@ mod tests {
             let mut b = Brakes::default();
             (1000..3000).step_by(16).filter(|&ms| {
                 let v = (30.0 - by * (ms - 1000) as f32 / 1000.0).max(0.0);
-                b.step(Look { ms, l2, along: v, wheels: &[], hand: false })
+                b.step(Look { ms, l2, along: v, wheels: &[], takes: &[], hand: false })
             }).count()
         };
         assert!(run(11.0, 255) > 60 && run(8.0, 255) == 0, "1 g, not less");
