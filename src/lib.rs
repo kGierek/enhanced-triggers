@@ -195,7 +195,7 @@ fn start(api: &vh::Api) {
     api.notify(&format!(
         "Enhanced Triggers{}   {}",
         if problem.is_some() { format!(": {}", lang::tr("NOT running")) } else { String::new() },
-        lang::fill("Menu: {} or {}", &[&inputs::key().0, &inputs::pad().0]),
+        menu::opened_by(),
     ));
     update::start();
 }

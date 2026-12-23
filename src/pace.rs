@@ -9,7 +9,7 @@ use crate::vh::Api;
 
 /// Milliseconds of the game's time, slowed with it; and of the frames, not slowed. Both
 /// leave out what a very long frame has too much, so a low frame rate is no slow motion.
-const TIMER: u64 = 0x582C_0998_B098_1713;
+pub(crate) const TIMER: u64 = 0x582C_0998_B098_1713;
 const UNSCALED: u64 = 0xDEFC_528D_B7C4_73AB;
 
 /// In percent.

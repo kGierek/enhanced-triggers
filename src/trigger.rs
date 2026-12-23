@@ -286,9 +286,10 @@ pub(crate) struct Options {
     /// A car's brake (L2): 0 off, 1 light, 2 medium, 3 firm; and a two-wheeler's.
     pub brake: u8,
     pub bike_brake: u8,
-    /// How many zones more of a car's L2 are free before the brake pushes back (0 to 3): the
-    /// first two always are.
+    /// How many zones more of L2 are free before the brake pushes back (0 to 3), a car's and a
+    /// motorcycle's: the first two always are.
     pub brake_from: u8,
+    pub bike_brake_from: u8,
     /// L2 pulses while a wheel is about to lock ([`abs`]), a car's and a motorcycle's: 0 off,
     /// 1 light, 2 normal, 3 strong.
     pub abs: u8,
@@ -373,8 +374,10 @@ pub(crate) struct Options {
     /// motorcycles, 0 off, 1-3 as [`buzz`].
     pub rev_limit: u8,
     pub bike_rev_limit: u8,
-    /// The inflatables paddled with R2 held: its throb, 0 off, 2-3 as [`buzz`] (as the pump's).
-    pub paddle: u8,
+    /// The kayak and the inflatables, paddled by hand: 0 as the title has them, 1-4 a
+    /// resistance on both ([`paddle`]); the inflatables also 5-6, R2 throbs while it is held.
+    pub kayak: u8,
+    pub inflatable: u8,
     pub landing: u8,
     pub plane_engine: u8,
     pub air_start: bool,
@@ -411,6 +414,7 @@ impl Default for Options {
             // Light by default since 0.2.5.
             bike_brake: 1,
             brake_from: 0,
+            bike_brake_from: 0,
             // Light: takes the place of the vibration at the end of the brake travel.
             abs: 1,
             bike_abs: 1,
@@ -458,14 +462,16 @@ impl Default for Options {
             limit: 0,
             rev_limit: 2,
             bike_rev_limit: 2,
-            paddle: 2,
+            // Both light from half of the travel.
+            kayak: 1,
+            inflatable: 1,
             landing: 2,
             plane_engine: 2,
             air_start: true,
             gym: 2,
             kettlebell: true,
-            // Off by default since 0.2.5: the shake and jolt effects are present without it.
-            gym_strength: Intensity::Off,
+            // Medium by default since 0.2.5; previously at maximum strength.
+            gym_strength: Intensity::Medium,
             gym_buzz: 2,
             gym_hit: 2,
             gym_legs: true,
@@ -519,11 +525,11 @@ pub(crate) const COUGH: Trigger = Trigger::MultiVibration {
     amplitudes: [5; 10],
 };
 
-/// Coming down from a jump: one short, heavy thump.
-pub(crate) const LANDING: Trigger = Trigger::MultiVibration {
-    frequency: 9,
-    amplitudes: [4; 10],
-};
+/// Coming down from a jump: one short, heavy thump, 1 light to 3 strong. Light is 3 of 8, as
+/// the other short knocks' (a gear change, the kickdown): 2 is little for so short a time.
+pub(crate) fn landing(level: u8) -> Trigger {
+    Trigger::MultiVibration { frequency: 9, amplitudes: [[0, 3, 4, 8][usize::from(level.min(3))]; 10] }
+}
 
 /// Parachute line being pulled down: slight slack, then continuously increasing resistance.
 pub(crate) fn line(level: u8) -> Option<Trigger> {
@@ -568,6 +574,17 @@ pub(crate) fn lever(level: u8) -> Trigger {
 /// The tank is full: the nozzle shuts off with a knock. 1 light, 2 medium, 3 firm.
 pub(crate) fn shut_off(level: u8) -> Trigger {
     Trigger::MultiVibration { frequency: 10, amplitudes: [[0, 4, 6, 8][usize::from(level.min(3))]; 10] }
+}
+
+/// Water resistance against a paddle or the player's hands: 1 light from half of the travel,
+/// 2 light, 3 medium, 4 firm.
+pub(crate) fn paddle(level: u8) -> Trigger {
+    match level {
+        0 => Trigger::Off,
+        1 => FROM_HALF,
+        // Two apart: single steps are hard to tell.
+        _ => Trigger::Feedback { position: 1, strength: [1, 3, 5][usize::from(level.min(4) - 2)] },
+    }
 }
 
 /// Paddling an inflatable by hand: a softer and slower pulsing vibration than the pump's, active
@@ -714,33 +731,19 @@ pub(crate) const EMPTY: Trigger = Trigger::Weapon {
     strength: 2,
 };
 
-/// The PS5 speed limiter's notch on a car's R2: one bump at about 70%, as
-/// VODKA's PS5 parity sends it. With the throttle's resistance, a firmer bump.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const LIMIT_NOTCH: Trigger = Trigger::MultiFeedback([0, 0, 0, 0, 0, 0, 0, 1, 0, 0]);
-
-/// The notch as [`Options::notch`] and [`Options::notch_zone`] ask, on a free
-/// R2 or on the pedal's resistance (`None`: no notch).
-pub(crate) fn limit_notch(options: Options, pedal: bool) -> Option<Trigger> {
-    let firm = usize::from(options.notch.checked_sub(1)?.min(1));
+/// Speed limiter notch as configured by [`Options::notch`] and [`Options::notch_zone`] (`None`: no
+/// notch): a single bump in the travel, 2 or 4 of 8 above the pedal's or the grip's own `spring`.
+/// The PS5 notch is 1 of 8 alone at 70%, which was not perceptible in game. Must not be scaled by a
+/// strength afterwards: the step would be lost.
+pub(crate) fn notch(spring: Option<Trigger>, options: Options) -> Option<Trigger> {
+    let step = [2, 4][usize::from(options.notch.checked_sub(1)?.min(1))];
     let mut zones = [0u8; 10];
-    if pedal {
-        zones.iter_mut().skip(usize::from(pedal_from(options))).for_each(|z| *z = 1);
+    let mut under = 0;
+    if let Some(Trigger::Feedback { position, strength }) = spring {
+        zones.iter_mut().skip(usize::from(position)).for_each(|z| *z = strength);
+        under = strength;
     }
-    zones[usize::from(options.notch_zone.clamp(3, 9))] = if pedal { [3, 5] } else { [1, 3] }[firm];
-    Some(Trigger::MultiFeedback(zones))
-}
-
-/// The notch on a motorcycle's throttle grip: the grip's own spring kept, the bump a
-/// good step above it so it is felt through it. As the grip not to be scaled afterwards:
-/// the step would be gone.
-pub(crate) fn grip_notch(grip: Option<Trigger>, options: Options) -> Option<Trigger> {
-    let firm = usize::from(options.notch.checked_sub(1)?.min(1));
-    let Some(Trigger::Feedback { position, strength }) = grip else { return limit_notch(options, false) };
-    let mut zones = [0u8; 10];
-    zones.iter_mut().skip(usize::from(position)).for_each(|z| *z = strength);
-    let at = usize::from(options.notch_zone.clamp(3, 9));
-    zones[at] = (strength + [2, 4][firm]).min(8);
+    zones[usize::from(options.notch_zone.clamp(3, 9))] = (under + step).min(8);
     Some(Trigger::MultiFeedback(zones))
 }
 
@@ -782,19 +785,22 @@ pub(crate) fn pedal_from(options: Options) -> u8 {
     if options.throttle >= 2 { 5 } else { 0 }
 }
 
-/// `effect` (a buzz) as strong as an option asks: 1 light, 2 as it is, 3 strong.
+/// `effect` (a vibration) at the strength configured by an option: 1 light, 2 unchanged, 3 strong. Light is
+/// half of it, but at least 2 of 8: a strength of 1, used until 0.2.4, was not perceptible (pump, pull-ups).
+/// Where half is barely below normal, the vibration is also slower, so that it remains a distinct effect.
 pub(crate) fn buzz(effect: Trigger, level: u8) -> Trigger {
-    match effect {
-        Trigger::MultiVibration { frequency, amplitudes } => Trigger::MultiVibration {
-            frequency,
-            amplitudes: amplitudes.map(|a| match level {
-                0 => 0,
-                1 => a.min(1),
-                2 => a,
-                _ => (a * 2).min(8),
-            }),
-        },
-        other => other,
+    let Trigger::MultiVibration { frequency, amplitudes } = effect else { return effect };
+    let half = |a: u8| a.div_ceil(2).max(a.min(2));
+    let most = amplitudes.into_iter().max().unwrap_or(0);
+    let alike = level == 1 && most < half(most) + 2;
+    Trigger::MultiVibration {
+        frequency: if alike { (u16::from(frequency) * 2 / 3) as u8 } else { frequency },
+        amplitudes: amplitudes.map(|a| match level {
+            0 => 0,
+            1 => half(a),
+            2 => a,
+            _ => (a * 2).min(8),
+        }),
     }
 }
 
@@ -1265,12 +1271,13 @@ mod tests {
         assert_eq!(enhance_on(notch, false, 0, Options { throttle: 0, ..o }), Trigger::Off);
         // From half: the first half free, under the limiter's notch too.
         let half = Options { throttle: 2, ..o };
+        let notch_of = |o| super::notch(throttle(o), o);
         assert_eq!(throttle(half), Some(Trigger::Feedback { position: 5, strength: 1 }));
         assert_eq!(
-            limit_notch(Options { notch: 1, notch_zone: 7, ..half }, true),
+            notch_of(Options { notch: 1, notch_zone: 7, ..half }),
             Some(Trigger::MultiFeedback([0, 0, 0, 0, 0, 1, 1, 3, 1, 1]))
         );
-        assert_eq!(limit_notch(Options { notch: 1, notch_zone: 7, ..o }, true), Some(Trigger::MultiFeedback([1, 1, 1, 1, 1, 1, 1, 3, 1, 1])));
+        assert_eq!(notch_of(Options { notch: 1, notch_zone: 7, ..o }), Some(Trigger::MultiFeedback([1, 1, 1, 1, 1, 1, 1, 3, 1, 1])));
         assert_eq!(Style::parse(Some("off")), Style::Off);
         let pedal = encode(THROTTLE);
         assert_eq!(pedal[0], 0x21);

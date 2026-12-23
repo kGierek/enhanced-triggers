@@ -7,12 +7,13 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
+use crate::trigger::group;
 use crate::vh::Api;
 
 pub(crate) const PLAYER_PED_ID: u64 = 0x6471_F11F_F69D_8A77;
 /// The player fires a round this frame (YFTX04's: 0x32F80E5ECB9E97D7).
 const IS_PED_SHOOTING: u64 = 0x32F8_0E5E_CB9E_97D7;
-/// When the K17 last fired (ms).
+/// When an automatic weapon last fired (ms).
 static FIRED_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// The player is loading (as last read): a speargun's band pulled back.
@@ -42,18 +43,131 @@ pub(crate) fn nothing_left(at: u64) -> Option<bool> {
     (at.wrapping_sub(READ_AT.load(Relaxed)) < 500).then(|| NOTHING.load(Relaxed))
 }
 
+/// The weapons that fire on while R2 is held, and the rounds a second of each at 60 frames a
+/// second (YFTX04's list and measurements).
+const AUTOMATIC: [(u32, u8); 17] = [
+    (0x58A6_DAA2, 15), // Klose K17 MCD
+    (0x241C_85A2, 16), // Wortham W-10
+    (0x78F7_8BAD, 12), // AdB PD-90
+    (0x5EA6_E528, 15), // BZI Vatra
+    (0x42A2_194A, 15), // Schlamm DW-9
+    (0x817F_229B, 14), // Zhang Wu Type 9
+    (0x6231_5124, 4),  // Kozlov KVGA-12
+    (0x298D_4E30, 10), // Duke 556
+    (0x01B4_2DD9, 10), // Kozlov Hind
+    (0x5DD5_E66D, 10), // Kozlov KZ-59
+    (0xD20C_3144, 10), // AdB FRA
+    (0xB371_B958, 10), // Vom Feuer VF-G1
+    (0x9B87_7501, 10), // Vom Feuer VF5
+    (0xEDDA_1BF8, 11), // Vom Feuer VF5C
+    (0xD188_2243, 10), // AdB M350
+    (0xF2FB_85F4, 10), // Goodwin LMG 6
+    (0xA13B_CF8E, 10), // the story's assault rifle
+];
+
+fn listed(hash: u32) -> Option<u8> {
+    AUTOMATIC.iter().find(|w| w.0 == hash).map(|w| w.1)
+}
+
+/// The weapon in hand and what its own rounds came to: `hash << 8 | rounds a second`.
+static RATE: AtomicU64 = AtomicU64::new(0);
+
+/// How many rounds a second the weapon in hand fires, if it fires on while R2 is held.
+pub(crate) fn rate(hash: u32) -> Option<u8> {
+    let own = RATE.load(Relaxed);
+    if own >> 8 == u64::from(hash) && own as u8 > 0 { Some(own as u8) } else { listed(hash) }
+}
+
+/// So many gaps between rounds tell the pace; the last [`GAPS`] count.
+const ENOUGH: usize = 6;
+const GAPS: usize = 12;
+
+/// Counts the rounds of the weapon in hand. The game fires a round only on a frame, so fewer frames
+/// mean fewer rounds: in an in-game log at 32 frames per second, the Vatra fires 12 rounds per second
+/// instead of 15, the Hind 8 instead of 10.
+#[derive(Default)]
+struct Meter {
+    weapon: u32,
+    /// The flag a frame ago.
+    was: bool,
+    /// When the last round went (the game's ms), R2 held down since.
+    last: Option<u32>,
+    gaps: [u32; GAPS],
+    n: usize,
+    rate: Option<u8>,
+    /// What the others came to.
+    known: Vec<(u32, u8)>,
+}
+
+impl Meter {
+    /// One frame. The rounds a second once they are known; `timer` is asked at a round only.
+    fn step(&mut self, weapon: u32, shot: bool, held: bool, timer: impl FnOnce() -> u32) -> Option<u8> {
+        if weapon != self.weapon {
+            let mut known = std::mem::take(&mut self.known);
+            known.retain(|k| k.0 != self.weapon);
+            known.extend(self.rate.map(|rate| (self.weapon, rate)));
+            let rate = known.iter().find(|k| k.0 == weapon).map(|k| k.1);
+            *self = Self { weapon, rate, known, ..Self::default() };
+        }
+        let round = shot && !self.was;
+        self.was = shot;
+        if !held {
+            self.last = None;
+        } else if round {
+            let at = timer();
+            // A longer one is a pause: the magazine was empty.
+            if let Some(gap) = self.last.map(|last| at.wrapping_sub(last)).filter(|gap| (20..=450).contains(gap)) {
+                self.gaps[self.n % GAPS] = gap;
+                self.n += 1;
+                let n = self.n.min(GAPS);
+                let rate = n as f32 * 1000.0 / self.gaps[..n].iter().sum::<u32>() as f32;
+                // Kept unless it is clearly another: the gaps are whole frames.
+                if n >= ENOUGH && self.rate.is_none_or(|was| (rate - f32::from(was)).abs() > 0.8) {
+                    self.rate = Some(rate.round() as u8);
+                }
+            }
+            self.last = Some(at);
+        }
+        self.rate
+    }
+}
+
+/// The rounds of an automatic weapon, counted; `shot`: one goes this frame.
+fn count(api: &Api, weapon: u32, shot: bool) {
+    static METER: Mutex<(Option<Meter>, u32)> = Mutex::new((None, 0));
+    let mut held = METER.lock().unwrap_or_else(|e| e.into_inner());
+    let (meter, lines) = &mut *held;
+    let meter = meter.get_or_insert_default();
+    let (gun, was) = (meter.weapon, meter.rate);
+    // Who drives shoots with the bumpers: R2 is the gas then.
+    let held = crate::pad::for_triggers().1[1] >= 40 && !crate::title::driving();
+    let rate = meter.step(weapon, shot, held, || api.ask(crate::pace::TIMER, &[])[0] as u32);
+    RATE.store(u64::from(weapon) << 8 | u64::from(rate.unwrap_or(0)), Relaxed);
+    if let Some(rate) = rate.filter(|_| gun == weapon && was != rate)
+        && *lines < 100
+    {
+        *lines += 1;
+        tracing::info!("weapon: {weapon:#010x} fires {rate} rounds a second{}", was.or(listed(weapon)).map_or(String::new(), |r| format!(" (before: {r})")));
+    }
+}
+
 /// From the script, each frame.
 pub(crate) fn poll(api: &Api, weapon: u32, gun: bool) {
     /// Lines, the weapon, whether there were spare rounds and whether it loaded.
     static LAST: Mutex<(u32, u32, bool, bool)> = Mutex::new((0, 0, false, false));
     // The K17: the title sends no burst for it. The speargun: the R2 position at which the bolt is
     // released is logged (76% in an in-game log; its click is placed just before that point).
+    // Automatic weapons: their rounds are counted.
     let speargun = weapon == crate::trigger::BULLHEAD;
-    if (weapon == crate::trigger::K17 || speargun) && api.has(PLAYER_PED_ID) && api.has(IS_PED_SHOOTING) {
+    let automatic = gun && (listed(weapon).is_some() || matches!(crate::title::group(), group::SMG | group::RIFLE | group::MG | group::HEAVY));
+    if (automatic || speargun) && api.has(PLAYER_PED_ID) && api.has(IS_PED_SHOOTING) {
         static WAS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         static SHOTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let [a, b] = api.ask(PLAYER_PED_ID, &[]);
         let shooting = (a != 0 || b != 0) && api.ask(IS_PED_SHOOTING, &[a, b])[0] & 0xFF != 0;
+        if automatic && api.has(crate::pace::TIMER) {
+            count(api, weapon, shooting);
+        }
         if shooting && !speargun {
             FIRED_AT.store(unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() }, Relaxed);
         }
@@ -85,5 +199,89 @@ pub(crate) fn poll(api: &Api, weapon: u32, gun: bool) {
         last.0 += 1;
         (last.1, last.2, last.3) = (weapon, spare > 0, loading);
         tracing::info!("ammo: weapon {weapon:#010x}, {spare} spare{}", if loading { ", loading" } else { "" });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A gun as the game's: a round with the first frame once `gap` ms are over since the last,
+    /// `pace` the game's time in percent. The rounds a second it fired and what the meter said.
+    fn fired(meter: &mut Meter, weapon: u32, gap: f64, frame: f64, pace: f64, rounds: usize) -> (f64, Option<u8>) {
+        let (mut now, mut last, mut left, mut n) = (1000.0, -1e9, rounds, 0u32);
+        let (mut first, mut end, mut said) = (0.0, 0.0, None);
+        while left > 0 {
+            // Frames are never quite even.
+            n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            now += frame * (0.9 + f64::from(n >> 16 & 0xFF) / 1275.0) * pace;
+            let shot = now - last >= gap;
+            if shot {
+                if left == rounds {
+                    first = now;
+                }
+                (last, end, left) = (now, now, left - 1);
+            }
+            said = meter.step(weapon, shot, true, || now as u32);
+        }
+        meter.step(weapon, false, false, || unreachable!());
+        ((rounds - 1) as f64 * 1000.0 / (end - first), said)
+    }
+
+    #[test]
+    fn the_rounds_tell_the_pace() {
+        // Any gun at any frame rate that leaves a frame between two rounds.
+        for fps in [25.0, 32.0, 45.0, 60.0, 90.0, 144.0, 240.0] {
+            for gap in [59.0, 65.0, 75.0, 85.0, 95.0, 100.0, 120.0, 250.0] {
+                if gap <= 1000.0 / fps * 1.2 {
+                    continue;
+                }
+                let mut meter = Meter::default();
+                let (real, said) = fired(&mut meter, 1, gap, 1000.0 / fps, 1.0, 40);
+                let said = f64::from(said.expect("told"));
+                assert!((said - real).abs() < 1.6, "{fps} fps, a round each {gap} ms: {said} for {real:.1}");
+            }
+        }
+        // From an in-game log: at 32 frames per second the Vatra fires 12 rounds per second, the Hind 8, the K17 16.
+        for (gap, rate) in [(63.5, 11..=13), (98.0, 8..=8), (58.0, 15..=16)] {
+            let (_, said) = fired(&mut Meter::default(), 1, gap, 31.0, 1.0, 30);
+            assert!(rate.contains(&said.unwrap()), "{gap}: {said:?}");
+        }
+    }
+
+    #[test]
+    fn the_pace_is_known_again_and_not_from_taps() {
+        let mut meter = Meter::default();
+        // Too few rounds: as listed.
+        assert_eq!(fired(&mut meter, 1, 98.0, 31.0, 1.0, 4).1, None);
+        let first = fired(&mut meter, 1, 98.0, 31.0, 1.0, 20).1;
+        assert_eq!(first, Some(8));
+        // Another weapon, and back: known from the first round.
+        assert_eq!(meter.step(2, false, true, || 0), None);
+        assert_eq!(meter.step(1, false, true, || 0), first);
+        // In slow motion the game's own time is the measure: the pace is slowed elsewhere.
+        assert!(matches!(fired(&mut meter, 1, 98.0, 31.0, 0.3, 30).1, Some(9..=10)));
+        // More frames, more rounds: it follows.
+        assert_eq!(fired(&mut meter, 1, 98.0, 16.6, 1.0, 30).1, Some(10));
+        // R2 pressed again for each round is no pace of the weapon's; nor is a pause.
+        let mut meter = Meter::default();
+        for i in 0..60u32 {
+            assert_eq!(meter.step(1, i % 3 == 0, i % 3 != 2, || i * 40), None);
+        }
+        for i in 0..60u32 {
+            assert_eq!(meter.step(1, i % 2 == 0, true, || i * 300), None);
+        }
+    }
+
+    #[test]
+    fn a_weapon_goes_by_its_own_rounds_or_the_list() {
+        assert_eq!(AUTOMATIC.map(|w| w.1).iter().filter(|&&r| !(4..=16).contains(&r)).count(), 0);
+        let [hind, k17] = [0x01B4_2DD9, crate::trigger::K17];
+        RATE.store(u64::from(hind) << 8 | 8, Relaxed);
+        assert_eq!([hind, k17, 0x5875_B5DC].map(rate), [Some(8), Some(15), None], "the semi-automatic K17 has none");
+        RATE.store(u64::from(hind) << 8, Relaxed);
+        assert_eq!(rate(hind), Some(10));
+        RATE.store(0, Relaxed);
+        assert_eq!(rate(0), None);
     }
 }

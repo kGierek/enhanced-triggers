@@ -208,6 +208,28 @@ fn stands(in_air: Option<bool>, wheels: Option<bool>, speed: f32) -> bool {
     }
 }
 
+/// [`stands`] for the helicopter the player is in. The title reports a newly spawned one as in the air
+/// until it has flown (from an in-game log: 0.2 m/s with R2 fully pressed and the rotor still slow,
+/// reported as "in the air", so its first take-off had no vibration): it counts as standing for as long
+/// as it is motionless.
+struct Ground {
+    /// Which helicopter it is: one the player returns to is already known.
+    which: [u64; 2],
+    /// The title's word counts: it said "on the ground" once, or the helicopter has flown.
+    told: bool,
+}
+
+impl Ground {
+    /// `flies`: the player may already be flying it (the mod has just been loaded, by a reload en route).
+    fn step(&mut self, which: [u64; 2], flies: bool, in_air: Option<bool>, wheels: Option<bool>, speed: f32) -> bool {
+        if which != self.which {
+            *self = Ground { which, told: flies };
+        }
+        self.told |= in_air == Some(false) || speed >= 4.0;
+        stands(in_air, wheels, speed) || !self.told && speed < 1.0
+    }
+}
+
 /// Whether the helicopter takes off now, with R2 pressed this far.
 pub(crate) fn lifts(pull: u8) -> bool {
     static NOW: Mutex<Lift> = Mutex::new(Lift { left_at: None, up_at: None, pulls: false, flew: false });
@@ -888,8 +910,19 @@ fn by_the_car(api: &Api, vehicle: [u64; 2]) {
     at_the_pump(api, capacity, level, fresh, ms);
 }
 
+/// Whether this copy of the mod performs its first check, or did so within the last second: the player
+/// may be anywhere at that point, as the mod was reloaded en route. Called each frame, from the first one on.
+fn came_in() -> bool {
+    static FIRST: AtomicU64 = AtomicU64::new(0);
+    // SAFETY: only reads the clock.
+    let ms = unsafe { GetTickCount64() };
+    let first = FIRST.compare_exchange(0, ms, Relaxed, Relaxed).map_or_else(|first| first, |_| ms);
+    ms.saturating_sub(first) < 1000
+}
+
 /// From the script, each frame.
 pub(crate) fn poll(api: &Api, driving: bool) {
+    let came_in = came_in();
     static LAST: Mutex<Last> =
         Mutex::new(Last { vehicle: [0; 2], along: Along { works: false, wrong: false, proven: false }, rolls: Rolls::Unknown, lines: 0 });
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
@@ -981,12 +1014,19 @@ pub(crate) fn poll(api: &Api, driving: bool) {
     let wheels = says(ON_ALL_WHEELS);
     GROUND.store(if wheels != Some(false) { 1 } else { 2 }, Relaxed);
     HEALTH.store(ask(ENGINE_HEALTH).map_or(f32::NAN, |v| f32::from_bits(v as u32)).to_bits(), Relaxed);
-    if kind() != Some(Kind::Helicopter) || crate::settings::options().plane_engine == 0 {
+    if kind() != Some(Kind::Helicopter) {
         HELI.store(0, Relaxed);
         return;
     }
+    static ON_GROUND: Mutex<Ground> = Mutex::new(Ground { which: [0; 2], told: false });
     let in_air = says(IN_AIR);
-    let heli = if stands(in_air, wheels, speed) { 1 } else { 2 };
+    let stands = ON_GROUND.lock().unwrap_or_else(|e| e.into_inner()).step(vehicle, came_in, in_air, wheels, speed);
+    // Off: followed all the same, for when it is turned on in the seat.
+    if crate::settings::options().plane_engine == 0 {
+        HELI.store(0, Relaxed);
+        return;
+    }
+    let heli = if stands { 1 } else { 2 };
     if heli != HELI.swap(heli, Relaxed) {
         // One a second at most: what flickers tells nothing new.
         static LINES: Mutex<(u8, u64)> = Mutex::new((0, 0));
@@ -1030,6 +1070,24 @@ mod tests {
         for (in_air, wheels, speed) in [(yes, Some(false), 0.0), (yes, None, 0.0), (yes, yes, 3.0), (yes, yes, f32::NAN), (None, None, 0.0), (Some(false), yes, 20.0)] {
             assert!(!stands(in_air, wheels, speed), "{in_air:?} {wheels:?} {speed}");
         }
+    }
+
+    /// From an in-game log: a newly spawned helicopter, reported as in the air by the title.
+    #[test]
+    fn a_helicopter_not_flown_yet_stands_while_it_is_still() {
+        let mut g = Ground { which: [0; 2], told: false };
+        let (air, down) = (Some(true), Some(false));
+        let mut run = |which: u64, steps: &[(Option<bool>, f32)]| steps.iter().map(|&(in_air, speed)| g.step([which, 1], false, in_air, Some(false), speed)).collect::<Vec<_>>();
+        assert_eq!(run(1, &[(air, 0.9), (air, 0.2), (air, 0.9), (air, 1.4), (air, 3.5)]), [true, true, true, false, false], "its first take-off");
+        assert_eq!(run(1, &[(air, 0.3), (air, 5.0), (air, 0.3)]), [true, false, false], "flown: a hover is one");
+        assert_eq!(run(1, &[(down, 2.7), (down, 0.0), (air, 0.3)]), [true, true, false], "landed, and off again: the title's word");
+        assert_eq!(run(2, &[(down, 0.0), (air, 0.3)]), [true, false], "one that is told at once");
+        assert_eq!(run(3, &[(air, 2.1), (air, 6.0), (air, 0.5)]), [false; 3], "got into in the air");
+        assert_eq!(run(4, &[(None, 0.0), (None, 9.0), (None, 0.0)]), [true, false, false], "the native is not there");
+        assert_eq!(run(5, &[(air, f32::NAN)]), [false]);
+        // The mod reloaded on the way: in a hover it is no start.
+        assert!(!g.step([6, 1], true, air, Some(false), 0.3) && !g.step([6, 1], false, air, Some(false), 0.3));
+        assert!(g.step([7, 1], false, air, Some(false), 0.3), "the next one");
     }
 
     /// A bicycle: from the first push to 30 km/h, up a hill, and to a stop.

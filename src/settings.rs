@@ -22,7 +22,8 @@ const fn choice(key: &'static str, label: &'static str, choices: &'static [&'sta
 const SWITCH: &[&str] = &["off", "on"];
 const STRENGTHS: &[&str] = &["weak", "medium", "strong"];
 const BUZZES: &[&str] = &["off", "light", "normal", "strong"];
-const STRENGTH_HELP: &str = "How strong the resistance and clicks are here. Buzzes have their own.";
+const STRENGTH_HELP: &str = "How strong the resistance and clicks are here. Buzzes have their own options.";
+const FREE_TRAVEL_HELP: &str = "How far L2 moves before the brake pushes back. 50%: the first half free.";
 const ABS_HELP: &str = "When you brake so hard that a wheel is about to lock, L2 pulses, as with ABS.";
 
 pub(crate) const STYLE: usize = 0;
@@ -89,7 +90,7 @@ pub(crate) const BIKE_GEAR_SHIFT: usize = 60;
 pub(crate) const BIKE_GEAR_BRAKE: usize = 61;
 pub(crate) const REV_LIMIT: usize = 62;
 pub(crate) const BIKE_REV_LIMIT: usize = 63;
-pub(crate) const PADDLE: usize = 64;
+pub(crate) const INFLATABLE: usize = 64;
 pub(crate) const PEDAL_LIGHT: usize = 65;
 pub(crate) const CHECK_UPDATES: usize = 66;
 
@@ -136,6 +137,8 @@ pub(crate) const WATER_SWIM: usize = 106;
 pub(crate) const WATER_BOAT: usize = 107;
 pub(crate) const CHUTE: usize = 108;
 pub(crate) const CHUTE_JOLT: usize = 109;
+pub(crate) const KAYAK: usize = 110;
+pub(crate) const BIKE_BRAKE_FROM: usize = 111;
 
 /// The gas pedal's resistance only while the car pulls away: a choice of [`GAS`].
 const PULLING_AWAY: u8 = 3;
@@ -156,125 +159,129 @@ const WATER_COLOURS: [usize; WATER_NAMES.len()] = [6, 7, 8];
 const LIGHTS: &[&str] = &["low health", "police chase", "lightning", "adrenaline", "flashlight", "driving"];
 const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "off"];
 
-pub(crate) const CHOICES: [Choice; 110] = [
+pub(crate) const CHOICES: [Choice; 112] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
         "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
     choice("weapon_pull", "Firing: R2 resistance", &["off", "light", "by weapon", "unchanged"], 2,
-        "By weapon: a pistol, a rifle and a shotgun each feel their own way. Unchanged: as the game has it."),
+        "By weapon: pistols, rifles and shotguns each feel different. Unchanged: as the game has it."),
     choice("weapon_fire", "Firing: R2 buzz", &["off", "light", "normal", "strong"], 2, "The shaking of R2 while an automatic weapon fires."),
     choice("weapon_aim", "Aiming: L2 resistance", &["off", "light", "by weapon"], 2, "By weapon: heavier weapons are felt earlier in the pull."),
-    choice("grenade_click", "Grenade: R2 click", SWITCH, 1, "A small click at the very end of R2, like a pin pulled."),
-    choice("wheel_free", "Free in the weapon wheel", SWITCH, 1, "No resistance while L1 holds the weapon wheel open."),
+    choice("grenade_click", "Grenade: R2 click", SWITCH, 1, "A small click at the very end of R2, like a pin being pulled."),
+    choice("wheel_free", "Weapon wheel: L2 and R2 free", SWITCH, 1, "No resistance while L1 holds the weapon wheel open."),
     choice("throttle", "Car gas: R2 resistance", &["off", "light", "light, from half", "light, pulling away"], 2,
-        "Light: the lightest there is. From half: the first half of R2 free. Pulling away: only until the car rolls fast."),
-    choice("brake", "Brake: L2 resistance", &["off", "light", "medium", "firm"], 2, "Grows the further you press, like a pedal."),
+        "Light: the lightest there is. From half: the first half of R2 free. Pulling away: only until the car is moving fast."),
+    choice("brake", "Brake: L2 resistance", &["off", "light", "medium", "firm"], 2, "Grows the further you press, like a real brake."),
     choice("abs_pulse", "ABS: L2 pulse", BUZZES, 1, ABS_HELP),
-    choice("reverse", "Reverse: L2 like the gas", SWITCH, 1, "When L2 drives backwards it feels like the gas, not the brake."),
+    choice("reverse", "Reversing: L2 like the gas", SWITCH, 1, "When L2 drives backwards it feels like the gas, not the brake."),
     choice("menu_size", "Size", &["70%", "80%", "90%", "100%", "110%", "120%", "130%"], 3, "How big this menu is."),
-    choice("menu_place", "Place", &["top left", "bottom left", "middle", "top right", "bottom right"], 0, "Where this menu is on the screen."),
+    choice("menu_place", "Position", &["top left", "bottom left", "middle", "top right", "bottom right"], 0, "Where this menu is on the screen."),
     choice("menu_opacity", "Background", &["40%", "60%", "75%", "90%", "100%"], 3, "How solid the menu's background is."),
     choice("menu_colours", "Colours", &["vice city", "sunset", "ocean", "palm", "plain"], 0, "The menu's colours."),
-    choice("menu_language", "Language", crate::lang::CODES, 0, "The menu's language. Auto: as Windows."),
-    choice("empty_weapon_click", "No ammo: R2 click", SWITCH, 1, "A small click at the very end of R2 when no rounds are left at all. Reloading stays free. Off: free."),
-    choice("start_car", "Car start: double click", SWITCH, 1, "L2 and R2: light, with two clicks, like a key in the ignition."),
+    choice("menu_language", "Language", crate::lang::CODES, 0, "The menu's language. Auto: as in Windows."),
+    choice("empty_weapon_click", "No ammo: R2 click", SWITCH, 1, "A small click at the very end of R2 when you aim with no ammo left. While reloading R2 stays free. Off: no click."),
+    choice("start_car", "Car start: two clicks", SWITCH, 1, "L2 and R2: light, with two clicks, like a key in the ignition."),
     choice("start_motorcycle", "Motorcycle start: kick", SWITCH, 1, "L2 and R2: a lever pushed by foot, heavier and heavier, then a click."),
-    choice("motorcycle_throttle", "Motorcycle gas: R2 resistance", &["off", "light", "medium", "strong", "light, from half"], 1, "The spring of the throttle grip while you ride."),
-    choice("brake_free_travel", "Brake: L2 free travel", &["20%", "30%", "40%", "50%"], 0, "How far L2 moves before the brake pushes back. 50%: the first half free, like the gas."),
-    choice("bicycle_pedals", "Bicycle: R2 resistance", &["off", "light", "light once it rolls"], 1, "The pedals. Light once it rolls: heavier as you set off, lighter the faster you go."),
+    choice("motorcycle_throttle", "Motorcycle gas: R2 resistance", &["off", "light", "medium", "strong", "light, from half"], 1, "The spring of the throttle grip, jet skis too. From half: the first half of R2 free."),
+    choice("brake_free_travel", "Brake: L2 free travel", &["20%", "30%", "40%", "50%"], 0, FREE_TRAVEL_HELP),
+    choice("bicycle_pedals", "Bicycle: R2 resistance", &["off", "light", "light once it rolls"], 1, "Light once it rolls: heavier as you set off, lighter the faster you go."),
     choice("car_strength", "Resistance strength", STRENGTHS, 1, STRENGTH_HELP),
     choice("motorcycle_strength", "Resistance strength", STRENGTHS, 0, STRENGTH_HELP),
-    choice("motorcycle_brake", "Brake: L2 resistance", &["off", "light", "medium", "firm"], 1, "Grows the further you press, like a pedal."),
+    choice("motorcycle_brake", "Brake: L2 resistance", &["off", "light", "medium", "firm"], 1, "Grows the further you press, like a real brake."),
     choice("motorcycle_abs_pulse", "ABS: L2 pulse", BUZZES, 1, ABS_HELP),
-    choice("boat_throttle", "Throttle lever: R2 and L2 resistance", &["off", "light", "light, from half", "medium"], 2, "The spring of the throttle lever: ahead on R2, astern on L2. From half: the first half of the pull free."),
-    choice("boat_engine_buzz", "Engine: R2 buzz", BUZZES, 0, "The engine at full throttle, until the boat is fast."),
-    choice("gym_strength", "Resistance strength", &["off", "light weight baby", "medium", "yeah buddy"], 0, "How heavy the weights and the kettlebell feel. Off: no resistance, only the buzzes and jolts below."),
-    choice("gym_weights", "Weights: L2 and R2", &["off", "unchanged", "growing"], 2, "Growing: the slower the weight goes up, the harder the next one."),
-    choice("gym_kettlebell", "Kettlebell: L2 and R2", SWITCH, 1, "The game itself gives nothing here."),
-    choice("gym_struggle_buzz", "Too heavy: L2 and R2 buzz", BUZZES, 2, "While your character can hardly get the weight up."),
+    choice("boat_throttle", "Boat: L2 and R2 resistance", &["off", "light", "light, from half", "medium"], 2, "The spring of the throttle lever: ahead on R2, back on L2. From half: the first half of the pull free."),
+    choice("boat_engine_buzz", "Engine: R2 buzz", BUZZES, 0, "The engine at full throttle, until you go fast."),
+    choice("gym_strength", "Resistance strength", &["off", "light weight baby", "medium", "yeah buddy"], 2, "How heavy the weights and the kettlebell feel. Off: no resistance, only the buzzes and jolts below."),
+    choice("gym_weights", "Weights: L2 and R2 resistance", &["off", "unchanged", "growing"], 2, "Growing: the slower a rep goes up, the harder the next one."),
+    choice("gym_kettlebell", "Kettlebell: L2 and R2 resistance", SWITCH, 1, "The game itself gives nothing here."),
+    choice("gym_struggle_buzz", "Too heavy: L2 and R2 buzz", BUZZES, 2, "When a weight is too heavy, or your arms get tired."),
     choice("gym_hit_jolt", "Hit by the bar: jolt", BUZZES, 2, "When you let a weight down too fast."),
     choice("gym_leg_jolt", "Leg machines: short jolt", SWITCH, 1, "When you let go of a leg extension and the weight falls back."),
     choice("fishing_rod", "Rod: L2 and R2 resistance", SWITCH, 1, "L2 holds the rod, R2 gets heavier the further you pull back."),
     choice("fishing_bite", "Bite: jolt", BUZZES, 2, "A light tremble: too early. A strong jolt: press R2."),
     choice("fishing_line_cut", "Cutting the line: two snips", SWITCH, 1, "When you cut the line with circle."),
     choice("plane_levers", "Plane: L2 and R2 resistance", &["off", "light", "medium"], 1, "R2 pushes the throttle forward, L2 back."),
-    choice("plane_engine_buzz", "Take-off: R2 buzz", BUZZES, 2, "Plane: the engine at full throttle, until it is fast. Helicopter: the rotor, until just after it leaves the ground."),
+    choice("plane_engine_buzz", "Take-off: R2 buzz", BUZZES, 2, "Plane: the engine at full throttle, until you go fast. Helicopter: the rotor, until just after you lift off."),
     choice("plane_start", "Engine start: R2", SWITCH, 1, "Plane: a lever pushed forward. Helicopter: a switch that clicks."),
     choice("helicopter_up", "Helicopter: R2 resistance", &["off", "light", "medium", "firm"], 1, "The lever at the seat, pulled up to climb."),
-    choice("helicopter_down", "Helicopter: L2 resistance", &["off", "light", "medium", "firm"], 1, "The same lever, let down to sink."),
+    choice("helicopter_down", "Helicopter: L2 resistance", &["off", "light", "medium", "firm"], 1, "The same lever, lowered to descend."),
     choice("speed_limiter", "Speed limiter: R2 notch", &["off", "on", "firm"], 0, "A bump in R2's pull, where you choose below. In VODKA builds with the PS5 limiter, R2 held there keeps the speed limit. Requested by Negpa."),
     choice("speed_limiter_at", "Speed limiter: notch at", &["30%", "40%", "50%", "60%", "70%", "80%", "90%"], 4, "Where the notch is in R2's pull. 70%: as on the PS5."),
-    choice("kickdown_click", "Speed limiter: kickdown tap", &["off", "light", "strong"], 0, "A short tap when R2 is pushed past the notch, and the car lets go of the limit."),
+    choice("kickdown_click", "Speed limiter: kickdown tap", &["off", "light", "strong"], 0, "A short tap when R2 passes the notch and the limit lets go."),
     choice("motorcycle_kickdown", "Kickdown tap", &["with the limiter", "off", "light", "strong"], 1, "A short tap when R2 passes the notch, or reaches full gas without one. With the limiter: light, only while the notch is on."),
-    choice("reverse_notch", "Reversing: L2 notch", &["as R2", "off", "weak", "firm"], 0, "While L2 drives backwards, a notch like R2's. As R2: as strong as the speed limiter's, or none."),
+    choice("reverse_notch", "Reversing: L2 notch", &["as R2", "off", "on", "firm"], 0, "A notch like R2's while L2 drives backwards. As R2: as strong as the speed limiter's; none while that is off."),
     choice("reverse_notch_at", "Reversing: L2 notch at", &["as R2", "30%", "40%", "50%", "60%", "70%", "80%", "90%"], 0, "Where L2's notch is. As R2: where the speed limiter's notch is."),
     choice("heavy_brake", "Trucks and buses: brake", &["as a car", "firmer", "much firmer"], 1, "Trucks, buses, construction, fire and army vehicles brake heavier on L2."),
-    choice("burnout_buzz", "Burnout: R2 buzz", BUZZES, 2, "R2 shakes while the wheels spin in place, the harder the further it is pulled."),
-    choice("air_free", "In the air: L2 and R2 free", SWITCH, 1, "After a jump the wheels turn free: no resistance until they touch down."),
-    choice("landing_jolt", "Landing: jolt", BUZZES, 2, "A short thump in both triggers when the vehicle comes down from a jump."),
-    choice("damaged_engine", "Damaged engine: R2 coughs", &["off", "rarely", "normally", "often"], 0, "Below half its health the engine coughs on the gas, more often the worse it is."),
-    choice("top_speed_buzz", "Top speed: R2 buzz", &["off", "short", "constant"], 0, "At full gas, when the speed rises no more. Short: once, until you let off the gas."),
-    choice("motorcycle_limiter", "Speed limiter: R2 notch", &["as cars", "off", "weak", "firm"], 0, "The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas."),
+    choice("burnout_buzz", "Burnout: R2 buzz", BUZZES, 2, "R2 shakes while the wheels spin in place, the harder the further it is pulled. Motorcycles too."),
+    choice("air_free", "In the air: L2 and R2 free", SWITCH, 1, "In a jump the wheels turn freely: no resistance until they touch down."),
+    choice("landing_jolt", "Landing: jolt", BUZZES, 2, "A short thump in both triggers when the car comes down from a jump."),
+    choice("damaged_engine", "Damaged engine: R2 coughs", &["off", "rarely", "sometimes", "often"], 0, "Below half its health the engine coughs on the gas, more often the worse it is. Motorcycles too."),
+    choice("top_speed_buzz", "Top speed: R2 buzz", &["off", "short", "constant"], 0, "At full gas, when the speed rises no more; motorcycles too. Short: once, and again only after you let off the gas."),
+    choice("motorcycle_limiter", "Speed limiter: R2 notch", &["as cars", "off", "on", "firm"], 0, "The speed limiter's notch on the throttle grip. As cars: as set under Cars > Gas."),
     choice("motorcycle_limiter_at", "Speed limiter: notch at", &["as cars", "30%", "40%", "50%", "60%", "70%", "80%", "90%"], 0, "Where the notch is on the grip. As cars: as set under Cars > Gas."),
-    choice("gear_shift", "Gear change: on the gas", BUZZES, 1, "A gear change on the gas: R2 lets go, snaps back and buzzes, like a shift lever's gate."),
-    choice("gear_shift_braking", "Gear change: while braking", BUZZES, 0, "A gear change while you brake: the same click on L2."),
-    choice("refuel_buzz", "Refuelling: fuel flow buzz", &["off", "normal", "strong"], 1, "At the pump, R2 buzzes as the petrol flows while you hold it. A full tank shuts off with a knock."),
-    choice("refuel_lever", "Refuelling: lever resistance instead", &["off", "light", "medium", "firm"], 0, "Instead of the fuel flow buzz, R2 pushes back like the nozzle's lever: felt as you press it, not as the petrol flows. A trigger can do one or the other, not both."),
+    choice("gear_shift", "Gear change: on the gas", BUZZES, 1, "A gear change on the gas: R2 lets go, snaps back and buzzes, like a gear clicking in."),
+    choice("gear_shift_braking", "Gear change: while braking", BUZZES, 0, "A gear change while you brake: the same on L2."),
+    choice("refuel_buzz", "Refuelling: R2 buzz", &["off", "normal", "strong"], 1, "At the pump, R2 buzzes as the petrol flows while you hold it. Full tank: it stops with a knock."),
+    choice("refuel_lever", "Refuelling: R2 resistance instead", &["off", "light", "medium", "firm"], 0, "Instead of the buzz, R2 pushes back like the nozzle's lever: felt as you press it, not as the petrol flows. A trigger can do one or the other, not both."),
     choice("motorcycle_gear_shift", "Gear change: on the gas", BUZZES, 1, "A motorcycle's gear change on the gas: the throttle lets go for a moment and snaps back, like a quickshifter's cut."),
     choice("motorcycle_gear_shift_braking", "Gear change: while braking", BUZZES, 0, "A motorcycle's gear change while you brake: the same on L2."),
     choice("rev_limiter_buzz", "Rev limiter: R2 buzz", BUZZES, 2,
-        "The engine held at its redline with the gas down: spinning wheels, a steep hill; not in the top gear. Reversing, on L2 when it is the gas."),
+        "While the engine is held at its redline, as on a steep hill; not in top gear. A burnout has its own buzz. In reverse: on L2."),
     choice("motorcycle_rev_limiter_buzz", "Rev limiter: R2 buzz", BUZZES, 2,
         "A motorcycle's engine held at its redline with the gas down."),
-    choice("inflatable_buzz", "Inflatables: R2 paddling buzz", &["off", "normal", "strong"], 1, "In the inflatable flamingo and the towring, R2 held throbs gently as the water is pushed, like the petrol pump's."),
+    choice("inflatables", "Inflatables: L2 and R2", &["off", "light, from half", "light", "medium", "firm", "buzz", "strong buzz"], 1,
+        "The flamingo and the towring. Resistance on both triggers, or a buzz in R2 as you paddle. Off: as the game has it."),
     choice("full_pedal_light", "Full gas or brake: light bar blinks", &["off", "light", "strong"], 0,
-        "At full gas or full brake the light bar blinks, each in its colour below. Light: it dims in between. Strong: it goes dark."),
+        "At full gas or full brake the light bar blinks in the colour set below. Light: it dims in between. Strong: it goes dark."),
     choice("check_updates", "Check for updates", SWITCH, 1,
-        "At start-up, asks GitHub once whether a newer version is out, and shows a short notice in the game."),
+        "At start-up, asks GitHub once whether a newer version is out. If so, a short notice is shown in the game."),
     choice("rpm_light", "Engine speed: light bar", &["off", "shift light", "colours", "both"], 3,
-        "By the engine's speed. Shift light: it blinks red near the redline, while there is a gear to shift up to. Colours: from green to red. Both: the two together."),
+        "Shift light: a blink near the redline, while there is a gear to shift up to. Colours: the three below, by the revs. Both: together."),
     choice("gas_light_colour", "Full gas: colour", WITH_LAUNCHER, 1, "The colour it blinks in. Launcher's: the one your launcher shows."),
     choice("brake_light_colour", "Full brake: colour", WITH_LAUNCHER, 2, "The colour it blinks in. Launcher's: the one your launcher shows."),
     choice("shift_light_colour", "Shift light: colour", COLOUR_NAMES, 0, "The colour the shift light blinks in."),
-    choice("revs_low_colour", "Low revs: colour", COLOUR_NAMES, 4, "The bar goes from the first of these three colours by the second to the third as the engine speeds up."),
-    choice("revs_middle_colour", "Middle revs: colour", COLOUR_NAMES, 2, "The bar goes from the first of these three colours by the second to the third as the engine speeds up."),
-    choice("revs_high_colour", "Near the redline: colour", COLOUR_NAMES, 0, "The bar goes from the first of these three colours by the second to the third as the engine speeds up."),
+    choice("revs_low_colour", "Low revs: colour", COLOUR_NAMES, 4, "The bar goes from the first of these three colours through the second to the third as the engine speeds up."),
+    choice("revs_middle_colour", "Middle revs: colour", COLOUR_NAMES, 2, "The bar goes from the first of these three colours through the second to the third as the engine speeds up."),
+    choice("revs_high_colour", "High revs: colour", COLOUR_NAMES, 0, "The bar goes from the first of these three colours through the second to the third as the engine speeds up."),
     choice("shift_light_blink", "Shift light: blink", &["light", "strong"], 0, "Light: it dims between the flashes. Strong: it goes dark."),
-    choice("low_health_light", "Low health: light bar pulses", &["off", "under 20%", "under 30%", "under 40%"], 3, "The bar pulses slowly while your health is under this share of its full amount. On its own it heals to about 50%."),
+    choice("low_health_light", "Low health: light bar pulses", &["off", "under 20%", "under 30%", "under 40%"], 3, "The bar pulses slowly while your health is below this. On its own, health comes back only to about 50%."),
     choice("low_health_colour", "Low health: colour", COLOUR_NAMES, 0, "The colour it pulses in."),
     choice("police_light", "Police chase: light bar", SWITCH, 1, "Two colours in turn, like their lights: a few quick ones as it begins, then slower, and slower still while they have lost you."),
     choice("police_first_colour", "First colour", COLOUR_NAMES, 0, "The two colours in turn while the police are after you."),
     choice("police_second_colour", "Second colour", COLOUR_NAMES, 8, "The two colours in turn while the police are after you."),
     choice("flashlight_light", "Flashlight: light bar", SWITCH, 1, "The bar shines steadily while your flashlight is on."),
     choice("flashlight_colour", "Flashlight: colour", COLOUR_NAMES, 12, "The colour while your flashlight is on."),
-    choice("light_priority_1", "1st place", LIGHTS, 0, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
-    choice("light_priority_2", "2nd place", LIGHTS, 1, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
-    choice("light_priority_3", "3rd place", LIGHTS, 4, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
-    choice("light_priority_4", "4th place", LIGHTS, 3, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
-    choice("light_bar_colour", "Default colour", WITH_LAUNCHER, 14, "What the bar shows while no effect does. Launcher's: the one your launcher shows."),
-    choice("light_bar", "Light bar", &["on", "launcher's", "off"], 0, "On: the effects below. Launcher's: this mod leaves the bar alone. Off: always dark. The last two whatever is chosen below."),
-    choice("wanted_stars", "Wanted stars: small lights", SWITCH, 1, "The five small white lights under the touchpad show the stars; with six, the middle one blinks. All blink while the police have lost you."),
+    choice("light_priority_1", "1st place", LIGHTS, 0, "Left / right: browse the effects. Enter or X: put this one here. The bar shows the highest one that is active."),
+    choice("light_priority_2", "2nd place", LIGHTS, 1, "Left / right: browse the effects. Enter or X: put this one here. The bar shows the highest one that is active."),
+    choice("light_priority_3", "3rd place", LIGHTS, 4, "Left / right: browse the effects. Enter or X: put this one here. The bar shows the highest one that is active."),
+    choice("light_priority_4", "4th place", LIGHTS, 3, "Left / right: browse the effects. Enter or X: put this one here. The bar shows the highest one that is active."),
+    choice("light_bar_colour", "Default colour", WITH_LAUNCHER, 14, "The bar's colour when no effect is on. Launcher's: the one your launcher shows."),
+    choice("light_bar", "Light bar", &["on", "launcher's", "off"], 0, "On: the effects below. Launcher's: this mod leaves the bar alone. Off: always dark, whatever is set below."),
+    choice("wanted_stars", "Wanted stars: small lights", SWITCH, 1, "The five small white lights under the touchpad show the stars; at six the middle one blinks. All blink once the police lose you."),
     choice("sticky_bomb_button", "Sticky bomb: R2 button", SWITCH, 1, "Free, then a click at the very end as the bomb is armed; after it R2 pushes back while you let go, like a button's spring."),
-    choice("boat_light", "Boats: light bar", &["off", "engine speed", "speed", "throttle"], 0, "Engine speed, speed: green to red as it rises. Throttle: the further you pull, the brighter. Off: as on foot."),
+    choice("boat_light", "Boats: light bar", &["off", "engine speed", "speed", "throttle"], 0, "Engine speed, speed: the Engine speed page's colours. Throttle: the further you pull, the brighter. Off: the default colour."),
     choice("healed_colour", "Healed to half: colour", COLOUR_NAMES, 4, "Shown for a moment when your health is back at 50% after it was under 40%. Off: nothing is shown."),
-    choice("light_priority_5", "5th place", LIGHTS, 5, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
-    choice("light_priority_6", "6th place", LIGHTS, 2, "Left and right: look through the effects. Enter or X: put the one shown here. The bar shows the highest that has something to show."),
-    choice("lightning_colour", "Lightning: colour", BOLT_NAMES, 0, "With each lightning in the sky the bar flashes and fades. Off: it does not."),
+    choice("light_priority_5", "5th place", LIGHTS, 5, "Left / right: browse the effects. Enter or X: put this one here. The bar shows the highest one that is active."),
+    choice("light_priority_6", "6th place", LIGHTS, 2, "Left / right: browse the effects. Enter or X: put this one here. The bar shows the highest one that is active."),
+    choice("lightning_colour", "Lightning: colour", BOLT_NAMES, 0, "With each flash of lightning in the sky the bar flashes and fades. Off: it does not."),
     choice("adrenaline_colour", "Adrenaline: colour", COLOUR_NAMES, 2, "Shown for as long as an adrenaline shot works. Off: nothing is shown."),
     choice("death_colour", "Death: heartbeat colour", COLOUR_NAMES, 0, "Three last heartbeats as your character dies, each fainter than the one before. Off: nothing is shown."),
     choice("light_bar_brightness", "Brightness", LEVELS, 20, "How bright the light bar is, with an effect or without one. 0%: always dark."),
-    choice("storm_dark", "Storm: bar goes dark", SWITCH, 1, "While there is lightning in the sky the default colour goes dark, so that the flashes stand out. It comes back 20 seconds after the last one."),
-    choice("plane_light", "Planes: light bar", &["off", "engine speed", "speed", "throttle", "beacon"], 0, "Engine speed, speed: green to red as it rises. Throttle: the further you pull, the brighter. Beacon: a flash about once a second."),
-    choice("helicopter_light", "Helicopters: light bar", &["off", "speed", "throttle", "beacon"], 0, "Speed: green to red as it rises. Throttle: the further you pull, the brighter. Beacon: a flash about once a second."),
+    choice("storm_dark", "Storm: bar goes dark", SWITCH, 1, "While there is lightning in the sky the default colour goes dark, so the flashes stand out. It is back 20 seconds after the last one."),
+    choice("plane_light", "Planes: light bar", &["off", "engine speed", "speed", "throttle", "beacon"], 0, "Engine speed, speed: the Engine speed page's colours. Throttle: the further you pull, the brighter. Beacon: a flash a second."),
+    choice("helicopter_light", "Helicopters: light bar", &["off", "speed", "throttle", "beacon"], 0, "Speed: the Engine speed page's colours. Throttle: the further you pull, the brighter. Beacon: a flash a second."),
     choice("throttle_r2_colour", "Throttle: R2 colour", COLOUR_NAMES, 7, "While R2 is pulled: ahead, or up in a helicopter."),
     choice("throttle_l2_colour", "Throttle: L2 colour", COLOUR_NAMES, 1, "While L2 is pulled: back, or down in a helicopter."),
     choice("beacon_colour", "Beacon: colour", COLOUR_NAMES, 0, "The colour of its flash. On real aircraft it is red."),
-    choice("underwater_light", "Underwater: light bar", SWITCH, 1, "Under the water the bar shines in its colour, instead of the default one."),
+    choice("underwater_light", "Underwater: light bar", SWITCH, 1, "Under water the bar shines in the colour below instead of the default colour."),
     choice("underwater_colour", "Underwater: colour", WATER_NAMES, 0, "The colour of the water."),
     choice("underwater_swimming", "Also while swimming", SWITCH, 0, "At the surface too."),
     choice("underwater_boat", "Also in a boat", SWITCH, 0, "In boats, on jet skis and in whatever you paddle too."),
     choice("parachute_lines", "Parachute: L2 and R2 resistance", &["off", "light", "medium", "firm"], 1, "L2 pulls the left line down, R2 the right one: heavier the further you pull."),
     choice("parachute_jolt", "Parachute opens: jolt", BUZZES, 2, "A tug in both triggers as the canopy catches the air."),
+    choice("kayak", "Kayak: L2 and R2 resistance", &["off", "light, from half", "light", "medium", "firm"], 1,
+        "Both triggers push back as you paddle. From half: the first half of the pull free. Off: as the game has it."),
+    choice("motorcycle_brake_free_travel", "Brake: L2 free travel", &["20%", "30%", "40%", "50%"], 0, FREE_TRAVEL_HELP),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -291,20 +298,16 @@ pub(crate) fn value(i: usize) -> u8 {
 }
 
 /// Two that do not go together: turning one on turns the other off.
-const PAIRS: [(usize, usize); 4] = [
+const PAIRS: [(usize, usize); 2] = [
     // The fuel flow vibration and the lever resistance: R2 plays only one of the two (0.1.111).
     (REFUEL, REFUEL_LEVER),
     // The light bar with the gas or brake pedal fully pressed, and the light bar by engine speed (0.2.5).
     (PEDAL_LIGHT, RPM_LIGHT),
-    // A notch is masked by the gas pedal resistance (0.2.5): the notch on R2, and the separate notch
-    // on L2 where L2 acts as the gas pedal in reverse.
-    (GAS, LIMITER),
-    (GAS, REVERSE_NOTCH),
 ];
 
-/// Whether `i` is on, for [`PAIRS`]. L2's notch "as R2" is none of its own.
+/// Whether `i` is on, for [`PAIRS`].
 pub(crate) fn is_on(i: usize) -> bool {
-    value(i) > u8::from(i == REVERSE_NOTCH)
+    value(i) != 0
 }
 
 /// What a choice turned off, and as what it was.
@@ -339,12 +342,51 @@ pub(crate) fn needs(i: usize) -> Option<usize> {
         REVERSE_NOTCH_AT if !o.reverse => (false, REVERSE),
         REVERSE_NOTCH_AT => (o.reverse_notch > 0, REVERSE_NOTCH),
         BRAKE_FROM | HEAVY_BRAKE => (o.brake > 0, BRAKE),
+        BIKE_BRAKE_FROM => (o.bike_brake > 0, BIKE_BRAKE),
         BIKE_LIMITER_AT => (o.bike_notch > 0, BIKE_LIMITER),
         GYM | KETTLEBELL => (o.gym_strength != Intensity::Off, GYM_STRENGTH),
         GYM_LEGS => (o.gym_hit > 0, GYM_HIT),
+        _ if on_the_bar(i) && !lights() => (false, LIGHT_BAR),
+        LIGHT_GAS | LIGHT_BRAKE => (value(PEDAL_LIGHT) != 0, PEDAL_LIGHT),
+        SHIFT_BLINK | LIGHT_SHIFT => (matches!(value(RPM_LIGHT), 1 | 3), RPM_LIGHT),
+        // The boats' and the aircraft's engine speed and speed have the same three colours.
+        LIGHT_LOW..=LIGHT_HIGH => (value(RPM_LIGHT) >= 2 || crafts(&["engine speed", "speed"]), RPM_LIGHT),
+        THROTTLE_R2 | THROTTLE_L2 => (crafts(&["throttle"]), BOAT_LIGHT),
+        BEACON => (crafts(&["beacon"]), PLANE_LIGHT),
+        WEAK_COLOUR => (value(WEAK_LIGHT) != 0, WEAK_LIGHT),
+        POLICE_FIRST | POLICE_SECOND => (value(POLICE_LIGHT) != 0, POLICE_LIGHT),
+        TORCH_COLOUR => (value(TORCH_LIGHT) != 0, TORCH_LIGHT),
+        WATER_COLOUR | WATER_SWIM | WATER_BOAT => (value(WATER_LIGHT) != 0, WATER_LIGHT),
+        // What a storm darkens: the default colour, and the water's at the surface.
+        STORM_DARK => (has_colour(LIGHT_BASE) || value(WATER_LIGHT) != 0 && (value(WATER_SWIM) != 0 || value(WATER_BOAT) != 0), LIGHT_BASE),
         _ => return None,
     };
     (!works).then_some(other)
+}
+
+/// As what the choice that `i` [`needs`] has to be set, where it being on is not enough: the
+/// row for it, or one of several such rows, is on the same page, above `i`.
+pub(crate) fn needs_as(i: usize) -> Option<&'static str> {
+    if needs(i) == Some(LIGHT_BAR) {
+        return None;
+    }
+    Some(match i {
+        SHIFT_BLINK | LIGHT_SHIFT => "shift light",
+        LIGHT_LOW..=LIGHT_HIGH => "colours",
+        THROTTLE_R2 | THROTTLE_L2 => "throttle",
+        BEACON => "beacon",
+        _ => return None,
+    })
+}
+
+/// Every choice of the light bar's pages but its own switch, the first there.
+pub(crate) fn on_the_bar(i: usize) -> bool {
+    matches!(i, PEDAL_LIGHT | RPM_LIGHT..=LIGHT_BASE | STARS | BOAT_LIGHT..=WATER_BOAT)
+}
+
+/// Whether the light bar goes by one of these in a boat, a plane or a helicopter.
+fn crafts(by: &[&str]) -> bool {
+    [BOAT_LIGHT, PLANE_LIGHT, HELI_LIGHT].iter().any(|&i| by.contains(&CHOICES[i].choices[usize::from(value(i))]))
 }
 
 /// Back to its default: whether anything changed, and what that turned off.
@@ -423,6 +465,7 @@ pub(crate) fn options() -> Options {
         strength: [strength(WEAPON_STRENGTH), strength(CAR_STRENGTH), strength(BIKE_STRENGTH)],
         brake: value(BRAKE),
         brake_from: value(BRAKE_FROM),
+        bike_brake_from: value(BIKE_BRAKE_FROM),
         abs: value(ABS),
         bike_brake: value(BIKE_BRAKE),
         throttle: if value(GAS) == PULLING_AWAY { 0 } else { value(GAS) },
@@ -481,8 +524,8 @@ pub(crate) fn options() -> Options {
         limit: value(LIMIT),
         rev_limit: value(REV_LIMIT),
         bike_rev_limit: value(BIKE_REV_LIMIT),
-        // As the pump's: normal the first step on, no light.
-        paddle: [0, 2, 3][usize::from(value(PADDLE)).min(2)],
+        kayak: value(KAYAK),
+        inflatable: value(INFLATABLE),
     }
 }
 
@@ -654,7 +697,7 @@ pub(crate) enum Mark {
 /// What each release added or changed against the one before (0.2.5 against
 /// 0.2.4), oldest first. An ini written by an older version than the release
 /// shows the mark; a first start shows none.
-const MARKS: [(usize, Mark, &str); 62] = [
+const MARKS: [(usize, Mark, &str); 64] = [
     (GAS, Mark::Changed, "0.2.5"),
     (BOAT_GAS, Mark::Changed, "0.2.5"),
     (BOAT_ENGINE, Mark::Changed, "0.2.5"),
@@ -669,7 +712,8 @@ const MARKS: [(usize, Mark, &str); 62] = [
     (BIKE_ABS, Mark::New, "0.2.5"),
     (REV_LIMIT, Mark::New, "0.2.5"),
     (BIKE_REV_LIMIT, Mark::New, "0.2.5"),
-    (PADDLE, Mark::New, "0.2.5"),
+    (INFLATABLE, Mark::New, "0.2.5"),
+    (KAYAK, Mark::New, "0.2.5"),
     (PEDAL_LIGHT, Mark::New, "0.2.5"),
     (CHECK_UPDATES, Mark::New, "0.2.5"),
     (RPM_LIGHT, Mark::New, "0.2.5"),
@@ -715,6 +759,7 @@ const MARKS: [(usize, Mark, &str); 62] = [
     (WATER_BOAT, Mark::New, "0.2.5"),
     (ABS, Mark::New, "0.2.5"),
     (BRAKE_FROM, Mark::New, "0.2.5"),
+    (BIKE_BRAKE_FROM, Mark::New, "0.2.5"),
     (CHUTE, Mark::New, "0.2.5"),
     (CHUTE_JOLT, Mark::New, "0.2.5"),
 ];
@@ -844,6 +889,9 @@ fn read(text: &str) -> Wrote {
             ("empty_weapon_click", "weak") => "on",
             // Up to 0.2.4 a switch.
             ("bicycle_pedals", "on") => "light",
+            // Up to 0.2.4: the same under other names.
+            ("damaged_engine", "normally") => "sometimes",
+            ("reverse_notch" | "motorcycle_limiter", "weak") => "on",
             _ => val,
         };
         if let Some(i) = CHOICES.iter().position(|c| c.key == key)
@@ -943,34 +991,19 @@ mod tests {
         to_default(REFUEL_LEVER);
     }
 
-    /// The notch does not work together with the gas pedal resistance.
+    /// The speed limiter notch and the gas pedal resistance can be active together,
+    /// each with its own setting.
     #[test]
-    fn a_notch_or_the_gas_pedals_resistance() {
+    fn a_notch_and_the_gas_pedals_resistance() {
         reset();
         let all = || [GAS, LIMITER, REVERSE_NOTCH].map(value);
         assert_eq!(all(), [2, 0, 0], "the notch is off by default");
-        assert_eq!(step(LIMITER, 1), [(GAS, 2)]);
-        assert_eq!((all(), step(LIMITER, 1).is_empty()), ([0, 1, 0], true));
-        assert_eq!(step(REVERSE_NOTCH, 2), [], "a notch on each: they go together");
-        assert_eq!(all(), [0, 2, 2]);
-        assert_eq!(step(GAS, 1), [(LIMITER, 2), (REVERSE_NOTCH, 2)]);
-        assert_eq!(all(), [1, 0, 0]);
-        for _ in 0..2 {
-            assert_eq!(step(GAS, 1), [], "whatever the resistance");
-        }
-        assert_eq!(options().slow_throttle, true);
-        give_back(&vec![(LIMITER, 2), (REVERSE_NOTCH, 3)]);
-        assert_eq!(all(), [3, 2, 3]);
-        give_back(&vec![(LIMITER, 1), (GAS, 1)]);
-        assert_eq!(all(), [3, 2, 3], "only what is still off");
-        // L2's notch as R2, or off: none of its own.
-        reset();
-        assert_eq!((step(REVERSE_NOTCH, 1), all()), (Off::new(), [2, 0, 1]));
-        assert_eq!((step(REVERSE_NOTCH, 1), all()), (vec![(GAS, 2)], [0, 0, 2]));
-        assert_eq!((to_default(GAS), all()), ((true, vec![(REVERSE_NOTCH, 2)]), [2, 0, 0]));
-        // A file with both, from an older version or by hand: nobody's settings are changed.
+        assert_eq!((step(LIMITER, 2), step(REVERSE_NOTCH, 2), all()), (vec![], vec![], [2, 2, 2]));
+        assert_eq!((step(GAS, -1), all(), options().throttle, options().notch, options().reverse_notch), (vec![], [1, 2, 2], 1, 2, 1));
+        assert_eq!((step(GAS, 2), options().slow_throttle, all()), (vec![], true, [3, 2, 2]));
+        assert_eq!((to_default(GAS), all()), ((true, vec![]), [2, 2, 2]));
         read("throttle = light\r\nspeed_limiter = on\r\nkickdown_click = light\r\n");
-        assert_eq!((all(), options().notch, options().throttle), ([1, 1, 0], 1, 1));
+        assert_eq!((all(), options().notch, options().throttle), ([1, 1, 2], 1, 1));
         reset();
     }
 
@@ -1009,6 +1042,13 @@ mod tests {
         assert_eq!(of("throttle = off\r\npull_away_resistance = on\r\nspeed_limiter = on\r\n"), (1, 0, false), "it did nothing with the notch");
         assert_eq!(of("throttle = light, pulling away\r\n"), (1, 0, true));
         reset();
+        // The same under other names, up to 0.2.4.
+        read("damaged_engine = normally\r\nreverse_notch = weak\r\nmotorcycle_limiter = weak\r\n");
+        assert_eq!((options().cough, options().reverse_notch, options().bike_notch), (2, 1, 1));
+        for line in ["damaged_engine = sometimes", "reverse_notch = on", "motorcycle_limiter = on"] {
+            assert!(text().contains(&format!("\r\n{line}\r\n")), "{line}");
+        }
+        reset();
     }
 
     /// What the menu says does nothing does nothing, whatever else is chosen; and nothing
@@ -1044,10 +1084,10 @@ mod tests {
             VALUES[i].store(was, Relaxed);
             all.iter().any(|a| *a != all[0])
         };
-        let these = [KICKDOWN, LIMITER_AT, REVERSE_NOTCH, REVERSE_NOTCH_AT, BRAKE_FROM, HEAVY_BRAKE, BIKE_LIMITER_AT];
+        let these = [KICKDOWN, LIMITER_AT, REVERSE_NOTCH, REVERSE_NOTCH_AT, BRAKE_FROM, HEAVY_BRAKE, BIKE_LIMITER_AT, BIKE_BRAKE_FROM];
         let others = [GAS, LIMITER, REVERSE, BRAKE, BIKE_LIMITER, BIKE_BRAKE, GRIP, BIKE_KICKDOWN];
         let mut dice = 0x9E37_79B9_7F4A_7C15u64;
-        let mut seen = [[0u32; 2]; 7];
+        let mut seen = [[0u32; 2]; 8];
         for _ in 0..1500 {
             for i in these.into_iter().chain(others) {
                 dice ^= dice << 13;
@@ -1067,7 +1107,7 @@ mod tests {
         }
         reset();
         // By default: the notch's are waiting for it.
-        assert_eq!(these.map(needs), [Some(LIMITER), Some(LIMITER), None, Some(REVERSE_NOTCH), None, None, Some(BIKE_LIMITER)]);
+        assert_eq!(these.map(needs), [Some(LIMITER), Some(LIMITER), None, Some(REVERSE_NOTCH), None, None, Some(BIKE_LIMITER), None]);
         // On its way out of there: the one named is what brings it to life.
         for i in these {
             reset();
@@ -1098,7 +1138,7 @@ mod tests {
         step(REVERSE_NOTCH, 1);
         assert_eq!(options().reverse_notch, 0, "off");
         step(REVERSE_NOTCH, 1);
-        assert_eq!(options().reverse_notch, 1, "weak");
+        assert_eq!(options().reverse_notch, 1, "on");
         // The motorcycle's position follows the cars' too.
         assert_eq!(options().bike_zone, options().notch_zone);
         step(BIKE_LIMITER_AT, 1);
@@ -1137,11 +1177,13 @@ mod tests {
         read("gym_strength = strong\r\n");
         assert!(options().gym_strength == Intensity::Strong && text().contains("gym_strength = yeah buddy\r\n"));
         reset();
-        assert!(options().gym_strength == Intensity::Off && text().contains("gym_strength = off\r\n"), "since 0.2.5");
-        assert_eq!([GYM, KETTLEBELL].map(needs), [Some(GYM_STRENGTH); 2]);
+        assert!(options().gym_strength == Intensity::Medium && text().contains("gym_strength = medium\r\n"), "since 0.2.5");
+        assert_eq!([GYM, KETTLEBELL].map(needs), [None; 2]);
+        step(GYM_STRENGTH, -2);
+        assert_eq!((options().gym_strength, [GYM, KETTLEBELL].map(needs)), (Intensity::Off, [Some(GYM_STRENGTH); 2]));
+        assert!(text().contains("gym_strength = off\r\n"));
         step(GYM_STRENGTH, 1);
         assert_eq!((options().gym_strength, [GYM, KETTLEBELL].map(needs)), (Intensity::Weak, [None; 2]));
-        reset();
         reset();
         // Up to 0.2.1 the empty click had a weak one: now on.
         read("empty_weapon_click = off\r\n");
@@ -1403,7 +1445,7 @@ mod tests {
     #[test]
     fn new_and_changed_wait_until_seen() {
         let now = || (0..CHOICES.len()).filter(|&i| mark(i).is_some()).collect::<Vec<_>>();
-        let all = vec![GAS, GRIP, PEDALS, BIKE_STRENGTH, BIKE_BRAKE, BIKE_ABS, BOAT_GAS, GYM_STRENGTH, PLANE_ENGINE, HELI_UP, HELI_DOWN, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT];
+        let all = vec![GAS, GRIP, PEDALS, BIKE_STRENGTH, BIKE_BRAKE, BIKE_ABS, BOAT_GAS, GYM_STRENGTH, PLANE_ENGINE, HELI_UP, HELI_DOWN, REV_LIMIT, BIKE_REV_LIMIT, INFLATABLE, KAYAK, BIKE_BRAKE_FROM, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT];
         let sorted = |mut v: Vec<usize>| { v.sort(); v };
         // A first start: nothing is marked, and the file says what wrote it.
         as_if_loaded(None);
@@ -1421,17 +1463,17 @@ mod tests {
         // Seen ones stay seen after saving; the others stay marked, the version now 0.2.5.
         assert!(see(GAS) && !see(GAS) && see(PEDAL_LIGHT));
         let kept = text();
-        assert!(kept.contains("\r\nunseen = abs_pulse, motorcycle_throttle, brake_free_travel, bicycle_pedals, motorcycle_strength, motorcycle_brake, motorcycle_abs_pulse, boat_throttle, boat_engine_buzz, gym_strength, plane_engine_buzz, helicopter_up, helicopter_down, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatable_buzz, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button, boat_light, healed_colour, light_priority_5, light_priority_6, lightning_colour, adrenaline_colour, death_colour, light_bar_brightness, storm_dark, plane_light, helicopter_light, throttle_r2_colour, throttle_l2_colour, beacon_colour, underwater_light, underwater_colour, underwater_swimming, underwater_boat, parachute_lines, parachute_jolt\r\n"), "{kept}");
+        assert!(kept.contains("\r\nunseen = abs_pulse, motorcycle_throttle, brake_free_travel, bicycle_pedals, motorcycle_strength, motorcycle_brake, motorcycle_abs_pulse, boat_throttle, boat_engine_buzz, gym_strength, plane_engine_buzz, helicopter_up, helicopter_down, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatables, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button, boat_light, healed_colour, light_priority_5, light_priority_6, lightning_colour, adrenaline_colour, death_colour, light_bar_brightness, storm_dark, plane_light, helicopter_light, throttle_r2_colour, throttle_l2_colour, beacon_colour, underwater_light, underwater_colour, underwater_swimming, underwater_boat, parachute_lines, parachute_jolt, kayak, motorcycle_brake_free_travel\r\n"), "{kept}");
         as_if_saved_and_loaded();
-        assert_eq!(now(), sorted(vec![GRIP, PEDALS, BIKE_STRENGTH, BIKE_BRAKE, BIKE_ABS, BOAT_GAS, GYM_STRENGTH, PLANE_ENGINE, HELI_UP, HELI_DOWN, REV_LIMIT, BIKE_REV_LIMIT, PADDLE, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT]));
+        assert_eq!(now(), sorted(vec![GRIP, PEDALS, BIKE_STRENGTH, BIKE_BRAKE, BIKE_ABS, BOAT_GAS, GYM_STRENGTH, PLANE_ENGINE, HELI_UP, HELI_DOWN, REV_LIMIT, BIKE_REV_LIMIT, INFLATABLE, KAYAK, BIKE_BRAKE_FROM, CHECK_UPDATES, RPM_LIGHT, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT]));
         assert_eq!(marked(GAS), Some(Mark::Changed), "seen, still what it is");
         // Written by this version: only what it lists; unknown and unmarked keys are nothing.
         as_if_loaded(Some("version = 0.2.5\r\nunseen = throttle, brake, nonsense\r\n"));
         assert_eq!(now(), vec![GAS]);
         as_if_loaded(Some("version = 0.2.5\r\n"));
         assert_eq!(now(), Vec::<usize>::new());
-        as_if_loaded(Some("version = 1.0.0\r\nunseen = inflatable_buzz\r\n"));
-        assert_eq!(now(), vec![PADDLE]);
+        as_if_loaded(Some("version = 1.0.0\r\nunseen = inflatables\r\n"));
+        assert_eq!(now(), vec![INFLATABLE]);
         as_if_loaded(None);
         reset();
     }

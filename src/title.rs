@@ -256,7 +256,7 @@ unsafe extern "system" fn weapon(out: *mut u32, held: usize) -> u32 {
 pub(crate) fn group_name(group: u32) -> &'static str {
     use trigger::group as g;
     match group {
-        0 => "none",
+        0 => "unarmed",
         g::PISTOL => "pistol",
         g::REVOLVER => "revolver",
         g::SMG => "SMG",
@@ -266,9 +266,9 @@ pub(crate) fn group_name(group: u32) -> &'static str {
         g::SHOTGUN => "shotgun",
         g::SNIPER => "sniper rifle",
         g::LAUNCHER => "launcher",
-        g::THROWN => "thrown",
-        g::MELEE => "melee",
-        _ => "other",
+        g::THROWN => "thrown weapon",
+        g::MELEE => "melee weapon",
+        _ => "other weapon",
     }
 }
 
@@ -388,6 +388,11 @@ pub(crate) fn driving() -> bool {
     DRIVING.load(Relaxed)
 }
 
+/// The group of the weapon in hand.
+pub(crate) fn group() -> u32 {
+    GROUP.load(Relaxed)
+}
+
 /// The weapon in hand: its hash, and whether it is a gun.
 pub(crate) fn gun() -> (u32, bool) {
     (HASH.load(Relaxed), trigger::weapon_profile(GROUP.load(Relaxed)).is_some())
@@ -494,6 +499,7 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
         airboat: in_vehicle && crate::ride::hull().1,
         inflatable: in_vehicle && crate::ride::hull().2,
         fires: crate::ammo::fires(HASH.load(Relaxed)),
+        rate: crate::ammo::rate(HASH.load(Relaxed)),
         loading: crate::ammo::loading(),
         pace: crate::pace::now(),
         armed,
