@@ -2246,6 +2246,7 @@ mod tests {
             let look = light::Look {
                 base: [None, Some([0; 3]), Some(white), Some(some(dice(14)))][dice(4) as usize],
                 gas: Some(white), brake: Some(some(dice(14))), throttle: [white, some(dice(14))], beacon: [white, light::RED][dice(2) as usize],
+                who: [some(dice(14)), some(dice(14))], joint: some(dice(14)), cocaine: white,
                 shift_level: 1 + dice(2) as u8, bright, order, ..light::Look::default()
             };
             let craft = [None, None, Some(Craft::Throttle), Some(Craft::Beacon)][dice(4) as usize];
@@ -2253,9 +2254,10 @@ mod tests {
             let mut out = lit_pad(2, 64, 1);
             (out.theirs, out.shown) = (Some([0, 0, 64]), Some([0, 0, 64]));
             // Each input holds for a while of its own, short ones too.
-            let mut until = [0u64; 9];
+            let mut until = [0u64; 12];
             let (mut police, mut torch, mut weak, mut adrenaline, mut water, mut pulls, mut t, mut healed_at) = (Police::None, false, false, false, None, [0u8; 2], 0.2f32, 0u64);
             let (mut bolt_at, mut bolt_no, mut storm_at) = (0u64, 0u8, 0u64);
+            let (mut cocaine, mut smoked_at, mut who, mut who_at) = (false, 0u64, false, 0u64);
             let light = |rgb| light::Turns::light(rgb)[0];
             let mut lights = vec![(0u64, light([0, 0, 64]))];
             for ms in (2000..32_000).step_by(5) {
@@ -2272,7 +2274,10 @@ mod tests {
                         4 => water = [None, Some((white, false)), Some((light::PALETTE[6], true))][dice(3) as usize],
                         5 | 6 => pulls = [[0, 0], [0, 255], [255, 0], [0, 140]][dice(4) as usize],
                         7 => t = (t + dice(100) as f32 / 100.0 - 0.5).clamp(0.0, 1.0),
-                        _ => if dice(6) == 0 { healed_at = ms },
+                        8 => if dice(6) == 0 { healed_at = ms },
+                        9 => cocaine = dice(4) == 0,
+                        10 => if dice(4) == 0 { smoked_at = ms },
+                        _ => if dice(4) == 0 { (who, who_at) = (dice(2) == 0, ms) },
                     }
                 }
                 // As watch.rs tells them: two lightnings a second at most.
@@ -2281,7 +2286,9 @@ mod tests {
                 }
                 let seen = Seen {
                     police, torch, weak, adrenaline, healed: healed_at > 0 && ms - healed_at < 1500, storm: storm_at > 0 && ms - storm_at < 3000,
-                    bolt: (bolt_at > 0 && ms - bolt_at < 720).then_some((bolt_no, bolt_no % 2 == 0)), ..Seen::default()
+                    bolt: (bolt_at > 0 && ms - bolt_at < 720).then_some((bolt_no, bolt_no % 2 == 0)),
+                    who: (who_at > 0).then(|| light::who_over(ms - who_at)).flatten().map(|over| (who, over)),
+                    joint: (smoked_at > 0).then(|| crate::watch::joint_over(ms - smoked_at)).flatten(), cocaine, ..Seen::default()
                 };
                 let rev = revs.then_some(light::Rev { t: Some(t), near: Some(t), flat: None });
                 let by = By { look, craft, rev, water, seen, now: feel::Now { pulls, ..full(0).now }, ..full(ms) };

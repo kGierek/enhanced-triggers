@@ -1392,7 +1392,7 @@ mod tests {
         afresh(Some("throttle = off\r\n"));
         assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, new, new, changed, None, new]);
         assert_eq!(marks(PARTS[3].1), [changed, changed, new, new]);
-        assert_eq!(marks(&MENU_ROWS).iter().filter(|m| m.is_some()).count(), 1);
+        assert_eq!(marks(&MENU_ROWS).into_iter().flatten().collect::<Vec<_>>(), [Mark::Changed, Mark::New], "its place, and the update check");
         assert_eq!(shot().matches(" 0 NEW\n").count(), 6, "Weapons, Light bar, Cars, Motorcycles, Boats, Planes and the parachute");
         assert!(shot().contains("More options below: 2") && shot().contains("New options below: 1"), "the menu settings");
         at(Page::Main, 9, 2);
