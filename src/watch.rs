@@ -264,9 +264,37 @@ const JOINT: [u32; 5] = [0x6130_5CC2, 0x0EE3_098C, 0x1AF2_1F22, 0xB7FA_B75E, 0x8
 /// Cocaine, from the same log: it works about 3 s after this begins.
 const COCAINE: u32 = 0x14E9_486F;
 static TAKES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// (ped) -> whether the ped is under the influence of a drug.
-const HIGH: u64 = 0x9E8C_9020_C250_ADBF;
-static WAS_HIGH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// A drag of it, and `smoke_joint_discard`.
+const DRAG: u32 = 0x1AF2_1F22;
+const DISCARD: u32 = 0x79EE_BF15;
+/// How long a joint's focus is taken to last, in the game's own time (ms): cocaine's stamina did
+/// 30.3 s in the same log.
+const FOCUS: u32 = 30_000;
+
+/// The focus effect of a joint: it starts when a joint that has been smoked is thrown away
+/// (tested in game), not when one is thrown away before being smoked.
+struct Smoke {
+    who: u8,
+    puffed: bool,
+    until: Option<u32>,
+}
+
+impl Smoke {
+    /// Whether it works, at `timer` of the game.
+    fn step(&mut self, item: u32, timer: u32, who: u8, loads: bool) -> bool {
+        if loads || who != self.who {
+            *self = Smoke { who, puffed: false, until: None };
+        }
+        match item {
+            DRAG => self.puffed = true,
+            DISCARD if self.puffed => (self.puffed, self.until) = (false, Some(timer.wrapping_add(FOCUS))),
+            0 => self.puffed = false,
+            _ => {}
+        }
+        self.until = self.until.filter(|t| (1..=FOCUS).contains(&t.wrapping_sub(timer)));
+        self.until.is_some()
+    }
+}
 static SMOKED_AT: AtomicU64 = AtomicU64::new(0);
 
 /// How far a joint's colour has given way `ms` after it was last smoked, in tenths: in the last
@@ -467,7 +495,7 @@ pub(crate) fn poll(api: &Api) {
         }
         LAST.store(at, Relaxed);
     }
-    let item = if !loads && (joint || cocaine) { ask(ITEM_STATE, &[a, b]).map_or(0, |v| v as u32) } else { 0 };
+    let item = if !loads && (joint || cocaine || shot) { ask(ITEM_STATE, &[a, b]).map_or(0, |v| v as u32) } else { 0 };
     if (cocaine && item == COCAINE) != TAKES.swap(cocaine && item == COCAINE, Relaxed) {
         tracing::info!("light bar: cocaine {}", if item == COCAINE { "is taken" } else { "was taken" });
     }
@@ -477,12 +505,13 @@ pub(crate) fn poll(api: &Api) {
         }
     }
     let stamina = shot && !loads && ask(DEPLETION, &[a, b]).is_some_and(|v| (0.0..0.75).contains(&f32::from_bits(v as u32)));
-    // A joint or cocaine: the game itself reports that the player is under the influence of a drug.
-    let high = shot && !loads && ask(HIGH, &[a, b]).is_some_and(|v| v & 0xFF != 0);
-    if high != WAS_HIGH.swap(high, Relaxed) {
-        tracing::info!("light bar: he is {}", if high { "high" } else { "no longer high" });
-    }
-    let works = stamina || high;
+    // A joint gives focus: the game does not report that, only that the joint has been smoked.
+    static SMOKE: Mutex<Smoke> = Mutex::new(Smoke { who: 0, puffed: false, until: None });
+    let focus = shot && api.has(crate::pace::TIMER) && {
+        let timer = api.ask(crate::pace::TIMER, &[])[0] as u32;
+        SMOKE.lock().unwrap_or_else(|e| e.into_inner()).step(item, timer, PLAYS.load(Relaxed), loads)
+    };
+    let works = stamina || focus;
     if works && !JOINT.contains(&item) {
         // It works: the joint's own colour does not come back after it.
         SMOKED_AT.store(0, Relaxed);
@@ -586,6 +615,25 @@ mod tests {
         assert_eq!(lit(&clouds)[2], 0, "not as known");
         clouds[one + 7] = f32::NAN.to_bits();
         assert_eq!(flash(&clouds, 2, 4, [0.0, 0.0], 0.0), 0.0);
+    }
+
+    #[test]
+    fn a_joint_works_once_it_is_smoked() {
+        let new = || Smoke { who: 1, puffed: false, until: None };
+        // Thrown away immediately: states from an in-game log.
+        let mut s = new();
+        assert!([0x6130_5CC2, 0x0EE3_098C, DISCARD, 0].iter().all(|&i| !s.step(i, 1000, 1, false)));
+        // Smoked.
+        let mut s = new();
+        assert!([0x6130_5CC2, DRAG].iter().all(|&i| !s.step(i, 1000, 1, false)));
+        assert!(s.step(DISCARD, 2000, 1, false) && s.step(DISCARD, 3000, 1, false) && s.step(0, 31_900, 1, false));
+        assert!(!s.step(0, 32_000, 1, false) && !s.step(0, 33_000, 1, false));
+        // Another character, and a save loaded: over.
+        for (who, loads) in [(2, false), (1, true)] {
+            let mut s = new();
+            s.step(DRAG, 0, 1, false);
+            assert!(s.step(DISCARD, 100, 1, false) && !s.step(0, 200, who, loads));
+        }
     }
 
     #[test]
