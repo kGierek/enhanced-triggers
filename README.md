@@ -1,7 +1,7 @@
 # Enhanced Triggers
 
 Realistic DualSense adaptive triggers for GTA VI free roam, with an in-game menu.
-A ViceHook plugin (`.asi`) for game build **1.0.2.1**. Offline story mode only.
+One plugin file (`.asi`) for ViceHook or VISE.
 
 You need a **DualSense** or **DualSense Edge**. Other controllers have no adaptive triggers.
 
@@ -13,7 +13,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Driving:** the gas pedal is free for the first half and light after it; the brake gets firmer the further you press, and pulses like an ABS pedal when you brake so hard that a wheel is about to lock; when L2 drives backwards it feels like the gas; trucks, buses and other heavy vehicles brake firmer. If you like, the gas pushes back only while you pull away. On motorcycles too, it can stay the game's own (free, with a faint bump at 70%), and L2 can stay free for longer before the brake does
 - **Rev limiter:** R2 buzzes while the engine is held at its redline, read from the engine itself: spinning wheels (in place, the burnout's shake is felt instead), a steep hill; not in the top gear. In a car reversing, on L2. On by default for cars and motorcycles
 - **Gear changes:** R2 lets go for a moment, snaps back and buzzes when the car changes gear on the gas, like a shift lever's gate; the same on L2 while braking (off by default). Motorcycles have their own, like a quickshifter's cut
-- **Speed limiter notch:** a PS5-style bump in R2's pull, at 30 to 90%, with the gas pedal's resistance or without it, and a tap when you push through it (kickdown), both off by default; also on L2 when reversing and on a motorcycle's grip. In VODKA builds with the PS5 limiter, R2 held at the notch keeps the speed limit
+- **Speed limiter notch:** a PS5-style bump in R2's pull, at 30 to 90%, with the gas pedal's resistance or without it, and a tap when you push through it (kickdown), both off by default; also on L2 when reversing and on a motorcycle's grip. With a launcher that has the PS5 speed limiter, R2 held at the notch keeps the speed limit
 - **Burnout and jumps:** R2 shakes while the wheels spin in place; after a jump in a car both triggers go free until the wheels touch down, then a short thump
 - **Optional engine effects:** a damaged engine that coughs on the gas, and a buzz when the car or motorcycle reaches its top speed (both off by default)
 - **Light bar:** on from the start, with one switch for all of it: the first option of its page, the third row of the menu. *On:* the effects below; *launcher's:* the mod leaves the bar to your launcher and to other mods; *off:* always dark. Out of the box it shows:
@@ -28,7 +28,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
   - **Criminal profile and relationship:** a flash when Jason's or Lucia's profile goes down (purple) or up (sky blue), and when they drift apart (grey-blue) or grow closer (pink); three in a row for a whole level. **Separate colours** shows only a new profile instead, each in a colour of its own
   - **Flashlight:** white while yours is on
   - **Underwater:** cyan, or another blue, while you dive; if you like, also while you swim at the surface or sit in a boat
-  - **Lightning:** the bar flashes and fades with the lightning you see in the clouds, while nothing else is shown
+  - **Lightning in sync with your screen:** when lightning lights up the clouds, the bar flashes with it and fades as it fades. It is not a random flicker: the mod reads from the game where each flash is, how bright it is and where you are looking. A near one is bright, a far one is fainter, and one behind your back is not shown. It shows while nothing else does
   - **Nothing to show:** the bar is dark, or in a colour you choose, or in your launcher's. While there is lightning about, that colour goes dark too, so that the flashes stand out (on or off)
 
   Off until you choose them:
@@ -53,30 +53,52 @@ The mod changes the triggers, and the light bar with the small lights under the 
 
 ## Install
 
-1. You need **ViceHook** (https://github.com/0x000NULL/vicehook) or **VISE** (https://github.com/letilav0/VISE). The same file works with both.
-2. With ViceHook, copy `EnhancedTriggers.asi` into your layer's mods folder, next to `ViceHook.dll`. With VISE, copy it into VISE's `plugins` folder, next to the other VISE plugins; its settings and log are kept there too.
-3. Your launcher's own DualSense trigger option (in VODKA: **DualSense Adaptive Triggers**) can stay on or off. The mod replaces its effects.
-4. Start the game, load your save and press **F3**, or hold **R1** and press **D-pad Down**.
+You need one of these two, already working in your game: **ViceHook** (https://github.com/0x000NULL/vicehook) or **VISE** (https://github.com/letilav0/VISE). The mod is the same file for both.
 
-| Layer | Usual mods folder |
-|---|---|
-| VODKA | `%LOCALAPPDATA%\VODKA\mods` |
-| larp | `%LOCALAPPDATA%\larp\mods`, or `mods` in the larp folder |
-| VIctory and its forks | `%LOCALAPPDATA%\victory\mods` |
-| darner | `%LOCALAPPDATA%\darner\mods` |
-| LarpMoreBetter | `%LOCALAPPDATA%\larp-more-better\mods` |
-| VISE (any layer) | `plugins`, next to the game's exe (for VODKA: `%LOCALAPPDATA%\VODKA\plugins`) |
+**Which one do you have?** If there is a `plugins` folder with `vise-menu.asi` in it, you use VISE.
 
-On VIctory, F3 may already be taken: use the controller, or change the key (see Settings).
+### With VISE
 
-To remove it, delete `EnhancedTriggers.asi`, `.ini` and `.log`. It does not write to your saves.
+1. Close the game.
+2. Unpack the zip.
+3. Open the `plugins` folder that has `vise-menu.asi` in it. It is next to the game's exe, or in your launcher's folder.
+4. Copy `EnhancedTriggers.asi` into it.
+5. Connect your DualSense, by USB or Bluetooth.
+6. Start the game and load your save.
+7. Press **F3**, or hold **R1** and press **D-pad Down**. The mod's menu opens.
+8. Look at the top of the menu: if your DualSense is named there, everything works.
+
+### With ViceHook
+
+1. Close the game.
+2. Unpack the zip.
+3. Open the folder that has `ViceHook.dll` in it, usually called `mods`.
+4. Copy `EnhancedTriggers.asi` into it.
+5. Connect your DualSense, by USB or Bluetooth.
+6. Start the game and load your save.
+7. Press **F3**, or hold **R1** and press **D-pad Down**. The mod's menu opens.
+8. Look at the top of the menu: if your DualSense is named there, everything works.
+
+### Good to know
+
+- Copy the file to **one** place only, never to both folders.
+- If F3 already does something else, open the menu with the controller, or change the key (see Settings).
+- Your launcher's own DualSense trigger option can stay on or off. The mod replaces its effects.
+
+### Update
+
+1. Close the game.
+2. Replace the old `EnhancedTriggers.asi` with the new one.
+3. Leave `EnhancedTriggers.ini` where it is: your settings are in it.
+
+### Remove
+
+1. Close the game.
+2. Delete `EnhancedTriggers.asi`, `EnhancedTriggers.ini` and `EnhancedTriggers.log`. Your saves are not touched.
 
 ## What has been tested
 
-- In game: VODKA 0.7.6, 0.7.7 (also a build with the PS5 parity and haptics pull requests) and 0.8.1, over USB and Bluetooth, with VODKA's own triggers on and off. Gear changes, refuelling, the petrol station's menu and the gym's QTE: VODKA 0.8.1 with ViceHook 0.11.0.
-- In game: LarpMoreBetter (AmericasLauncher) with ViceHook 0.3.3, over USB: weapons, reloading and the menu.
-- In game: VISE 0.9.5, 0.9.7 and 0.9.8 on VODKA 0.8.1 and 0.9.2 (VISE's own ViceHook, 0.20.0 and 0.30.0), over USB and Bluetooth. What is new in 0.2.5, the light bar's effects too: here only, and not every effect yet.
-- Not yet: the original larp, VIctory and darner. Reports are welcome.
+In game, with a DualSense Edge over USB and Bluetooth: with ViceHook 0.11.0, and with VISE 0.9.5, 0.9.7 and 0.9.8. What is new in 0.2.5, the light bar's effects too, has been tried with VISE only, and not every effect yet. Reports are welcome.
 
 ## Settings
 
@@ -91,7 +113,7 @@ Your settings are kept when you update. After an update, new and changed options
 
 - The top of the menu shows your controller and how it is connected. If it says that no DualSense was found, turn on your launcher's DualSense options, or unplug the controller and plug it in again.
 - Close Steam Input, DS4Windows and DSX. They can hide the controller or set the triggers themselves.
-- If another mod or VODKA build also drives the triggers (for example one with PS5 haptics and adaptive triggers), turn its adaptive triggers off. Its vibration and haptics can stay on.
+- If another mod or your launcher also drives the triggers (for example one with PS5 haptics and adaptive triggers), turn its adaptive triggers off. Its vibration and haptics can stay on.
 
 ## Translations
 
@@ -116,5 +138,7 @@ Copy the log **before starting the game again**: each start overwrites it.
 
 Based on my trigger effects from VODKA pull request
 [#2443](https://github.com/skuza-oss/vodka/pull/2443), rebuilt as a ViceHook plugin.
+
+Source code: https://github.com/kGierek/enhanced-triggers
 
 GPL-3.0-or-later, see `LICENSE`. Other licences: `THIRD-PARTY.txt`.
