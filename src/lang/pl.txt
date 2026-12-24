@@ -353,7 +353,6 @@ Character switch = Zmiana postaci
 Keep the colour = Zostaw kolor
 The character's colour stays, in place of the default colour. Every other effect goes before it. = Kolor postaci zostaje na stałe zamiast domyślnego. Każdy inny efekt ma przed nim pierwszeństwo.
 The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving. = Pasek pokazuje najwyższy efekt, który jest aktywny. Enter lub X: zapisz kolejność. Backspace lub O: wyjdź bez zapisywania.
-Not saved, the same effect: {} = Nie zapisano, ten sam efekt: {}
 Saved. = Zapisano.
 Not saved yet. = Jeszcze nie zapisano.
 save = zapisz

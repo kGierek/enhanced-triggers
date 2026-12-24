@@ -503,6 +503,27 @@ pub(crate) fn twice(order: &Order) -> Vec<usize> {
     order.iter().find(|&&v| of(v).count() > 1).map(|&v| of(v).map(|n| PLACES[n]).collect()).unwrap_or_default()
 }
 
+/// Whether the effect in place `n` of `order` is in another one too.
+pub(crate) fn again(order: &Order, n: usize) -> bool {
+    order.iter().filter(|&&v| v == order[n]).count() > 1
+}
+
+/// The effects that are in none of its places.
+pub(crate) fn missing(order: &Order) -> Vec<&'static str> {
+    (0..order.len() as u8).filter(|v| !order.contains(v)).map(|v| LIGHTS[usize::from(v)]).collect()
+}
+
+/// `order` with each effect exactly once: a duplicated effect stays where it was newly placed (the first
+/// of such places; `was` is the previous order), and the other places get the missing effects.
+pub(crate) fn complete(order: &Order, was: &Order) -> Order {
+    let stays = |n: usize| {
+        let of = (0..order.len()).filter(|&m| order[m] == order[n]);
+        of.clone().find(|&m| order[m] != was[m]).or(of.clone().next()) == Some(n)
+    };
+    let mut missing = was.iter().copied().filter(|v| !order.contains(v));
+    std::array::from_fn(|n| if stays(n) { order[n] } else { missing.next().unwrap_or(order[n]) })
+}
+
 /// The order of an ini that has not every effect once: its own where it has one, each other effect
 /// right after the one that it comes after by default.
 fn whole(saved: [Option<u8>; PLACES.len()]) -> Order {
@@ -1453,6 +1474,24 @@ mod tests {
         assert_eq!(twice(&other), [PLACE_4, PLACE_7, PLACE_8]);
         assert_eq!((place(PLACE_1), place(PLACE_13), place(LIGHT_BASE)), (Some(0), Some(12), None));
         let mut other = order();
+        // Three places end up identical: the missing effects are reported and inserted where nothing was selected.
+        let was = order();
+        let mut his = was;
+        (his[11], his[12]) = (10, 10);
+        assert_eq!((missing(&his), again(&his, 10), again(&his, 9)), (vec!["lightning", "underwater"], true, false));
+        let whole = complete(&his, &was);
+        assert_eq!((whole[10], whole[11], whole[12], twice(&whole)), (11, 10, 12, vec![]));
+        // The low health up to the first place, the police to the second: what was there goes where they were.
+        let mut his = was;
+        (his[0], his[1]) = (5, 6);
+        let whole = complete(&his, &was);
+        assert_eq!((whole[0], whole[1], whole[5], whole[6], twice(&whole)), (5, 6, 0, 1, vec![]));
+        // One moved down: it stays there.
+        let mut his = was;
+        his[8] = 0;
+        assert_eq!((complete(&his, &was)[0], complete(&his, &was)[8]), (8, 0));
+        assert_eq!(complete(&was, &was), was);
+        assert!(twice(&complete(&[7; 13], &was)).is_empty());
         other.reverse();
         set_order(other);
         let mut back = EFFECTS;

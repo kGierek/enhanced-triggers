@@ -23,10 +23,12 @@ const NEEDS: &str = "Does nothing until this is on: {}";
 /// The same where one has to be set to something, by what that is.
 const NEEDS_AS: &str = "Does nothing until a row above is set to: {}";
 /// Of the light bar's order, as it is to be saved: the places that have the same effect.
-const TWICE: &str = "Not saved, the same effect: {}";
+const TWICE: &str = "Not saved, the same effect: {}. Missing: {}. Enter or X again: put in what is missing.";
+const PUT_IN: &str = "Saved. What was missing is in: {}";
 const SAVED: &str = "Saved.";
 /// Under the help there, while the order shown is not the one in use.
 const NOT_YET: &str = "Not saved yet.";
+const MISSING: &str = "Not saved yet. Missing: {}";
 /// Under the help of a choice marked as changed, while it is looked at.
 const NEW_DEFAULT: &str = "New default: {}";
 
@@ -319,6 +321,7 @@ impl Menu {
         if !self.open {
             return;
         }
+        let told = self.said == TWICE;
         self.say("", &[]);
         let sure = std::mem::take(&mut self.sure);
         let lent = self.lent.take();
@@ -336,7 +339,7 @@ impl Menu {
         if let (Do::Left | Do::Right | Do::Ok | Do::Default, Row::Choice(i)) = (what, rows[self.sel])
             && let Some(n) = settings::place(i)
         {
-            self.order(n, i, what);
+            self.order(n, i, what, told);
             self.touched();
             return;
         }
@@ -393,8 +396,9 @@ impl Menu {
 
     /// The light bar order is edited as a whole: until confirmed, any effect can be in any place, any number of
     /// times. Confirming saves it if each effect occurs once, otherwise the places with the same effect are
-    /// reported; leaving without confirming keeps the previous order. `n`: the selected place, which is choice `i`.
-    fn order(&mut self, n: usize, i: usize, what: Do) {
+    /// reported; leaving without confirming keeps the previous order. Confirming again directly after that report
+    /// (`told`) fills in the missing effects. `n`: the selected place, which is choice `i`.
+    fn order(&mut self, n: usize, i: usize, what: Do, told: bool) {
         let used = settings::order();
         let mut order = self.draft.unwrap_or(used);
         let of = CHOICES[i].choices.len() as u8;
@@ -404,6 +408,16 @@ impl Menu {
             Do::Default => order[n] = CHOICES[i].default,
             _ => {
                 let twice = settings::twice(&order);
+                if !twice.is_empty() && told {
+                    let his = order;
+                    order = settings::complete(&his, &used);
+                    settings::set_order(order);
+                    settings::save();
+                    let put: Vec<usize> = PARTS[13].1.iter().filter_map(|r| if let Row::Choice(i) = r { Some(*i) } else { None }).filter(|&i| settings::place(i).is_some_and(|n| his[n] != order[n])).collect();
+                    self.say(PUT_IN, &put[..put.len().min(4)]);
+                    self.draft = None;
+                    return;
+                }
                 if !twice.is_empty() {
                     // As many as there is room for.
                     self.say(TWICE, &twice[..twice.len().min(4)]);
@@ -833,6 +847,13 @@ impl Pen<'_> {
     }
 }
 
+/// The effects that are not in any place of the order being edited, as many as there is room for.
+fn missing(menu: &Menu) -> String {
+    let all = menu.draft.map(|d| settings::missing(&d)).unwrap_or_default();
+    let more = if all.len() > 3 { ", \u{2026}" } else { "" };
+    all.iter().take(3).map(|e| tr(e)).collect::<Vec<_>>().join(", ") + more
+}
+
 fn draw(menu: &mut Menu, api: &Api) {
     const WHITE: u32 = 0xFFFF_FFFF;
     const WARN: u32 = 0xFFC6_5CFF;
@@ -949,7 +970,9 @@ fn draw(menu: &mut Menu, api: &Api) {
         }
         if !value.is_empty() {
             let value = if sel && !idle && matches!(row, Row::Choice(_) | Row::Key | Row::Pad) { format!("< {value} >") } else { value };
-            pen.text(&value, W - P, ty, size, if changed { solid(theme.changed) } else { ink }, 2);
+            // In another place of the order too: to be put right.
+            let again = matches!(row, Row::Choice(i) if menu.draft.is_some_and(|d| settings::place(i).is_some_and(|n| settings::again(&d, n))));
+            pen.text(&value, W - P, ty, size, if again { WARN } else if changed { solid(theme.changed) } else { ink }, 2);
         }
         at += ROW;
     }
@@ -982,12 +1005,19 @@ fn draw(menu: &mut Menu, api: &Api) {
         _ if menu.said.is_empty() => (menu.label(rows[menu.sel]).2, base_ink),
         // Pressed all the same.
         Some(why) if menu.said == NEEDS => (why.clone(), WARN),
+        _ if menu.said == TWICE => {
+            let places: Vec<_> = menu.said_of.iter().map(|&i| tr(CHOICES[i].label)).collect();
+            (lang::fill(TWICE, &[&places.join(", "), &missing(menu)]), WARN)
+        }
         _ => (named(menu.said, &menu.said_of), WARN),
     };
     // Why it does nothing now, or a changed default, while it is looked at: a line more
     // under the help, the help a little smaller where it has two already.
     let more = match rows[menu.sel] {
-        Row::Choice(i) if menu.said.is_empty() && menu.draft.is_some() && settings::place(i).is_some() => Some(tr(NOT_YET).to_owned()),
+        Row::Choice(i) if menu.said.is_empty() && menu.draft.is_some() && settings::place(i).is_some() => Some(match missing(menu) {
+            none if none.is_empty() => tr(NOT_YET).to_owned(),
+            some => lang::fill(MISSING, &[&some]),
+        }),
         Row::Choice(i) if menu.said.is_empty() => match why {
             None if (menu.noted[i] || settings::mark(i).is_some()) && settings::marked(i) == Some(Mark::Changed) => {
                 Some(lang::fill(NEW_DEFAULT, &[&shown(i, CHOICES[i].default)]))
@@ -1094,7 +1124,7 @@ mod tests {
                 }
             }
             settings::CHOICES.iter().flat_map(|c| c.choices).for_each(|c| { tr(c); });
-            for said in [NOT_TOGETHER, ON_AGAIN, NEEDS, NEEDS_AS, TWICE, SAVED, NOT_YET, "save", "Back to the default.", "Everything is as on the first start.", "Press again to reset all settings of this mod."] {
+            for said in [NOT_TOGETHER, ON_AGAIN, NEEDS, NEEDS_AS, TWICE, PUT_IN, SAVED, NOT_YET, MISSING, "save", "Back to the default.", "Everything is as on the first start.", "Press again to reset all settings of this mod."] {
                 tr(said);
             }
             lang::fill(crate::update::NOTICE, &["1.0.0", "0.1.0"]);
@@ -1449,7 +1479,7 @@ mod tests {
         assert_eq!((m.said, &m.said_of[..]), (TWICE, &[s::PLACE_1, s::PLACE_5][..]));
         assert_eq!((m.draft, settings::order()), (Some(but(&[(0, 4), (1, 12)])), first));
         let all = shot(&mut m, "twice");
-        assert!(all.contains("1st place, 5th place"), "{all}");
+        assert!(all.contains("1st place, 5th place") && all.contains("dying"), "{all}");
         m.act(Do::Default);
         assert_eq!((m.said, m.draft), ("", Some(but(&[(0, 4)]))), "that row's default");
         // Down to the fifth, which gets what the first had.
@@ -1473,6 +1503,21 @@ mod tests {
         m.act(Do::Ok);
         assert_eq!((m.said, m.said_of.len()), (TWICE, 4));
         shot(&mut m, "all_the_same");
+        // The last three places are the same. The missing effects are reported meanwhile, and filled in by
+        // confirming again, but not after any other action.
+        let three = but(&[(11, 10), (12, 10)]);
+        (m.sel, m.draft, m.said) = (12, Some(three), "");
+        let all = shot(&mut m, "three_yet");
+        assert!(all.contains("Missing: lightning, underwater"), "{all}");
+        m.act(Do::Ok);
+        let all = shot(&mut m, "three");
+        assert!(all.contains("11th place, 12th place, 13th") && all.contains("lightning, underwater"), "{all}");
+        m.act(Do::Up);
+        m.act(Do::Ok);
+        assert_eq!((m.said, m.draft), (TWICE, Some(three)), "said anew first");
+        m.act(Do::Ok);
+        assert_eq!((m.said, m.draft, settings::order()), (PUT_IN, None, but(&[(10, 11), (11, 10)])));
+        assert!(shot(&mut m, "put_in").contains("11th place, 13th place"));
         settings::reset();
     }
 
