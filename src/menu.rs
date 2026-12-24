@@ -1073,33 +1073,44 @@ fn draw(menu: &mut Menu, api: &Api) {
 mod tests {
     use super::*;
 
-    /// Options under a switch are shown only while it is on, and their selected values are kept.
+    /// Options under a switch are shown only while it is on, and their selected values are kept;
+    /// only one of these two switches can be on.
     #[test]
     fn a_switch_folds_away_what_is_under_it() {
+        use crate::light::Flash::*;
         settings::reset();
+        let api = crate::vh::fake::api();
         let mut m = Menu { open: true, page: Page::Part(25), ..CLOSED };
         let is = |m: &Menu| m.rows().iter().map(|r| if let Row::Choice(i) = r { *i } else { 0 }).collect::<Vec<_>>();
-        let all = [s::UP_DOWN, s::PROFILE_UP, s::PROFILE_DOWN, s::EACH_PROFILE, s::PROFESSIONAL, s::HARDENED, s::VIOLENT, s::PSYCHO, s::IRREDEEMABLE];
-        assert_eq!(is(&m), all);
+        let up_down = [s::UP_DOWN, s::PROFILE_UP, s::PROFILE_DOWN, s::EACH_PROFILE];
+        let each = [s::UP_DOWN, s::EACH_PROFILE, s::PROFESSIONAL, s::HARDENED, s::VIOLENT, s::PSYCHO, s::IRREDEEMABLE];
+        assert_eq!(is(&m), up_down);
         m.act(Do::Down);
         m.act(Do::Right);
         let chosen = settings::value(s::PROFILE_UP);
         assert_ne!(chosen, CHOICES[s::PROFILE_UP].default);
-        m.act(Do::Up);
-        m.act(Do::Right);
-        assert_eq!((is(&m), m.sel), ([&all[..1], &all[3..]].concat(), 0));
-        assert!(!settings::flash_light(crate::light::Flash::ProfileUp) && settings::flash_light(crate::light::Flash::Hardened));
-        m.act(Do::Down);
+        assert!(settings::flash_light(ProfileUp) && !settings::flash_light(Hardened));
+        // The other one on: this one off, and what is under it folded away; that is said.
+        (m.sel, m.said) = (3, "");
         m.act(Do::Ok);
-        assert_eq!(is(&m), [s::UP_DOWN, s::EACH_PROFILE]);
-        assert!(!settings::flash_light(crate::light::Flash::Hardened));
-        m.act(Do::Down);
-        assert_eq!(m.sel, if m.rows().len() == 2 { m.sel } else { 9 });
-        m.sel = 1;
-        m.act(Do::Ok);
+        assert_eq!((is(&m), m.said, &m.said_of[..]), (each.to_vec(), NOT_TOGETHER, &[s::UP_DOWN][..]));
+        assert!(!settings::flash_light(ProfileUp) && settings::flash_light(Hardened));
+        crate::vh::fake::DRAWN.lock().unwrap().clear();
+        for sel in 0..7 {
+            m.sel = sel;
+            draw(&mut m, &api);
+        }
+        let _ = std::fs::write("shot_each_profile.txt", crate::vh::fake::DRAWN.lock().unwrap().join("\n"));
         m.sel = 0;
         m.act(Do::Ok);
-        assert_eq!((is(&m), settings::value(s::PROFILE_UP)), (all.to_vec(), chosen));
+        assert_eq!((is(&m), settings::value(s::PROFILE_UP)), (up_down.to_vec(), chosen));
+        m.act(Do::Ok);
+        assert_eq!(is(&m), each, "at once off again: as it was");
+        m.act(Do::Ok);
+        m.act(Do::Down);
+        m.act(Do::Up);
+        m.act(Do::Ok);
+        assert_eq!(is(&m), [s::UP_DOWN, s::EACH_PROFILE], "neither, if he likes");
         settings::reset();
     }
 
@@ -1116,7 +1127,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 4), (Page::Part(2), 5), (Page::Part(3), 4), (Page::Part(4), 7), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 14), (Page::Part(23), 3), (Page::Part(24), 6), (Page::Part(25), 9), (Page::Part(8), 3), (Page::Part(9), 7), (Page::Part(10), 4), (Page::Part(11), 7), (Page::Part(12), 2), (Page::Part(13), 13), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Part(17), 7), (Page::Part(18), 4), (Page::Part(19), 11), (Page::Part(20), 4), (Page::Part(21), 3), (Page::Part(22), 4), (Page::Menu, 9)] {
+            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 4), (Page::Part(2), 5), (Page::Part(3), 4), (Page::Part(4), 7), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 14), (Page::Part(23), 3), (Page::Part(24), 6), (Page::Part(25), 4), (Page::Part(8), 3), (Page::Part(9), 7), (Page::Part(10), 4), (Page::Part(11), 7), (Page::Part(12), 2), (Page::Part(13), 13), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Part(17), 7), (Page::Part(18), 4), (Page::Part(19), 11), (Page::Part(20), 4), (Page::Part(21), 3), (Page::Part(22), 4), (Page::Menu, 9)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();
@@ -1473,7 +1484,7 @@ mod tests {
         m.act(Do::Left);
         assert_eq!((m.sel, m.draft), (1, Some(but(&[(0, 4), (1, 12)]))));
         let all = shot(&mut m, "not_yet");
-        assert!(all.contains(NOT_YET) && all.matches("character switch").count() == 2, "{all}");
+        assert!(all.contains(NOT_YET) && all.matches("relationship").count() == 2, "{all}");
         // Two of the same, twice: said where the first are, not saved, and still there to be put right.
         m.act(Do::Ok);
         assert_eq!((m.said, &m.said_of[..]), (TWICE, &[s::PLACE_1, s::PLACE_5][..]));
@@ -1508,10 +1519,10 @@ mod tests {
         let three = but(&[(11, 10), (12, 10)]);
         (m.sel, m.draft, m.said) = (12, Some(three), "");
         let all = shot(&mut m, "three_yet");
-        assert!(all.contains("Missing: lightning, underwater"), "{all}");
+        assert!(all.contains("Missing: lightning, flashlight"), "{all}");
         m.act(Do::Ok);
         let all = shot(&mut m, "three");
-        assert!(all.contains("11th place, 12th place, 13th") && all.contains("lightning, underwater"), "{all}");
+        assert!(all.contains("11th place, 12th place, 13th") && all.contains("lightning, flashlight"), "{all}");
         m.act(Do::Up);
         m.act(Do::Ok);
         assert_eq!((m.said, m.draft), (TWICE, Some(three)), "said anew first");

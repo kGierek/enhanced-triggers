@@ -185,14 +185,14 @@ const BOLT_COLOURS: [usize; BOLT_NAMES.len()] = [12, 7, 8, 9, 15];
 /// The water colours: the available shades of blue, and their positions in `light::PALETTE`.
 const WATER_NAMES: &[&str] = &["cyan", "sky blue", "blue"];
 const WATER_COLOURS: [usize; WATER_NAMES.len()] = [6, 7, 8];
-/// The light bar's effects, in the order of light.rs' `EFFECTS`.
+/// The light bar effects, in the order of `EFFECTS` in light.rs, from the first place on.
 const LIGHTS: &[&str] = &[
-    "dying", "hits", "criminal profile", "relationship", "character switch", "low health", "police chase", "flashlight", "adrenaline", "joint and cocaine", "driving", "lightning", "underwater",
+    "dying", "low health", "hits", "criminal profile", "relationship", "character switch", "adrenaline", "joint and cocaine", "police chase", "driving", "underwater", "lightning", "flashlight",
 ];
 const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "grey-blue", "lilac", "off"];
 
 const ORDER_HELP: &str = "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving.";
-const RANK_HELP: &str = "Three flashes when the criminal profile becomes this one. Off: one flash, as for any other action.";
+const RANK_HELP: &str = "Three flashes when the criminal profile becomes this one. Off: nothing is shown.";
 
 pub(crate) const CHOICES: [Choice; 139] = [
     choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
@@ -323,8 +323,8 @@ pub(crate) const CHOICES: [Choice; 139] = [
     choice("character_colour_stays", "Keep the colour", SWITCH, 0, "The character's colour stays, in place of the default colour. Every other effect goes before it."),
     choice("joint_colour", "Joint: colour", COLOUR_NAMES, 4, "Shown while you smoke it, until it works. Off: nothing is shown."),
     choice("cocaine_colour", "Cocaine: colour", COLOUR_NAMES, 12, "Shown while you take it, until the adrenaline sets in. Off: nothing is shown."),
-    choice("downed_colour", "Shot down: colour", COLOUR_NAMES, 2, "A flash when someone you shot can no longer fight but lives, as the mark at the crosshair. Off: nothing is shown."),
-    choice("killed_colour", "Killed: colour", COLOUR_NAMES, 0, "A flash when you kill someone you aimed at, as the mark at the crosshair. Off: nothing is shown."),
+    choice("downed_colour", "Downed: colour", COLOUR_NAMES, 2, "A flash when someone you shot can no longer fight but is alive, like the mark at the crosshair. Off: nothing is shown."),
+    choice("killed_colour", "Killed: colour", COLOUR_NAMES, 0, "A flash when you kill someone you aimed at, like the mark at the crosshair. Off: nothing is shown."),
     choice("profile_down_colour", "Down: colour", COLOUR_NAMES, 9, "The game's purple devil: a violent action. Off: nothing is shown."),
     choice("profile_up_colour", "Up: colour", COLOUR_NAMES, 7, "The game's yellow devil: a professional action. Off: nothing is shown."),
     choice("relationship_down_colour", "Relationship down: colour", COLOUR_NAMES, 13, "The broken heart: Jason and Lucia drift apart. Down a whole level: three flashes. Off: nothing is shown."),
@@ -343,7 +343,7 @@ pub(crate) const CHOICES: [Choice; 139] = [
     choice("psycho_colour", "Psycho: colour", COLOUR_NAMES, 14, RANK_HELP),
     choice("irredeemable_colour", "Irredeemable: colour", COLOUR_NAMES, 13, RANK_HELP),
     choice("profile_up_down", "Up and down", SWITCH, 1, "One flash as the profile goes up or down, three as it becomes another one."),
-    choice("profile_colours", "Separate colours", SWITCH, 1, "As it becomes another one: three flashes in a colour of its own, not in that of up or down."),
+    choice("profile_colours", "Separate colours", SWITCH, 0, "Only as the profile becomes another one: three flashes in a colour of its own."),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -360,11 +360,13 @@ pub(crate) fn value(i: usize) -> u8 {
 }
 
 /// Two that do not go together: turning one on turns the other off.
-const PAIRS: [(usize, usize); 2] = [
+const PAIRS: [(usize, usize); 3] = [
     // The fuel flow vibration and the lever resistance: R2 plays only one of the two (0.1.111).
     (REFUEL, REFUEL_LEVER),
     // The light bar with the gas or brake pedal fully pressed, and the light bar by engine speed (0.2.5).
     (PEDAL_LIGHT, RPM_LIGHT),
+    // Only one of the two can be on.
+    (UP_DOWN, EACH_PROFILE),
 ];
 
 /// Whether `i` is on, for [`PAIRS`].
@@ -441,11 +443,6 @@ pub(crate) fn under(i: usize) -> Option<usize> {
 
 pub(crate) fn folded(i: usize) -> bool {
     under(i).is_some_and(|switch| value(switch) == 0)
-}
-
-/// Whether each criminal profile has a colour of its own.
-pub(crate) fn each_profile() -> bool {
-    value(EACH_PROFILE) != 0
 }
 
 /// As what the choice that `i` [`needs`] has to be set, where it being on is not enough: the
@@ -1114,6 +1111,7 @@ fn read(text: &str) -> Wrote {
     if !others_off(REFUEL_LEVER).is_empty() {
         tracing::info!("settings: refuel_buzz and refuel_lever were both on; R2 plays one, so the buzz is off");
     }
+    others_off(UP_DOWN);
     if !others_off(RPM_LIGHT).is_empty() {
         tracing::info!("settings: full_pedal_light and rpm_light were both on; the light bar shows one, so full_pedal_light is off");
     }
@@ -1478,10 +1476,10 @@ mod tests {
         let was = order();
         let mut his = was;
         (his[11], his[12]) = (10, 10);
-        assert_eq!((missing(&his), again(&his, 10), again(&his, 9)), (vec!["lightning", "underwater"], true, false));
+        assert_eq!((missing(&his), again(&his, 10), again(&his, 9)), (vec!["lightning", "flashlight"], true, false));
         let whole = complete(&his, &was);
         assert_eq!((whole[10], whole[11], whole[12], twice(&whole)), (11, 10, 12, vec![]));
-        // The low health up to the first place, the police to the second: what was there goes where they were.
+        // The sixth up to the first place, the seventh to the second: what was there goes where they were.
         let mut his = was;
         (his[0], his[1]) = (5, 6);
         let whole = complete(&his, &was);
@@ -1504,12 +1502,12 @@ mod tests {
         // One twice, and the others not there: what is there first, the others where they are by default.
         reset();
         read("light_priority_2 = flashlight\r\nlight_priority_3 = flashlight\r\nlight_priority_4 = nonsense\r\n");
-        assert_eq!(looks(), [Dying, Hits, Profile, Love, Who, Weak, Police, Torch, Adrenaline, Joint, Drive, Storm, Water]);
-        // A priority order from when there were six effects: the effects that preceded all six still do, the
-        // joint effect is adjacent to the adrenaline effect, and the water effect comes last.
+        assert_eq!(looks(), [Dying, Weak, Hits, Profile, Love, Who, Adrenaline, Joint, Police, Drive, Water, Storm, Torch]);
+        // From when there were six: they stay as they were to each other, and each of the others is after
+        // the one that it follows by default.
         reset();
         read("light_priority_1 = adrenaline\r\nlight_priority_2 = police chase\r\nlight_priority_3 = flashlight\r\nlight_priority_4 = low health\r\nlight_priority_5 = driving\r\nlight_priority_6 = lightning\r\n");
-        assert_eq!(looks(), [Dying, Hits, Profile, Love, Who, Adrenaline, Joint, Police, Torch, Weak, Drive, Storm, Water]);
+        assert_eq!(looks(), [Dying, Adrenaline, Joint, Police, Torch, Weak, Hits, Profile, Love, Who, Drive, Water, Storm]);
         reset();
         // On from the start, and there is something to see.
         assert_eq!((weak_light(), torch_light(), rpm_light(), pedal_light(), police_light(), stars(), healed_light() && bolt_light() && adrenaline_light() && death_light()), (Some(40), true, 3, 0, true, true, true));
@@ -1535,8 +1533,8 @@ mod tests {
             "low_health_light = under 40%", "low_health_colour = red", "police_light = on", "police_first_colour = red", "police_second_colour = blue",
             "flashlight_light = on", "flashlight_colour = white", "light_bar_colour = off", "wanted_stars = on", "boat_light = off", "plane_light = off", "helicopter_light = off",
             "healed_colour = green", "jason_colour = sky blue", "lucia_colour = magenta", "character_colour_stays = off", "lightning_colour = white", "adrenaline_colour = yellow", "joint_colour = green", "cocaine_colour = white", "downed_colour = yellow", "killed_colour = red", "profile_down_colour = purple", "profile_up_colour = sky blue", "relationship_down_colour = grey-blue", "relationship_up_colour = pink", "flash_brightness = 100%", "death_colour = red",
-            "light_priority_1 = dying", "light_priority_2 = hits", "light_priority_3 = criminal profile", "light_priority_4 = relationship",
-            "light_priority_5 = character switch", "light_priority_6 = low health", "light_priority_7 = police chase", "light_priority_8 = flashlight", "light_priority_9 = adrenaline", "light_priority_10 = joint and cocaine", "light_priority_11 = driving", "light_priority_12 = lightning", "light_priority_13 = underwater", "professional_colour = yellow", "hardened_colour = orange", "violent_colour = purple", "psycho_colour = lilac", "irredeemable_colour = grey-blue", "profile_up_down = on", "profile_colours = on", "light_bar_brightness = 100%", "storm_dark = on",
+            "light_priority_1 = dying", "light_priority_2 = low health", "light_priority_3 = hits", "light_priority_4 = criminal profile",
+            "light_priority_5 = relationship", "light_priority_6 = character switch", "light_priority_7 = adrenaline", "light_priority_8 = joint and cocaine", "light_priority_9 = police chase", "light_priority_10 = driving", "light_priority_11 = underwater", "light_priority_12 = lightning", "light_priority_13 = flashlight", "professional_colour = yellow", "hardened_colour = orange", "violent_colour = purple", "psycho_colour = lilac", "irredeemable_colour = grey-blue", "profile_up_down = on", "profile_colours = off", "light_bar_brightness = 100%", "storm_dark = on",
             "underwater_light = on", "underwater_colour = cyan", "underwater_swimming = off", "underwater_boat = off",
             // Its page is the third row of the menu, so that whoever does not want it finds the switch.
             "light_bar = on",

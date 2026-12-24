@@ -133,18 +133,18 @@ pub(crate) enum Effect {
 /// In the order of settings.rs' `LIGHTS`.
 pub(crate) const EFFECTS: [Effect; 13] = [
     Effect::Dying,
+    Effect::Weak,
     Effect::Hits,
     Effect::Profile,
     Effect::Love,
     Effect::Who,
-    Effect::Weak,
-    Effect::Police,
-    Effect::Torch,
     Effect::Adrenaline,
     Effect::Joint,
+    Effect::Police,
     Effect::Drive,
-    Effect::Storm,
     Effect::Water,
+    Effect::Storm,
+    Effect::Torch,
 ];
 
 /// Each half as a chase begins (ms): 2.9 flashes a second, still under the 3 that can harm.
@@ -407,9 +407,15 @@ pub(crate) struct Look {
     pub order: [Effect; EFFECTS.len()],
 }
 
+/// The order that the tests go by, whatever the mod's own is.
+const TRIED: [Effect; EFFECTS.len()] = {
+    use Effect::*;
+    [Dying, Hits, Profile, Love, Who, Weak, Police, Torch, Adrenaline, Joint, Drive, Storm, Water]
+};
+
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [dim(PALETTE[2], 70), PALETTE[1], RED], weak: RED, healed: PALETTE[4], joint: PALETTE[4], cocaine: PALETTE[12], flash: [PALETTE[2], RED, PALETTE[9], PALETTE[7], PALETTE[13], PALETTE[11], PALETTE[2], PALETTE[1], PALETTE[9], PALETTE[14], PALETTE[13]], who: [PALETTE[7], PALETTE[10]], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: EFFECTS }
+        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [dim(PALETTE[2], 70), PALETTE[1], RED], weak: RED, healed: PALETTE[4], joint: PALETTE[4], cocaine: PALETTE[12], flash: [PALETTE[2], RED, PALETTE[9], PALETTE[7], PALETTE[13], PALETTE[11], PALETTE[2], PALETTE[1], PALETTE[9], PALETTE[14], PALETTE[13]], who: [PALETTE[7], PALETTE[10]], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: TRIED }
     }
 }
 
