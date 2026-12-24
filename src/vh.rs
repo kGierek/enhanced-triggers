@@ -209,6 +209,31 @@ pub(crate) mod fake {
         std::ptr::null()
     }
 
+    /// A game that answers: what each native says, by its id and what it was given (None: zeros).
+    pub(crate) type Says = Box<dyn Fn(u64, &[u64]) -> Option<[u64; 2]> + Send>;
+    static GAME: Mutex<Option<Says>> = Mutex::new(None);
+    static ASKED: Mutex<(u64, Vec<u64>)> = Mutex::new((0, Vec::new()));
+
+    unsafe extern "C" fn begins(id: u64) {
+        *ASKED.lock().unwrap() = (id, Vec::new());
+    }
+    unsafe extern "C" fn given(cell: u64) {
+        ASKED.lock().unwrap().1.push(cell);
+    }
+    unsafe extern "C" fn says() -> *const u64 {
+        static SAID: Mutex<[u64; 2]> = Mutex::new([0; 2]);
+        let (id, cells) = ASKED.lock().unwrap().clone();
+        let said = GAME.lock().unwrap().as_ref().and_then(|says| says(id, &cells)).unwrap_or([0; 2]);
+        let mut to = SAID.lock().unwrap();
+        *to = said;
+        to.as_ptr()
+    }
+
+    pub(crate) fn game(says_what: Says) -> Api {
+        *GAME.lock().unwrap() = Some(says_what);
+        Api { native: (begins, given, says), ..api() }
+    }
+
     pub(crate) fn with_pad(pad_state: unsafe extern "C" fn(*mut Pad) -> i32) -> Api {
         Api { pad_state, ..api() }
     }

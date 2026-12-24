@@ -6,11 +6,13 @@
 
 mod abs;
 mod ammo;
+mod case;
 mod chute;
 mod cost;
 mod feel;
 mod fishing;
 mod gym;
+mod hands;
 mod hits;
 mod inputs;
 mod lang;
@@ -30,6 +32,29 @@ mod unload;
 mod update;
 mod vh;
 mod watch;
+
+/// Tests only: how much memory this program has in use, by its allocations.
+#[cfg(test)]
+pub(crate) mod heap {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
+
+    pub static LIVE: AtomicIsize = AtomicIsize::new(0);
+    struct Counted;
+    // SAFETY: the system's own, counted.
+    unsafe impl GlobalAlloc for Counted {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            LIVE.fetch_add(layout.size() as isize, Relaxed);
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+            LIVE.fetch_sub(layout.size() as isize, Relaxed);
+            unsafe { System.dealloc(at, layout) }
+        }
+    }
+    #[global_allocator]
+    static ALL: Counted = Counted;
+}
 
 use std::ffi::c_void;
 use std::path::PathBuf;
@@ -87,10 +112,13 @@ pub(crate) fn now() -> feel::Now {
     let ms = unsafe { GetTickCount64() };
     let kickdown = feel::KICK.lock().unwrap_or_else(|e| e.into_inner()).step(pulls[1], zone, ms);
     let (chute, opens) = chute::now();
-    feel::Now { paused: paused(), wheel, kickdown, chute, opens, gym: gym::now(now.titles, now.in_vehicle, pulls), hit: gym::hit(), fishing: fishing::now(now.titles, now.in_vehicle, pulls), ..now }
+    let (hands, beat) = hands::now(wheel, pulls);
+    feel::Now { paused: paused(), wheel, kickdown, chute, opens, hands, beat, gym: gym::now(now.titles, now.in_vehicle, pulls), hit: gym::hit(), fishing: fishing::now(now.titles, now.in_vehicle, pulls), ..now }
 }
 
 static SCRIPT: AtomicUsize = AtomicUsize::new(0);
+/// Whether the title's own part runs: without it, the weapon in the player's hand is not known.
+static RUNS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// This module, and whether it found ViceHook and started (once).
 static MODULE: AtomicUsize = AtomicUsize::new(0);
 static ATTACHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -189,6 +217,7 @@ fn start(api: &vh::Api) {
         title
     };
     menu::set_problem(problem);
+    RUNS.store(problem.is_none(), Relaxed);
     tracing::info!("pad: its buttons {}", if pads { "are read beside the game" } else { "are not seen: no weapon wheel" });
     let state = problem.map_or("running".to_owned(), |p| format!("not running ({p:?})"));
     tracing::info!("{state}");
@@ -230,6 +259,9 @@ unsafe extern "C" fn script() {
             fishing::poll(api, weapon);
             drop(part);
             chute::poll(api, title::driving());
+            if RUNS.load(Relaxed) {
+                hands::poll(api, weapon, title::driving());
+            }
             watch::poll(api);
             hits::poll(api);
             update::poll(api);

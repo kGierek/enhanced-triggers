@@ -149,6 +149,9 @@ pub(crate) const EFFECTS: [Effect; 13] = [
 
 /// Each half as a chase begins (ms): 2.9 flashes a second, still under the 3 that can harm.
 pub(crate) const QUICK: u64 = 170;
+/// Duration of each half period of the bar and of the stars (ms) while the police have lost the
+/// player: much slower than during the chase.
+pub(crate) const SEARCH: u64 = 1200;
 
 /// One of them but the driving, as it is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,7 +213,7 @@ impl Alert {
         match self {
             Alert::Begins => Some(Duration::from_millis(QUICK)),
             Alert::Chase => Some(Duration::from_millis(250)),
-            Alert::Search => Some(Duration::from_millis(500)),
+            Alert::Search => Some(Duration::from_millis(SEARCH)),
             Alert::Weak | Alert::Death | Alert::Healed | Alert::Flash(..) | Alert::Who(..) | Alert::Bolt(..) | Alert::Adrenaline | Alert::Joint(_) | Alert::Cocaine | Alert::Torch => None,
         }
     }
@@ -241,7 +244,7 @@ impl Alert {
             Alert::Weak => pulse(look.weak, since),
             Alert::Death => heartbeat(look.death, since),
             Alert::Healed => look.healed,
-            Alert::Flash(_, flash, long) => blaze(look.flash[flash as usize], under, since, if long { 3 } else { 1 }),
+            Alert::Flash(_, flash, long) => blaze(look.flash[flash as usize], under, since, flash.pace(long)),
             Alert::Who(lucia, over) => mix(look.who[usize::from(lucia)].map(f32::from), under.map(f32::from), f32::from(over.min(10)) / 10.0),
             Alert::Adrenaline => look.adrenaline,
             Alert::Cocaine => look.cocaine,
@@ -309,27 +312,61 @@ impl Flash {
             _ => Effect::Profile,
         }
     }
+
+    /// Timing of the flash; `long`: for a whole level. The relationship's flashes are longer (the one for
+    /// a hug was too short). A profile change stands out in a chase: dark first, then slow (Hardened's
+    /// orange, 0.3 s at a time, was not noticeable between the red of the police and the red of a
+    /// kill).
+    pub fn pace(self, long: bool) -> Pace {
+        let (dark, each, times) = match (self.effect(), long) {
+            (Effect::Love, false) => (0, 1480, 1),
+            (Effect::Love, true) => (0, 1000, 3),
+            (_, false) => (0, FLASH, 1),
+            (_, true) => (240, 1120, 3),
+        };
+        Pace { dark, each, times }
+    }
 }
 
-/// How long such a one lasts (ms); and a long one, for a whole level: three in a row.
-pub(crate) const FLASH: u64 = 700;
-pub(crate) const LONG: u64 = 3 * FLASH;
+/// How a flash goes: how long it is dark before it, how long one takes, its own dark end with it
+/// (ms), and how many there are in a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Pace {
+    dark: u64,
+    each: u64,
+    times: u64,
+}
 
-/// `rgb`, then in steps into the dark; after `times` of that `under` comes back from it. So it is
-/// seen over any colour, its own too.
-fn blaze(rgb: [u8; 3], under: [u8; 3], since: Duration, times: u64) -> [u8; 3] {
+impl Pace {
+    /// All of it (ms).
+    pub fn lasts(self) -> u64 {
+        self.dark + self.each * self.times
+    }
+}
+
+/// How long most of them last (ms).
+pub(crate) const FLASH: u64 = 700;
+
+/// `rgb`, then in steps into the dark, as `pace` has it; after the last one `under` comes back
+/// from it. So it is seen over any colour, its own too.
+fn blaze(rgb: [u8; 3], under: [u8; 3], since: Duration, pace: Pace) -> [u8; 3] {
     const STEP: u64 = 60;
-    const FULL: u64 = 300;
-    const DARK: u64 = 480;
-    let ms = since.as_millis().min(60_000) as u64;
-    let round = (ms / FLASH).min(times - 1);
+    const OUT: u64 = 180;
+    const BACK: u64 = 220;
+    let Pace { dark: first, each, times } = pace;
+    let (full, dark) = (each - BACK - OUT, each - BACK);
+    let Some(ms) = (since.as_millis().min(60_000) as u64).checked_sub(first) else { return [0; 3] };
+    let round = (ms / each).min(times - 1);
     let last = round + 1 == times;
-    let ms = (ms - round * FLASH) / STEP * STEP;
-    let (rgb, share) = match ms {
-        ..FULL => (rgb, 1.0),
-        ..DARK => (rgb, 1.0 - (ms - FULL + STEP) as f32 / (DARK - FULL) as f32),
-        _ if !last => (rgb, 0.0),
-        _ => (under, ((ms - DARK + STEP) as f32 / (FLASH - DARK) as f32).min(1.0)),
+    let ms = (ms - round * each) / STEP * STEP;
+    let (rgb, share) = if ms < full {
+        (rgb, 1.0)
+    } else if ms < dark {
+        (rgb, 1.0 - (ms - full + STEP) as f32 / OUT as f32)
+    } else if !last {
+        (rgb, 0.0)
+    } else {
+        (under, ((ms - dark + STEP) as f32 / BACK as f32).min(1.0))
     };
     rgb.map(|v| (f32::from(v) * share).round() as u8)
 }
@@ -538,13 +575,17 @@ pub(crate) fn tint(t: f32, revs: [[u8; 3]; 3]) -> [u8; 3] {
 /// Six stars: all five lights, the middle one blinking; `lost`: all blink, as the stars in the game
 /// do. The third-highest bit (0x20): applied at once, without fade-in.
 pub(crate) fn stars(stars: u8, lost: bool, since: Duration) -> u8 {
-    let dark = since.as_millis() / 500 % 2 == 1;
+    let dark = since.as_millis() / if lost { u128::from(SEARCH) } else { 500 } % 2 == 1;
     0x20 | match (stars, dark) {
         (_, true) if lost => 0,
         (6.., true) => 0x1B,
         (n, _) => 0x1F & !(0x1F >> n.min(5)),
     }
 }
+
+/// From which bit on, beside the player lights, their brightness is kept as the pad has it: 0
+/// full, 1 the middle one, 2 the least.
+pub(crate) const LEVEL: u8 = 6;
 
 /// How long each half of the blink lasts: 2 a second at full gas, 2.2 at full brake.
 pub(crate) fn half(p: Pedal) -> Duration {
@@ -878,7 +919,7 @@ mod tests {
         let at = |n, lost, ms| stars(n, lost, Duration::from_millis(ms)) & 0x1F;
         assert_eq!([1, 2, 3, 4, 5, 6].map(|n| at(n, false, 0)), [0b10000, 0b11000, 0b11100, 0b11110, 31, 31], "from the right");
         assert_eq!([1, 2, 3, 4, 5, 6].map(|n| at(n, false, 500)), [0b10000, 0b11000, 0b11100, 0b11110, 31, 0b11011]);
-        assert_eq!((at(3, true, 499), at(3, true, 500), at(6, true, 600), at(6, true, 1000)), (0b11100, 0, 0, 31));
+        assert_eq!((at(3, true, 1199), at(3, true, 1200), at(6, true, 1300), at(6, true, 2400)), (0b11100, 0, 0, 31));
     }
 
     #[test]

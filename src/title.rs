@@ -383,6 +383,15 @@ pub(crate) fn shop_menu() -> Option<(bool, bool)> {
     Some((shop, modal))
 }
 
+/// Tests: as the title's own parts would have it.
+#[cfg(test)]
+pub(crate) fn as_if(driving: bool, weapon: (u32, u32), titles: [Option<Trigger>; 2]) {
+    DRIVING.store(driving, Relaxed);
+    DRIVING_AT.store(unsafe { GetTickCount64() }, Relaxed);
+    (HASH.store(weapon.0, Relaxed), GROUP.store(weapon.1, Relaxed));
+    *TITLES.lock().unwrap_or_else(|e| e.into_inner()) = titles;
+}
+
 /// Whether the player is in a vehicle, as the title last had it.
 pub(crate) fn driving() -> bool {
     DRIVING.load(Relaxed)

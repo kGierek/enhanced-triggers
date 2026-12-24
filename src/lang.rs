@@ -175,7 +175,7 @@ pub(crate) fn wrap(text: &str, most: f32) -> [String; 2] {
     }
 }
 
-/// Texts only in Polish so far. Empty before a release.
+/// Texts only in English so far. Empty before a release.
 #[cfg(test)]
 pub(crate) const LATER: &[&str] = &[];
 

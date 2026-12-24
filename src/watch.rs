@@ -17,6 +17,18 @@ const WANTED: u64 = 0xF674_0262_543A_CD06;
 /// 0 stars dim (crime reported, no police present yet), 1 player visible to the police,
 /// 3 police searching (stars blink), 2 transition between 1 and 3 in either direction.
 const EVASION: u64 = 0x336F_F3B1_61B9_577A;
+/// _GET_WANTED_INCIDENT_FOR_PED (ped, slot, inactive too) -> int: the police case, -1 none. A crime
+/// that is only reported has one, while the player's wanted level and score are still 0 and the
+/// game shows its stars dim (in-game log).
+const INCIDENT: u64 = 0xC608_3B9E_AAA4_6238;
+/// _GET_WANTED_LAW_INCIDENT_POSITION (case, bool) -> vector, GET_ENTITY_COORDS (entity, bool) ->
+/// vector: outside of the case's area the game shows no stars while nobody is pursuing the player,
+/// though the case remains (observed in game). The map has two circles with the same centre:
+/// _GET_WANTED_INCIDENT_SEARCH_RADIUS (case) -> float (m), 150 in an in-game log, and
+/// _GET_WANTED_INCIDENT_RADIUS, 30.
+const CASE_PLACE: u64 = 0x0AD1_7D3F_EACC_4526;
+const CIRCLES: [u64; 2] = [0xCB05_E36A_4C6A_877F, 0xA738_5770_3784_1648];
+const COORDS: u64 = 0x6C66_0BB2_5792_A0F9;
 const FLASHLIGHT: u64 = 0x338B_A50A_44ED_0EE7;
 const HEALTH: u64 = 0x158C_3F08_7DC9_7878;
 const MAX_HEALTH: u64 = 0x92E8_F3C3_EA28_A89F;
@@ -80,6 +92,9 @@ pub(crate) struct Seen {
     /// The wanted stars (0 to 6), and whether the police search for the player.
     pub stars: u8,
     pub lost: bool,
+    /// The stars' brightness as the pad has it (see `light::LEVEL`): 0 full, 2 the least. Reported
+    /// only, nobody there yet: see [`REPORTED`].
+    pub dim: u8,
 }
 
 /// `was`: as it was last read; `evasion` None: the layer cannot tell.
@@ -91,6 +106,43 @@ fn police(wanted: i32, evasion: Option<i32>, was: Police) -> Police {
         Some(3) => Police::Search,
         Some(_) if matches!(was, Police::See | Police::Search) => was,
         Some(_) => Police::Search,
+    }
+}
+
+/// The police cases against the player, by number (-1: none).
+struct Cases {
+    /// The case for which the player is or was pursued: what remains of it is not a new report.
+    chased: i32,
+    /// The one whose dim stars were shown already.
+    told: i32,
+    /// Within the outer circle, and the inner one.
+    within: [bool; 2],
+}
+
+impl Cases {
+    const NONE: Cases = Cases { chased: -1, told: -1, within: [false; 2] };
+
+    /// `apart`: the player's distance from the centre of the case's area, and the radii of its outer and
+    /// inner circles (m), where the game provides them. Returns whether the player is only reported, and
+    /// inside the area; and whether that is new.
+    fn step(&mut self, wanted: i32, case: i32, apart: Option<(f32, [f32; 2])>) -> (bool, bool) {
+        if case < 0 {
+            *self = Cases::NONE;
+            return (false, false);
+        }
+        // Player position unknown: counted as in neither circle, otherwise the stars might stay lit
+        // permanently. Moving back and forth across an edge changes nothing.
+        self.within = apart.map_or([false; 2], |(apart, reach)| [0, 1].map(|i| reach[i] > 0.0 && apart <= reach[i] + if self.within[i] { [5.0, 2.0][i] } else { 0.0 }));
+        if wanted > 0 {
+            self.chased = case;
+            return (false, false);
+        }
+        let there = case != self.chased && self.within != [false; 2];
+        let news = there && self.told != case;
+        if news {
+            self.told = case;
+        }
+        (there, news)
     }
 }
 
@@ -410,14 +462,19 @@ const BEGINS: u64 = 8 * crate::light::QUICK;
 /// When it last began.
 static BEGAN_AT: AtomicU64 = AtomicU64::new(0);
 
+/// While the player is only reported, the brightness of the stars in the area's outer circle, and in
+/// the inner one, where they are brighter. The pad also has a medium level (1), but it looks the
+/// same as the lowest one (tested in both circles).
+const REPORTED: [u8; 2] = [2, 0];
+
 /// Bits: 1 and 2 the police (1 see, 2 search, 3 only reported), 4 the flashlight, 8 weak, from 16 on
-/// the stars; when it was read (ms).
+/// the stars, 128 in the inner circle; when it was read (ms).
 static SEEN: AtomicU8 = AtomicU8::new(0);
 static READ_AT: AtomicU64 = AtomicU64::new(0);
 
 fn unpack(bits: u8) -> Seen {
     let police = match bits & 3 { 1 => Police::See, 2 => Police::Search, 3 => Police::Reported, _ => Police::None };
-    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, flash: None, who: None, dead: DEAD.load(Relaxed), adrenaline: ADRENALINE.load(Relaxed), joint: None, cocaine: TAKES.load(Relaxed), bolt: None, storm: false, water: match WATER.load(Relaxed) { 1 => Water::Swims, 2 => Water::Under, _ => Water::None }, stars: bits >> 4, lost: police == Police::Search }
+    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, flash: None, who: None, dead: DEAD.load(Relaxed), adrenaline: ADRENALINE.load(Relaxed), joint: None, cocaine: TAKES.load(Relaxed), bolt: None, storm: false, water: match WATER.load(Relaxed) { 1 => Water::Swims, 2 => Water::Under, _ => Water::None }, stars: bits >> 4 & 7, lost: police == Police::Search, dim: if police == Police::Reported { REPORTED[usize::from(bits >> 7)] } else { 0 } }
 }
 
 fn ticks() -> u64 {
@@ -428,6 +485,20 @@ fn ticks() -> u64 {
 /// As last read; nothing where that is over a second ago (the script stands still:
 /// the pause menu, a loading screen), nor what is off in the menu.
 pub(crate) fn now() -> Seen {
+    with_siren(asked(), settings::siren_light(), crate::ride::siren())
+}
+
+/// The player's own siren: the same two colours, except in a police chase, which stays distinguishable.
+fn with_siren(seen: Seen, how: u8, on_for: Option<u64>) -> Seen {
+    let own = match (how, on_for) {
+        (1, Some(ms)) if ms < BEGINS => Police::Begins,
+        (2, Some(_)) => Police::See,
+        _ => Police::None,
+    };
+    Seen { police: if seen.police == Police::None { own } else { seen.police }, ..seen }
+}
+
+fn asked() -> Seen {
     // Not over because the script stands still: the pause menu would light the bar up.
     let storm = settings::storm_dark() && ticks().saturating_sub(FLASHED_AT.load(Relaxed)) < OVER;
     if ticks().saturating_sub(READ_AT.load(Relaxed)) > 1000 {
@@ -457,6 +528,7 @@ pub(crate) fn now() -> Seen {
         water: if settings::wet_light() { seen.water } else { Water::None },
         stars: if settings::stars() { seen.stars } else { 0 },
         lost: seen.lost,
+        dim: seen.dim,
     }
 }
 
@@ -480,10 +552,8 @@ fn tell_engine(at: u64) {
 }
 
 /// A save is being loaded: no time to ask for people.
-static LOADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub(crate) fn loading() -> bool {
-    LOADING.load(Relaxed)
+pub(crate) fn loading(api: &Api) -> bool {
+    api.has(LOADS) && api.ask(LOADS, &[0])[0] & 0xFF != 0
 }
 
 /// From the script, each frame.
@@ -513,16 +583,35 @@ pub(crate) fn poll(api: &Api) {
     }
     let ask = |id: u64, cells: &[u64]| api.has(id).then(|| api.ask(id, cells)[0] as i32);
     // While the game loads, the player's ped appears and disappears: held and consumed items are not queried.
-    let loads = (who || profile || love || hits || joint || cocaine || shot) && ask(LOADS, &[0]).is_some_and(|v| v & 0xFF != 0);
-    LOADING.store(loads, Relaxed);
+    let loads = loading(api);
     let was = SEEN.load(Relaxed);
     let old = unpack(was);
     let mut bits = 0;
-    if chase {
+    if chase && !loads {
         let wanted = ask(WANTED, &[a, b]).unwrap_or(0);
         let evasion = if wanted > 0 { ask(EVASION, &[a, b, 0, 0]) } else { None };
-        let now = police(wanted, evasion, old.police);
-        if begins(old.police, now) {
+        static CASES: Mutex<Cases> = Mutex::new(Cases::NONE);
+        let case = ask(INCIDENT, &[a, b, 0, 0]).unwrap_or(-1);
+        let apart = (case >= 0 && [CASE_PLACE, CIRCLES[0], CIRCLES[1], COORDS].iter().all(|&id| api.has(id))).then(|| {
+            // x and y are in the first cell.
+            let [me, middle] = [api.ask(COORDS, &[a, b, 1]), api.ask(CASE_PLACE, &[case as u64, 0])].map(|v| [v[0] as u32, (v[0] >> 32) as u32].map(f32::from_bits));
+            ((me[0] - middle[0]).hypot(me[1] - middle[1]), CIRCLES.map(|id| f32::from_bits(api.ask(id, &[case as u64])[0] as u32)))
+        });
+        // Its stars as the title has them: one without any shows none; one that is not found, one.
+        let known = (wanted <= 0 && case >= 0).then(|| crate::case::stars(case));
+        static TOLD: Mutex<(u32, Option<(i32, Option<i32>)>)> = Mutex::new((0, None));
+        let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(is) = known.map(|stars| (case, stars)).filter(|is| told.1 != Some(*is) && told.0 < 100) {
+            *told = (told.0 + 1, Some(is));
+            tracing::info!("light bar: police case {case} while he is not wanted, its stars: {}", is.1.map_or("not found".into(), |n| n.to_string()));
+        }
+        drop(told);
+        let mut cases = CASES.lock().unwrap_or_else(|e| e.into_inner());
+        let (reported, news) = if known == Some(Some(0)) { (false, false) } else { cases.step(wanted, case, apart) };
+        bits |= if cases.within[1] { 0x80 } else { 0 };
+        drop(cases);
+        let (wanted, now) = if reported { (known.flatten().unwrap_or(1), Police::Reported) } else { (wanted, police(wanted, evasion, old.police)) };
+        if if reported { news } else { begins(old.police, now) } {
             BEGAN_AT.store(at, Relaxed);
         }
         bits |= match now { Police::None | Police::Begins => 0, Police::See => 1, Police::Search => 2, Police::Reported => 3 };
@@ -531,10 +620,16 @@ pub(crate) fn poll(api: &Api) {
     if torch && ask(FLASHLIGHT, &[a, b]).is_some_and(|v| v & 0xFF == 1) {
         bits |= 4;
     }
+    // A different character than before, after a switch or a loaded save: that is not healing.
+    static WHOSE: AtomicU64 = AtomicU64::new(0);
+    let same = WHOSE.swap(a, Relaxed) == a;
+    if !same || loads {
+        HURT.store(false, Relaxed);
+    }
     if (heals || limit.is_some())
         && let (Some(health), Some(max)) = (ask(HEALTH, &[a, b]), ask(MAX_HEALTH, &[a, b, 0]))
     {
-        if limit.is_some_and(|limit| weak(health, max, limit, old.weak)) {
+        if limit.is_some_and(|limit| weak(health, max, limit, old.weak && same)) {
             bits |= 8;
         }
         let (hurt, done) = healed(health, max, HURT.load(Relaxed));
@@ -588,7 +683,8 @@ pub(crate) fn poll(api: &Api) {
                 let small = [[Flash::ProfileDown, Flash::ProfileUp], [Flash::LoveDown, Flash::LoveUp]][n][usize::from(up)];
                 match rank(now.1).filter(|&r| n == 0 && level && settings::flash_light(r)) {
                     Some(rank) => crate::hits::add(rank, true),
-                    None => crate::hits::add(small, level),
+                    // A new profile whose own colour is off: only the player's action is shown.
+                    None => crate::hits::add(small, level && (n == 1 || settings::value(settings::EACH_PROFILE) == 0)),
                 }
             }
         }
@@ -640,13 +736,236 @@ pub(crate) fn poll(api: &Api) {
     if bits != was && *said < 200 {
         *said += 1;
         let now = unpack(bits);
-        tracing::info!("light bar: police {:?}, {} stars, flashlight {}, low health {}", now.police, now.stars, now.torch, now.weak);
+        tracing::info!("light bar: police {:?}, {} stars{}, flashlight {}, low health {}", now.police, now.stars, if now.police != Police::Reported { "" } else if bits & 0x80 != 0 { " (inner circle)" } else { " (outer circle, dim)" }, now.torch, now.weak);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the game says in [`as_the_game_goes`].
+    #[derive(Clone, Copy)]
+    struct World {
+        ped: u64,
+        lucia: bool,
+        health: i32,
+        dead: bool,
+        loads: bool,
+        wanted: i32,
+        evasion: i32,
+        case: i32,
+        /// The player's distance from the centre of the case's area.
+        apart: f32,
+        score: f32,
+        level: i32,
+        love: f32,
+        /// The distance to the other character, and whether the player's hands are free.
+        other: f32,
+        hands_free: bool,
+        /// The ped the player is aiming at (0: none), whether it is dead, and who killed it.
+        aim: u64,
+        killed: bool,
+        by_him: bool,
+    }
+    static WORLD: Mutex<World> = Mutex::new(World::CALM);
+    impl World {
+        const CALM: World = World { ped: 7, lucia: false, health: 200, dead: false, loads: false, wanted: 0, evasion: 0, case: -1, apart: 0.0, score: 0.0, level: 5, love: 31.0, other: 50.0, hands_free: true, aim: 0, killed: false, by_him: true };
+        fn says(self, id: u64, cells: &[u64]) -> Option<[u64; 2]> {
+            let f = |v: f32| u64::from(v.to_bits());
+            let one = |v: u64| Some([v, 0]);
+            match id {
+                PLAYER_PED_ID => Some([self.ped, 1]),
+                WANTED => one(self.wanted as u32 as u64),
+                EVASION => one(self.evasion as u32 as u64),
+                INCIDENT => one(self.case as u32 as u64),
+                CASE_PLACE => Some([f(100.0) | f(50.0) << 32, 0]),
+                COORDS => Some([f(100.0 + self.apart + if cells[0] == 99 { self.other } else { 0.0 }) | f(50.0) << 32, 0]),
+                // The other character; on foot; the player's hands.
+                0xDA47_D31E_9BE2_9968 => Some([99, 1]),
+                0x3855_BEAA_4F89_FCCE => one(match cells[2] { 16 => 1, 19 => self.hands_free.into(), _ => 0 }),
+                // The ped aimed at, written to the requested location; it exists, is a person, and was hurt by the player.
+                0xF47C_F152_597E_83EE if self.aim != 0 => {
+                    // SAFETY: the mod's own room for it, on this thread.
+                    unsafe { (cells[1] as *mut [u64; 2]).write([self.aim, 1]) };
+                    one(1)
+                }
+                0xD1F0_E988_2BD4_2914 | 0xD225_B15A_307E_896E => one(1),
+                0xEEBC_5379_8491_8413 => one(self.by_him.into()),
+                IS_DEAD if cells[0] == self.aim => one(self.killed.into()),
+                id if id == CIRCLES[0] => one(f(150.0)),
+                id if id == CIRCLES[1] => one(f(30.0)),
+                HEALTH => one(self.health as u32 as u64),
+                MAX_HEALTH => one(200),
+                IS_DEAD => one(self.dead.into()),
+                LOADS => one(self.loads.into()),
+                WHO => one(if self.lucia { LUCIA_IS } else { JASON_IS }.into()),
+                DEPLETION => one(f(1.0)),
+                LOVE => one(f(self.love)),
+                // The player's camera, always active.
+                id if id == CAMERAS[0] => one(1),
+                id if id == PROFILE[0] => one(f(if cells[0] as u32 == PROFILE_OF[0] { self.score } else { -20.0 })),
+                id if id == PROFILE[1] => one(if cells[0] as u32 == PROFILE_OF[0] { self.level as u32 as u64 } else { 4 }),
+                _ => None,
+            }
+        }
+    }
+
+    /// The whole of it as the game goes, asked as in the game: what there is to show each time.
+    #[test]
+    #[ignore = "half a minute: before a release (--ignored)"]
+    fn as_the_game_goes() {
+        use std::time::{Duration, Instant};
+        settings::reset();
+        let api = crate::vh::fake::game(Box::new(|id, cells| WORLD.lock().unwrap().says(id, cells)));
+        // One look and what comes of it; then on for so long (ms).
+        let go = |world: World, ms: u64| {
+            *WORLD.lock().unwrap() = world;
+            let until = Instant::now() + Duration::from_millis(ms);
+            loop {
+                std::thread::sleep(Duration::from_millis(110));
+                poll(&api);
+                if Instant::now() >= until {
+                    return now();
+                }
+            }
+        };
+        let calm = World::CALM;
+        let shown = |s: Seen| (s.police, s.stars, s.dim, s.lost);
+        go(calm, 2300);
+        assert_eq!(Seen { water: Water::None, ..now() }, Seen::default(), "nothing");
+        // A crime is reported: a few quick changes of the bar, then the stars alone; full in the
+        // inner circle, dim in the outer one, none beyond, and there again without the quick ones.
+        let seen = World { case: 0, apart: 10.0, ..calm };
+        assert_eq!(shown(go(seen, 0)), (Police::Begins, 1, 0, false));
+        assert_eq!(shown(go(seen, 1400)), (Police::None, 1, 0, false));
+        assert_eq!(shown(go(World { apart: 60.0, ..seen }, 0)), (Police::None, 1, 2, false));
+        assert_eq!(shown(go(World { apart: 170.0, ..seen }, 0)), (Police::None, 0, 0, false));
+        assert_eq!(shown(go(World { apart: 140.0, ..seen }, 0)), (Police::None, 1, 2, false));
+        // The police arrive: quick changes again, then the chase; they lose the player; it is over, and
+        // what remains of the case has no effect.
+        let chased = World { wanted: 3, evasion: 1, apart: 60.0, ..seen };
+        assert_eq!(shown(go(chased, 0)), (Police::Begins, 3, 0, false));
+        assert_eq!(shown(go(chased, 1400)), (Police::See, 3, 0, false));
+        assert_eq!(shown(go(World { evasion: 3, ..chased }, 0)), (Police::Search, 3, 0, true));
+        assert_eq!(shown(go(World { wanted: 0, evasion: 0, ..chased }, 0)), (Police::None, 0, 0, false));
+        assert_eq!(shown(go(calm, 0)), (Police::None, 0, 0, false));
+        // Hurt, and healed to half: green, once.
+        let hurt = World { health: 60, ..calm };
+        assert_eq!((go(hurt, 0).weak, go(hurt, 0).healed), (true, false));
+        assert_eq!((go(calm, 0).healed, go(calm, 1500).healed), (true, false));
+        // Hurt, then a switch to the other character, who is healthy: that is not healing; neither is
+        // loading a save, nor a respawn after death.
+        let lucia = World { ped: 8, lucia: true, ..calm };
+        go(hurt, 0);
+        let s = go(lucia, 0);
+        assert_eq!((s.weak, s.healed, s.who.is_some()), (false, false, true));
+        go(World { health: 60, ..lucia }, 0);
+        go(World { health: 60, loads: true, ..lucia }, 0);
+        assert!(!go(World { loads: true, ..calm }, 0).healed && !go(calm, 0).healed, "a save is loaded");
+        go(World { health: 0, dead: true, ..calm }, 0);
+        assert!(now().dead && !go(World { ped: 9, ..calm }, 0).healed, "back");
+        // The player's actions: a bad one, a good one; a change of profile, three times; the two characters
+        // closer, and further apart. Each is shown once.
+        let flash = |s: Seen| s.flash.map(|f| (f.1, f.2));
+        go(calm, 3200);
+        assert_eq!(flash(now()), None);
+        let bad = World { score: -4.0, ..calm };
+        assert_eq!((flash(go(bad, 0)), flash(go(bad, 800))), (Some((Flash::ProfileDown, false)), None));
+        assert_eq!((flash(go(calm, 0)), flash(go(calm, 800))), (Some((Flash::ProfileUp, false)), None));
+        let violent = World { level: 4, ..bad };
+        assert_eq!((flash(go(violent, 0)), flash(go(violent, 3000)), flash(go(violent, 800))), (Some((Flash::ProfileDown, true)), Some((Flash::ProfileDown, true)), None));
+        let hug = World { love: 32.0, ..violent };
+        assert_eq!((flash(go(hug, 0)), flash(go(hug, 1000)), flash(go(hug, 500))), (Some((Flash::LoveUp, false)), Some((Flash::LoveUp, false)), None));
+        // With separate colours a new profile has its own, a deed the same as before.
+        settings::step(settings::EACH_PROFILE, 1);
+        assert_eq!((flash(go(World { level: 2, ..hug }, 0)), flash(go(World { level: 2, ..hug }, 3800))), (Some((Flash::Psycho, true)), None));
+        assert_eq!((flash(go(World { level: 2, score: -9.0, ..hug }, 0)), flash(go(World { level: 2, score: -9.0, ..hug }, 800))), (Some((Flash::ProfileDown, false)), None));
+        settings::to_default(settings::UP_DOWN);
+        // The ped aimed at is killed by the player: red. Killed by another, or not aimed at: nothing.
+        let calm = World { level: 2, score: -9.0, ..hug };
+        let shoot = |world: World| {
+            *WORLD.lock().unwrap() = world;
+            for _ in 0..6 {
+                std::thread::sleep(Duration::from_millis(20));
+                crate::hits::poll(&api);
+            }
+            flash(now())
+        };
+        let aims = World { aim: 40, ..calm };
+        assert_eq!((shoot(aims), shoot(World { killed: true, ..aims })), (None, Some((Flash::Killed, false))));
+        go(calm, 800);
+        assert_eq!((shoot(World { aim: 41, ..calm }), shoot(World { aim: 41, killed: true, by_him: false, ..calm })), (None, None));
+        // Next to the other character, R2 makes the two hold hands for as long as it is held: the
+        // heartbeat plays then. Not at a greater distance, nor with a weapon in hand, nor in a car, nor
+        // for long while the game loads.
+        let pull = |r2: u8| {
+            let mut report = [0u8; 64];
+            (report[0], report[6], report[8]) = (1, r2, 8);
+            crate::pad::own_report(0x0DF2, &mut report);
+            crate::hands::now(false, [0, r2])
+        };
+        let hands = |world: World, r2: u8, weapon: u32, driving: bool, ms: u64| {
+            *WORLD.lock().unwrap() = world;
+            for _ in 0..ms / 20 {
+                std::thread::sleep(Duration::from_millis(20));
+                pull(r2);
+                crate::hands::poll(&api, weapon, driving);
+            }
+            pull(r2).0
+        };
+        let beside = World { other: 1.5, ..calm };
+        let held = World { hands_free: false, ..beside };
+        assert_eq!((hands(calm, 0, 0, false, 100), hands(beside, 0, 0, false, 100), hands(beside, 200, 0, false, 200), hands(held, 200, 0, false, 200)), (false, true, true, true));
+        assert!((0..60).map(|_| { std::thread::sleep(Duration::from_millis(20)); hands(held, 200, 0, false, 20); pull(200).1 }).any(|beat| beat), "a heart");
+        assert!(hands(World { other: 2.8, ..held }, 200, 0, false, 100), "a step aside");
+        assert!(!hands(World { other: 4.0, ..held }, 200, 0, false, 100), "too far");
+        assert!(hands(beside, 0, 0, false, 100) && !hands(beside, 200, 0, false, 1300), "R2 does something else");
+        assert!(hands(beside, 0, 0, false, 100) && !hands(beside, 0, 0x5875_B5DC, false, 100), "a weapon");
+        assert!(hands(beside, 0, 0, false, 100) && !hands(beside, 0, 0, true, 100), "a car");
+        assert!(hands(beside, 0, 0, false, 100) && hands(World { loads: true, ..beside }, 0, 0, false, 200) && !hands(World { loads: true, ..beside }, 0, 0, false, 600), "it loads");
+        pull(0);
+        settings::reset();
+    }
+
+    #[test]
+    fn his_own_siren() {
+        let of = |police, how, on_for| with_siren(Seen { police, ..Seen::default() }, how, on_for).police;
+        let none = |how, on_for| of(Police::None, how, on_for);
+        assert_eq!([none(2, Some(0)), none(2, Some(60_000)), none(2, None)], [Police::See, Police::See, Police::None]);
+        assert_eq!([none(1, Some(0)), none(1, Some(BEGINS)), none(1, None)], [Police::Begins, Police::None, Police::None]);
+        assert_eq!(none(0, Some(0)), Police::None);
+        assert_eq!((of(Police::Search, 2, Some(0)), of(Police::See, 1, Some(0))), (Police::Search, Police::See));
+    }
+
+    #[test]
+    fn dim_stars_only_where_he_is_looked_for() {
+        let mut c = Cases::NONE;
+        let at = |apart: f32| Some((apart, [150.0, 30.0]));
+        assert_eq!(c.step(0, -1, None), (false, false), "nothing");
+        assert_eq!([c.step(0, 0, at(20.0)), c.step(0, 0, at(20.0))], [(true, true), (true, false)], "reported, once news");
+        // Out of the inner circle, out of the outer one, and in again: no news. On the edges
+        // nothing flickers.
+        let walk = [20.0, 31.0, 33.0, 31.0, 93.0, 153.0, 156.0, 153.0, 149.0, 29.0].map(|apart| { let on = c.step(0, 0, at(apart)); (on, c.within[1]) });
+        assert_eq!(walk.map(|w| w.0.0), [true, true, true, true, true, true, false, false, true, true]);
+        assert_eq!(walk.map(|w| w.1), [true, true, false, false, false, false, false, false, false, true]);
+        assert!(walk.iter().all(|w| !w.0.1));
+        assert_eq!(c.step(2, 0, at(20.0)), (false, false), "they are there: not this one's to say");
+        assert_eq!(c.step(0, 0, at(20.0)), (false, false), "what a chase left");
+        assert_eq!(c.step(0, 1, at(20.0)), (true, true), "another crime");
+        assert_eq!([c.step(0, -1, None), c.step(0, 1, at(100.0))], [(false, false), (true, true)], "all is over, and anew");
+        assert_eq!((c.step(0, 2, None), c.within), ((false, false), [false; 2]), "not told: nothing, not for good");
+        assert_eq!((c.step(0, 3, Some((0.0, [0.0; 2]))), c.within), ((false, false), [false; 2]));
+        assert_eq!(c.step(0, 4, Some((f32::NAN, [150.0, 30.0]))), (false, false));
+    }
+
+    #[test]
+    fn the_stars_are_as_bright_as_the_police_are_near() {
+        let of = |bits: u8| { let s = unpack(bits); (s.police, s.stars, s.dim) };
+        assert_eq!([0x23, 0xA3, 0x21, 0xA1, 0xE2, 0x80].map(of), [
+            (Police::Reported, 2, 2), (Police::Reported, 2, 0), (Police::See, 2, 0), (Police::See, 2, 0), (Police::Search, 6, 0), (Police::None, 0, 0),
+        ]);
+    }
 
     #[test]
     fn the_police_as_in_his_log() {

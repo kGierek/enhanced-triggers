@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 
-use crate::light::{FLASH, Flash, LONG};
+use crate::light::Flash;
 use crate::settings;
 use crate::vh::Api;
 
@@ -102,14 +102,18 @@ pub(crate) struct Flashes {
     /// Which it is, by number; what it is, and from when on (ms).
     n: u8,
     is: Option<(Flash, bool, u64)>,
-    /// By [`Flash`]: whether one waits, and a long one.
-    waits: [Option<bool>; Flash::ALL.len()],
+    /// By [`Flash`]: whether one waits, and a long one; and since when it is news (ms).
+    waits: [Option<(bool, u64)>; Flash::ALL.len()],
 }
 
 impl Flashes {
     pub(crate) const NONE: Flashes = Flashes { n: 0, is: None, waits: [None; Flash::ALL.len()] };
-    /// How long one is shown while another waits (ms): its colour, and into the dark.
+    /// How long one is shown while another waits (ms): its colour, and (but for one of the
+    /// relationship's, which is longer) into the dark.
     const SHORT: u64 = 450;
+    /// A hit is shown no later than this after it (ms), as long as another profile's flashes go on:
+    /// the mark at the crosshair is long gone then.
+    const LATE: u64 = 1000;
     /// What comes first where several wait.
     const ORDER: [Flash; Flash::ALL.len()] = [
         Flash::Killed,
@@ -137,7 +141,7 @@ impl Flashes {
             // Another one, or the same with another waiting: in its turn.
             Some((is, ..)) if is != flash || self.waits.iter().any(Option::is_some) => {
                 let waits = &mut self.waits[flash as usize];
-                *waits = Some(long || *waits == Some(true));
+                *waits = Some((long || waits.is_some_and(|w| w.0), at));
             }
             // A long one is not cut by a short one of its kind.
             Some((_, true, _)) if !long => {}
@@ -147,15 +151,19 @@ impl Flashes {
 
     /// The one shown at `at`: its number, what it is, and whether it is a long one.
     pub(crate) fn at(&mut self, at: u64) -> Option<(u8, Flash, bool)> {
+        for hit in [Flash::Killed, Flash::Down] {
+            let waits = &mut self.waits[hit as usize];
+            *waits = waits.filter(|w| at.saturating_sub(w.1) <= Self::LATE);
+        }
         if let Some((is, long, from)) = self.is {
             let mut next = Self::ORDER.into_iter().filter(|&f| self.waits[f as usize].is_some());
             // In turn, where one keeps coming.
             let next = next.clone().find(|&f| f != is).or(next.next());
-            let lasts = if long { LONG } else if next.is_some() { Self::SHORT } else { FLASH };
+            let lasts = if next.is_some() && !long { Self::SHORT } else { is.pace(long).lasts() };
             if at.saturating_sub(from) >= lasts {
                 self.is = None;
                 if let Some(next) = next {
-                    self.begin(at, next, self.waits[next as usize] == Some(true));
+                    self.begin(at, next, self.waits[next as usize].is_some_and(|w| w.0));
                 }
             }
         }
@@ -189,7 +197,7 @@ struct Put([u64; 4]);
 /// From the script, each frame.
 pub(crate) fn poll(api: &Api) {
     static HITS: Mutex<Hits> = Mutex::new(Hits::NONE);
-    if !(settings::flash_light(Flash::Down) || settings::flash_light(Flash::Killed)) || crate::watch::loading() || !api.has(crate::ammo::PLAYER_PED_ID) {
+    if !(settings::flash_light(Flash::Down) || settings::flash_light(Flash::Killed)) || crate::watch::loading(api) || !api.has(crate::ammo::PLAYER_PED_ID) {
         return;
     }
     let me = api.ask(crate::ammo::PLAYER_PED_ID, &[]);
@@ -294,7 +302,8 @@ mod tests {
 
     #[test]
     fn the_flashes_take_turns() {
-        use Flash::*;
+        use {Flash::*, crate::light::FLASH};
+        let long = ProfileDown.pace(true).lasts();
         let is = |f: &mut Flashes, at| f.at(at).map(|f| (f.1, f.2));
         let mut f = Flashes::NONE;
         assert_eq!(f.at(0), None);
@@ -313,7 +322,13 @@ mod tests {
         f.add(8000, ProfileDown, true);
         f.add(8100, Killed, false);
         f.add(8200, ProfileDown, false);
-        assert_eq!([7999 + LONG, 8000 + LONG].map(|at| is(&mut f, at)), [Some((ProfileDown, true)), Some((Killed, false))]);
+        assert_eq!([7999 + long, 8000 + long].map(|at| is(&mut f, at)), [Some((ProfileDown, true)), Some((ProfileDown, false))], "the killing was long ago");
+        // One killed near its end is still news then.
+        let mut f = Flashes::NONE;
+        f.add(1000, Hardened, true);
+        f.add(1000 + long - 1100, Down, false);
+        f.add(1000 + long - 900, Killed, false);
+        assert_eq!([999 + long, 1000 + long, 1000 + long + FLASH].map(|at| is(&mut f, at)), [Some((Hardened, true)), Some((Killed, false)), None]);
         // A short one waits, and becomes a long one.
         let mut f = Flashes::NONE;
         f.add(1000, Down, false);
@@ -321,6 +336,13 @@ mod tests {
         f.add(1100, LoveUp, true);
         f.add(1200, LoveUp, false);
         assert_eq!(is(&mut f, 1450), Some((LoveUp, true)));
+        // That of the relationship is longer, but gives way at once to what comes after it.
+        assert_eq!([4449, 4450].map(|at| is(&mut f, at)), [Some((LoveUp, true)), None]);
+        f.add(5000, LoveUp, false);
+        assert_eq!([6479, 6480].map(|at| is(&mut f, at)), [Some((LoveUp, false)), None]);
+        f.add(7000, LoveUp, false);
+        f.add(8000, Killed, false);
+        assert_eq!([8000, 7999 + FLASH + 1].map(|at| is(&mut f, at)), [Some((Killed, false)), None]);
         // One after the other all the time: the violent action is seen too.
         let mut f = Flashes::NONE;
         let mut seen = Vec::new();

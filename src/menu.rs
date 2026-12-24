@@ -65,6 +65,7 @@ impl Page {
             Page::Part(17..=19) => Page::Part(1),
             Page::Part(23 | 24) => Page::Part(7),
             Page::Part(25) => Page::Part(24),
+            Page::Part(26) => Page::Main,
             Page::Part(20..) => Page::Part(2),
             _ => Page::Main,
         }
@@ -73,10 +74,10 @@ impl Page {
 
 /// The main page: one choice that applies to everything, then the other pages. The light bar page comes
 /// directly after the weapons page, where it is visible without scrolling.
-const MAIN_ROWS: [Row; 10] =
-    [Row::Choice(s::STYLE), Row::Open(Page::Part(0)), Row::Open(Page::Part(7)), Row::Open(Page::Part(1)), Row::Open(Page::Part(2)), Row::Open(Page::Part(3)), Row::Open(Page::Part(4)), Row::Open(Page::Part(5)), Row::Open(Page::Part(6)), Row::Open(Page::Menu)];
+const MAIN_ROWS: [Row; 11] =
+    [Row::Choice(s::STYLE), Row::Open(Page::Part(0)), Row::Open(Page::Part(7)), Row::Open(Page::Part(1)), Row::Open(Page::Part(2)), Row::Open(Page::Part(3)), Row::Open(Page::Part(4)), Row::Open(Page::Part(5)), Row::Open(Page::Part(6)), Row::Open(Page::Part(26)), Row::Open(Page::Menu)];
 /// A page each, by its name.
-const PARTS: [(&str, &[Row]); 26] = [
+const PARTS: [(&str, &[Row]); 27] = [
     ("Weapons", &[
         Row::Choice(s::WEAPON_STRENGTH),
         Row::Choice(s::PULL),
@@ -119,7 +120,7 @@ const PARTS: [(&str, &[Row]); 26] = [
     // The light bar's pages (see [`Page::up`]).
     ("Full gas or brake", &[Row::Choice(s::PEDAL_LIGHT), Row::Choice(s::LIGHT_GAS), Row::Choice(s::LIGHT_BRAKE)]),
     ("Engine speed", &[Row::Choice(s::RPM_LIGHT), Row::Choice(s::SHIFT_BLINK), Row::Choice(s::LIGHT_SHIFT), Row::Choice(s::LIGHT_LOW), Row::Choice(s::LOW_LEVEL), Row::Choice(s::LIGHT_MIDDLE), Row::Choice(s::LIGHT_HIGH)]),
-    ("Police chase", &[Row::Choice(s::POLICE_LIGHT), Row::Choice(s::POLICE_FIRST), Row::Choice(s::POLICE_SECOND), Row::Choice(s::STARS)]),
+    ("Police chase", &[Row::Choice(s::POLICE_LIGHT), Row::Choice(s::SIREN), Row::Choice(s::POLICE_FIRST), Row::Choice(s::POLICE_SECOND), Row::Choice(s::STARS)]),
     ("Health", &[Row::Choice(s::WEAK_LIGHT), Row::Choice(s::WEAK_COLOUR), Row::Choice(s::HEALED), Row::Choice(s::ADRENALINE), Row::Choice(s::JOINT), Row::Choice(s::COCAINE), Row::Choice(s::DEATH)]),
     ("Flashlight", &[Row::Choice(s::TORCH_LIGHT), Row::Choice(s::TORCH_COLOUR)]),
     ("Priority", &[Row::Choice(s::PLACE_1), Row::Choice(s::PLACE_2), Row::Choice(s::PLACE_3), Row::Choice(s::PLACE_4), Row::Choice(s::PLACE_5), Row::Choice(s::PLACE_6), Row::Choice(s::PLACE_7), Row::Choice(s::PLACE_8), Row::Choice(s::PLACE_9), Row::Choice(s::PLACE_10), Row::Choice(s::PLACE_11), Row::Choice(s::PLACE_12), Row::Choice(s::PLACE_13)]),
@@ -159,15 +160,16 @@ const PARTS: [(&str, &[Row]); 26] = [
     ("Flashes", &[Row::Choice(s::DOWNED), Row::Choice(s::KILLED), Row::Choice(s::LOVE_DOWN), Row::Choice(s::LOVE_UP), Row::Open(Page::Part(25)), Row::Choice(s::FLASH_LEVEL)]),
     ("Criminal profile", &[
         Row::Choice(s::UP_DOWN),
+        Row::Choice(s::EACH_PROFILE),
         Row::Choice(s::PROFILE_UP),
         Row::Choice(s::PROFILE_DOWN),
-        Row::Choice(s::EACH_PROFILE),
         Row::Choice(s::PROFESSIONAL),
         Row::Choice(s::HARDENED),
         Row::Choice(s::VIOLENT),
         Row::Choice(s::PSYCHO),
         Row::Choice(s::IRREDEEMABLE),
     ]),
+    ("Hold hands", &[Row::Choice(s::HANDS), Row::Choice(s::HANDS_BEAT)]),
 ];
 const MENU_ROWS: [Row; 9] = [
     Row::Choice(s::LANGUAGE),
@@ -1082,21 +1084,22 @@ mod tests {
         let api = crate::vh::fake::api();
         let mut m = Menu { open: true, page: Page::Part(25), ..CLOSED };
         let is = |m: &Menu| m.rows().iter().map(|r| if let Row::Choice(i) = r { *i } else { 0 }).collect::<Vec<_>>();
-        let up_down = [s::UP_DOWN, s::PROFILE_UP, s::PROFILE_DOWN, s::EACH_PROFILE];
-        let each = [s::UP_DOWN, s::EACH_PROFILE, s::PROFESSIONAL, s::HARDENED, s::VIOLENT, s::PSYCHO, s::IRREDEEMABLE];
+        let up_down = [s::UP_DOWN, s::EACH_PROFILE, s::PROFILE_UP, s::PROFILE_DOWN];
+        let each = [s::UP_DOWN, s::EACH_PROFILE, s::PROFILE_UP, s::PROFILE_DOWN, s::PROFESSIONAL, s::HARDENED, s::VIOLENT, s::PSYCHO, s::IRREDEEMABLE];
         assert_eq!(is(&m), up_down);
+        m.sel = 1;
         m.act(Do::Down);
         m.act(Do::Right);
         let chosen = settings::value(s::PROFILE_UP);
         assert_ne!(chosen, CHOICES[s::PROFILE_UP].default);
         assert!(settings::flash_light(ProfileUp) && !settings::flash_light(Hardened));
         // The other one on: this one off, and what is under it folded away; that is said.
-        (m.sel, m.said) = (3, "");
+        (m.sel, m.said) = (1, "");
         m.act(Do::Ok);
         assert_eq!((is(&m), m.said, &m.said_of[..]), (each.to_vec(), NOT_TOGETHER, &[s::UP_DOWN][..]));
-        assert!(!settings::flash_light(ProfileUp) && settings::flash_light(Hardened));
+        assert!(settings::flash_light(ProfileUp) && settings::flash_light(ProfileDown) && settings::flash_light(Hardened), "what he does, and a new profile");
         crate::vh::fake::DRAWN.lock().unwrap().clear();
-        for sel in 0..7 {
+        for sel in 0..9 {
             m.sel = sel;
             draw(&mut m, &api);
         }
@@ -1127,7 +1130,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 10), (Page::Part(0), 8), (Page::Part(1), 4), (Page::Part(2), 5), (Page::Part(3), 4), (Page::Part(4), 7), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 14), (Page::Part(23), 3), (Page::Part(24), 6), (Page::Part(25), 4), (Page::Part(8), 3), (Page::Part(9), 7), (Page::Part(10), 4), (Page::Part(11), 7), (Page::Part(12), 2), (Page::Part(13), 13), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Part(17), 7), (Page::Part(18), 4), (Page::Part(19), 11), (Page::Part(20), 4), (Page::Part(21), 3), (Page::Part(22), 4), (Page::Menu, 9)] {
+            for (page, rows) in [(Page::Main, 11), (Page::Part(26), 2), (Page::Part(0), 8), (Page::Part(1), 4), (Page::Part(2), 5), (Page::Part(3), 4), (Page::Part(4), 7), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 14), (Page::Part(23), 3), (Page::Part(24), 6), (Page::Part(25), 4), (Page::Part(8), 3), (Page::Part(9), 7), (Page::Part(10), 5), (Page::Part(11), 7), (Page::Part(12), 2), (Page::Part(13), 13), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Part(17), 7), (Page::Part(18), 4), (Page::Part(19), 11), (Page::Part(20), 4), (Page::Part(21), 3), (Page::Part(22), 4), (Page::Menu, 9)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();
@@ -1211,7 +1214,7 @@ mod tests {
         all.sort();
         assert_eq!(all, (0..CHOICES.len()).collect::<Vec<_>>());
         // Those of the light bar's pages wait for the bar itself, and nothing else does.
-        let bar: Vec<usize> = PARTS[7..=16].iter().chain(&PARTS[23..]).flat_map(|p| p.1).filter_map(|r| if let Row::Choice(i) = r { Some(*i) } else { None }).collect();
+        let bar: Vec<usize> = PARTS[7..=16].iter().chain(&PARTS[23..26]).flat_map(|p| p.1).filter_map(|r| if let Row::Choice(i) = r { Some(*i) } else { None }).collect();
         assert!((0..CHOICES.len()).all(|i| settings::on_the_bar(i) == (bar.contains(&i) && i != s::LIGHT_BAR)));
         press(&[VK_BACK]);
         assert_eq!(shot(), "");
@@ -1566,18 +1569,18 @@ mod tests {
         press(&[0x72]);
         // A first start: nothing is marked.
         afresh(None);
-        assert_eq!(marks(&MAIN_ROWS), [None; 10]);
+        assert_eq!(marks(&MAIN_ROWS), [None; 11]);
         let all = shot();
         assert!(!all.contains(" NEW") && !all.contains(" CHANGED"), "{all}");
         // From 0.2.4: the pages with something new, and the new and changed options.
         afresh(Some("throttle = off\r\n"));
-        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, new, new, changed, None, new]);
+        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, new, new, changed, None, new, new]);
         assert_eq!(marks(PARTS[3].1), [changed, changed, new, new]);
         assert_eq!(marks(&MENU_ROWS).into_iter().flatten().collect::<Vec<_>>(), [Mark::Changed, Mark::New], "its place, and the update check");
         assert_eq!(shot().matches(" 0 NEW\n").count(), 6, "Weapons, Light bar, Cars, Motorcycles, Boats, Planes and the parachute");
-        assert!(shot().contains("More options below: 2") && shot().contains("New options below: 1"), "the menu settings");
-        at(Page::Main, 9, 2);
-        assert!(shot().contains("More options above") && shot().contains("New options above: 1"), "the weapons");
+        assert!(shot().contains("More options below: 3") && shot().contains("New options below: 2"), "holding hands and the menu settings");
+        at(Page::Main, 10, 3);
+        assert!(shot().contains("More options above") && shot().contains("New options above: 2"), "the weapons and the light bar");
         at(Page::Main, 0, 0);
         at(Page::Part(1), 0, 0);
         let all = shot();
@@ -1606,7 +1609,7 @@ mod tests {
         assert_eq!(marks(PARTS[3].1), [None, None, None, new]);
         assert!(shot().contains("New default: light, from half"), "still, as long as the game runs");
         press(&[VK_BACK]);
-        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, None, new, changed, None, new]);
+        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, None, new, changed, None, new, new]);
         // Saved and loaded again: what was seen stays seen.
         assert!(MENU.lock().unwrap().dirty);
         settings::as_if_saved_and_loaded();
@@ -1631,10 +1634,10 @@ mod tests {
         press(&[0x72]);
         // Another start: the page with something left is marked again.
         afresh(Some(&format!("version = {}\r\nunseen = throttle\r\n", env!("CARGO_PKG_VERSION"))));
-        assert_eq!(marks(&MAIN_ROWS), [None, None, None, changed, None, None, None, None, None, None]);
+        assert_eq!(marks(&MAIN_ROWS), [None, None, None, changed, None, None, None, None, None, None, None]);
         // Every language, for the shots: the marks, and the new default's line.
         for lang in 0..lang::CODES.len() {
-            for (page, sel, top) in [(Page::Main, 0, 0), (Page::Main, 9, 2), (Page::Part(1), 0, 0), (Page::Part(19), 3, 0), (Page::Part(2), 0, 0), (Page::Menu, 0, 0), (Page::Part(17), row_of(17, s::GAS), 0), (Page::Part(3), 0, 0)] {
+            for (page, sel, top) in [(Page::Main, 0, 0), (Page::Main, 10, 3), (Page::Part(1), 0, 0), (Page::Part(19), 3, 0), (Page::Part(2), 0, 0), (Page::Menu, 0, 0), (Page::Part(17), row_of(17, s::GAS), 0), (Page::Part(3), 0, 0)] {
                 afresh(Some("throttle = off\r\n"));
                 at(page, sel, top);
                 let all = shot();

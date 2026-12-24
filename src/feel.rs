@@ -144,6 +144,9 @@ pub(crate) struct Now {
     /// Under a parachute: L2 and R2 pull its lines; it has just caught the air.
     pub chute: bool,
     pub opens: bool,
+    /// R2 is used for holding hands (see hands.rs): side by side, player's hands empty; a heartbeat occurs now.
+    pub hands: bool,
+    pub beat: bool,
 }
 
 /// L2's and R2's bytes; `None` leaves that trigger to the layer.
@@ -239,6 +242,14 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
             _ => Trigger::Off,
         };
         return [Some(t::scale_encoded(t::encode(effect), options.gym_strength)); 2];
+    }
+    // Holding hands: a soft resistance on R2, with a heartbeat if selected. Applied after the pump and
+    // the gym, where the other character may also stand next to the player, and not over an effect of
+    // the title's own.
+    let free = !now.in_vehicle && !now.paused && !now.refuel && !now.shut_off && now.titles[1].is_none_or(|t| t == Trigger::Off);
+    if now.hands && free && (options.hands > 0 || options.hands_beat > 0) {
+        let r2 = if now.beat && options.hands_beat > 0 { Some(t::buzz(t::HEART, options.hands_beat)) } else { t::hand(options.hands) };
+        return [now.titles[0].map(t::encode), Some(r2.map_or(FREE, t::encode))];
     }
     let two_wheels = matches!(now.kind, Kind::Motorcycle | Kind::Bicycle);
     let boat = now.in_vehicle && now.kind == Kind::Boat;
@@ -1265,6 +1276,42 @@ mod tests {
         let gun = Now { titles: [Some(AIM), Some(Trigger::Weapon { start: 2, end: 6, strength: 3 })], group: t::group::PISTOL, ..boat };
         assert_eq!(get(&gun, o), [Some(t::encode(t::aim_of(gun.group))), Some(t::encode(t::weapon_profile(gun.group).unwrap().r2))]);
         assert_eq!(get(&Now { starting: Some(Start::Car([false; 2])), ..go }, o), [Some(t::encode(t::START_CAR[0])); 2]);
+    }
+
+    #[test]
+    fn hands_are_held_softly() {
+        let get = |now: Now, o: Options| wanted(&now, Style::Enhanced, o)[1];
+        let o = Options::default();
+        let held = Now { titles: [Some(Trigger::Off); 2], hands: true, pulls: [0, 255], ..Now::default() };
+        let all = [1, 2, 3, 4].map(|hands| get(held, Options { hands, ..o }));
+        assert_eq!((get(held, o), all[1]), (all[0], Some(t::encode(t::FROM_HALF))), "from 70% by default");
+        assert!((0..4).all(|i| !all[..i].contains(&all[i])));
+        assert_eq!(get(Now { beat: true, ..held }, o), get(held, o), "no heartbeat by default");
+        let beats = [1, 2, 3].map(|hands_beat| get(Now { beat: true, ..held }, Options { hands_beat, ..o }));
+        assert!(beats[0] != beats[1] && beats[1] != beats[2] && !beats.contains(&get(held, o)));
+        assert_eq!(get(held, Options { hands_beat: 2, ..o }), get(held, o), "between two beats");
+        assert_eq!(get(held, Options { hands: 0, hands_beat: 2, ..o }), Some(FREE));
+        let none = Now { hands: false, ..held };
+        assert_eq!(get(held, Options { hands: 0, ..o }), get(none, o), "off: as without it");
+        let car = Now { in_vehicle: true, ..held };
+        assert_eq!(get(car, o), get(Now { hands: false, ..car }, o));
+        // The other character next to the player at the pump or in the gym, or an effect of the title's own:
+        // that effect is applied, as it is without the other character.
+        let lift = Trigger::MultiFeedback(crate::gym::LIFT);
+        let set = crate::gym::Lifting { kind: crate::gym::Kind::Lift, level: 3, height: 0, struggle: false, tremble: false, gives_way: 0 };
+        for with in [
+            Now { refuel: true, ..held },
+            Now { shut_off: true, ..held },
+            Now { gym: Some(set), titles: [Some(lift); 2], ..held },
+            Now { gym: Some(crate::gym::Lifting { struggle: true, ..set }), titles: [Some(lift); 2], ..held },
+            Now { titles: [Some(Trigger::Off), Some(Trigger::Feedback { position: 3, strength: 4 })], ..held },
+        ] {
+            for refuel in [o.refuel, 0] {
+                let both = |hands| wanted(&Now { hands, ..with }, Style::Enhanced, Options { hands_beat: 2, refuel, refuel_lever: 0, ..o });
+                assert_eq!(both(true), both(false), "{with:?}");
+                assert_ne!(both(true)[1], get(held, o), "{with:?}");
+            }
+        }
     }
 
     /// A parachute's lines: L2 the left one, R2 the right one, heavier the further.

@@ -78,10 +78,15 @@ fn light_of(r: &[u8], c: usize) -> Option<[u8; 3]> {
 }
 
 /// The player lights in a report long enough for them.
-fn put_leds(r: &mut [u8], c: usize, leds: u8) {
+/// Their brightness ([`light::LEVEL`]) only where `level`: it stays on the pad until told anew.
+fn put_leds(r: &mut [u8], c: usize, leds: u8, level: bool) {
     if r.len() >= c + 47 {
         r[c + 1] |= LEDS;
-        r[c + 43] = leds;
+        r[c + 43] = leds & 0x3F;
+        if level {
+            r[c + 38] |= 0x01;
+            r[c + 42] = leds >> light::LEVEL;
+        }
         seal(r, c);
     }
 }
@@ -226,6 +231,8 @@ struct Out {
     /// them, and since when the stars are shown so.
     leds_theirs: u8,
     leds: Option<u8>,
+    /// Their brightness was ever told, or is not the full one: from then on it goes with them.
+    dims: bool,
     stars: Option<(u8, bool, Instant)>,
     /// The colour last chosen for the bar, and whether no effect had anything to show.
     chosen: Option<[u8; 3]>,
@@ -277,6 +284,7 @@ impl Out {
             under: None,
             waits: false,
             leds_theirs: 0,
+            dims: false,
             leds: None,
             stars: None,
             chosen: None,
@@ -430,11 +438,22 @@ impl Out {
         }
         let blink = self.blinking(by);
         self.light_in(r, c, blink, by.at);
-        if r.len() >= c + 47 && r[c + 1] & LEDS != 0 {
-            self.leds_theirs = r[c + 43];
+        let (lights, level) = if r.len() >= c + 47 { (r[c + 1] & LEDS != 0, r[c + 38] & 0x01 != 0) } else { (false, false) };
+        // Above 2 it is no brightness.
+        if level && r[c + 42] < 3 {
+            self.leds_theirs = self.leds_theirs & 0x3F | r[c + 42] << light::LEVEL;
+            // Theirs is not the full one (LarpMoreBetter's): the stars have their own then.
+            self.dims |= r[c + 42] != 0;
+        }
+        if lights {
+            self.leds_theirs = self.leds_theirs & !0x3F | r[c + 43] & 0x3F;
+        }
+        // Its brightness alone would undo ours: with the lights then.
+        if lights || level && self.dims && self.leds.is_some() {
             self.leds = self.starry(by);
-            if let Some(leds) = self.leds {
-                put_leds(r, c, leds);
+            // The layer's own lights again where ours are gone; its brightness is not in it.
+            if let Some(leds) = self.leds.or(self.dims.then_some(self.leds_theirs)) {
+                put_leds(r, c, leds, self.dims);
             }
         }
     }
@@ -451,7 +470,9 @@ impl Out {
             _ => by.at,
         };
         self.stars = Some((seen.stars, seen.lost, since));
-        Some(light::stars(seen.stars, seen.lost, by.at.saturating_duration_since(since)))
+        // The pad keeps a level until it is told another one, also from a game that crashed.
+        self.dims = true;
+        Some(light::stars(seen.stars, seen.lost, by.at.saturating_duration_since(since)) | seen.dim << light::LEVEL)
     }
 
     /// The player lights a report of our own must carry, as [`Out::light_due`].
@@ -844,7 +865,7 @@ impl Out {
         };
         if let Some(leds) = leds {
             self.leds = starry;
-            put_leds(&mut r, common(&self.last).unwrap_or(1), leds);
+            put_leds(&mut r, common(&self.last).unwrap_or(1), leds, self.dims);
         }
         if light.is_some() && self.assumed && !std::mem::replace(&mut self.set_up, true) {
             // As VODKA and Linux do it once: the pad lets go of the bar, dark for a moment.
@@ -927,7 +948,7 @@ impl Out {
     fn with_leds(&self, mut r: Vec<u8>) -> Vec<u8> {
         if let Some(leds) = self.leds_due(None) {
             let c = common(&r).unwrap_or(1);
-            put_leds(&mut r, c, leds);
+            put_leds(&mut r, c, leds, self.dims);
         }
         r
     }
@@ -1533,6 +1554,7 @@ pub(crate) fn install() -> bool {
         let mut out = lock();
         out.theirs = told_colour();
         out.leds_theirs = told_leds().unwrap_or(0);
+        out.dims = out.leds_theirs >> light::LEVEL != 0;
     }
     // SAFETY: loaded images; each stand-in has its function's signature, and this
     // module stays while a slot leads to it (see unload.rs).
@@ -1734,6 +1756,191 @@ mod tests {
         out.note([10, 20, 30]);
         out.shown = Some([10, 20, 30]);
         out
+    }
+
+    /// A layer's reports of any length and with anything in them: nothing is read or written past
+    /// their end, and their length stays.
+    #[test]
+    fn reports_of_any_length() {
+        use crate::watch::Seen;
+        let _one = serial();
+        let mut dice = 7u32;
+        let mut roll = || { dice = dice.wrapping_mul(1_103_515_245).wrapping_add(12345); (dice >> 16) as u8 };
+        for (id, least) in [(0x02, 33), (0x31, 78)] {
+            for len in least..=LONGEST {
+                let mut out = with((0..len).map(|i| if i == 0 { id } else { roll() }).collect());
+                for n in 0..12u64 {
+                    let mut r: Vec<u8> = (0..len).map(|i| if i == 0 { id } else { roll() }).collect();
+                    let seen = Seen { stars: roll() % 7, dim: roll() % 3, lost: roll() % 2 == 0, torch: roll() % 2 == 0, ..Seen::default() };
+                    let by = By { seen, ..let_go(full(n * 300)) };
+                    let c = common(&r).unwrap();
+                    out.take(&mut r, c, &by);
+                    assert_eq!((r.len(), out.last.len()), (len, len));
+                    for by in [by, By { at: by.at + Duration::from_millis(20), ..by }] {
+                        assert!(out.due(&by).is_none_or(|r| r.len() == len));
+                    }
+                }
+                assert!(out.farewell().is_none_or(|r| r.len() == len));
+            }
+        }
+    }
+
+    /// Everything the mod does while the game runs, as fast as it goes, with everything in the game
+    /// changing all the time: the memory in use does not grow. `SOAK`: for how many seconds.
+    #[test]
+    fn it_keeps_no_more_memory_the_longer_it_runs() {
+        use crate::trigger::{Trigger, group};
+        use std::sync::atomic::Ordering::Relaxed;
+        let _one = serial();
+        crate::settings::reset();
+        let start = Instant::now();
+        let t = move || start.elapsed().as_millis() as u64;
+        // Return values of the natives: a number for each of them that changes with time; the target the
+        // player aims at is written to the requested location.
+        let api = crate::vh::fake::game(Box::new(move |id, cells| {
+            let t = t();
+            let f = |v: f32| u64::from(v.to_bits());
+            Some(match id {
+                crate::ammo::PLAYER_PED_ID => [7 + t / 4000 % 2, 1],
+                // The aim: a place to put it is given.
+                0xF47C_F152_597E_83EE | 0x6637_598F_5199_C222 => {
+                    // SAFETY: the mod's own room for it, on this thread.
+                    unsafe { (cells[1] as *mut [u64; 2]).write([20 + t / 200 % 16, 1]) };
+                    [1, 0]
+                }
+                // The wanted level, the evasion state, the police case.
+                0xF674_0262_543A_CD06 => [t / 700 % 7, 0],
+                0x336F_F3B1_61B9_577A => [t / 350 % 4, 0],
+                0xC608_3B9E_AAA4_6238 => [(t / 900 % 5).wrapping_sub(1), 0],
+                // Health, dead, loading.
+                0x158C_3F08_7DC9_7878 => [if t / 800 % 2 == 0 { 50 } else { 200 }, 0],
+                0x92E8_F3C3_EA28_A89F => [200, 0],
+                0x18AF_B445_82A4_E077 => [u64::from(t / 300 % 5 == 4), 0],
+                0x6F9A_64F3_8E2B_40A7 => [u64::from(t / 1000 % 9 == 8), 0],
+                // The character being played, the character's profile, the joint profile of both characters.
+                0x6BB6_83FC_651C_CE47 => [if t / 4000 % 2 == 0 { 0x072B_3FF4 } else { 0xD058_819F }, 0],
+                0xDBC5_FD94_E329_B1B7 => [f(-((t / 500 % 60) as f32)), 0],
+                0x6FD0_83FF_CF8D_1155 => [[7, 5, 4, 2][(t / 1500 % 4) as usize], 0],
+                0x90E7_41FD_01D3_9097 => [f(20.0 + (t / 600 % 70) as f32), 0],
+                // A joint, cocaine or nothing in the player's hand; the parachute.
+                0x390A_1492_955C_235D => [[0, 0x6130_5CC2, 0x1AF2_1F22, 0x79EE_BF15, 0x14E9_486F][(t / 500 % 5) as usize], 0],
+                0x8336_8649_8630_267D => [(t / 1200 % 5).wrapping_sub(1), 0],
+                // Places, speeds and the rest that is a fraction.
+                0x6C66_0BB2_5792_A0F9 | 0xBF17_94B1_E83F_8039 => [f((t % 300) as f32) | f(1.0) << 32, f((t % 2000) as f32 / 1000.0)],
+                0x5ACC_207E_0494_5AEF | 0x6EAD_60F4_01AD_0CBB | 0xBC4D_DF7E_6F24_0053 => [f((t % 40_000) as f32 / 1000.0), 0],
+                0x95BE_623A_0D24_F67E => [f((t % 40_000) as f32 / 1000.0) << 32, 0],
+                0x582C_0998_B098_1713 => [t, 0],
+                0xDEFC_528D_B7C4_73AB => [t * 2, 0],
+                // The vehicle and its model.
+                0xE5D1_5782_9F6B_52FE | 0xF4F4_E615_D069_188D => [100 + t / 1500 % 6, 1],
+                0x6DEF_2C9A_2589_560C => [crate::models::VEHICLES[(t / 1500 % 90) as usize], 0],
+                // Any other: yes and no in turn, each at its own pace.
+                id => [(t / (90 + id % 400)) & 1, 0],
+            })
+        }));
+        let guns = [(0, 0), (crate::trigger::K17, group::PISTOL), (0x241C_85A2, group::SMG), (0x298D_4E30, group::RIFLE), (crate::trigger::BULLHEAD, group::LAUNCHER), (0xCCCA_787D, 0), (crate::trigger::STICKY, group::THROWN)];
+        let lift = Some(Trigger::MultiFeedback(crate::gym::LIFT));
+        // Every language's texts are kept once they are used.
+        for lang in 0..crate::lang::CODES.len() {
+            crate::settings::step(crate::settings::LANGUAGE, i32::from(lang > 0));
+            crate::lang::tr("off");
+        }
+        crate::settings::to_default(crate::settings::LANGUAGE);
+        let mut out = lit_pad(2, 64, 1);
+        let mut report = [0u8; 64];
+        let (mut frames, mut spent, mut dice) = (0u64, Duration::ZERO, 1u32);
+        let mut frame = |frames: u64| {
+            let t = t();
+            let driving = t / 3000 % 2 == 1;
+            let gun = guns[(t / 1100 % 7) as usize];
+            let titles = if t / 2500 % 4 == 3 { [lift; 2] } else { [None, Some(Trigger::Off)] };
+            crate::title::as_if(driving, gun, titles);
+            // The pad's report: both triggers up and down, the buttons now and then.
+            (report[0], report[5], report[6]) = (1, if t / 700 % 2 == 0 { 255 } else { 0 }, (t / 4 % 256) as u8);
+            report[8] = 8 | if t / 400 % 3 == 0 { 0x20 } else { 0 };
+            crate::pad::own_report(0x0DF2, &mut report);
+            // The menu, open for some time and worked with the keys, its settings changed.
+            dice = dice.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            if frames % 97 == 0 {
+                crate::menu::key([0x72, 0x26, 0x28, 0x28, 0x25, 0x27, 0x0D, 0x08][(dice >> 16) as usize % 8], false, false);
+            }
+            crate::menu::frame(&api);
+            let (weapon, is_gun) = crate::title::gun();
+            crate::ammo::poll(&api, weapon, is_gun);
+            crate::pace::poll(&api, is_gun);
+            crate::ride::poll(&api, driving);
+            crate::gym::poll(&api);
+            crate::fishing::poll(&api, weapon);
+            crate::chute::poll(&api, driving);
+            crate::hands::poll(&api, weapon, driving);
+            crate::watch::poll(&api);
+            crate::hits::poll(&api);
+            crate::update::poll(&api);
+            // The sending thread's part, and a report of the layer's now and then.
+            let at = Instant::now();
+            let _ = out.due(&By::live(at));
+            spent += at.elapsed();
+            if frames % 8 == 0 {
+                let mut r = lit(2, 64, 1);
+                out.take(&mut r, 1, &By::live(Instant::now()));
+            }
+            // The tests' own notes.
+            crate::vh::fake::DRAWN.lock().unwrap().clear();
+            crate::lang::MISSING.lock().unwrap().clear();
+        };
+        let mut until = |ms: u64, least: &mut isize| {
+            while start.elapsed() < Duration::from_millis(ms) {
+                frame(frames);
+                frames += 1;
+                if frames % 16 == 0 {
+                    *least = (*least).min(crate::heap::LIVE.load(Relaxed));
+                }
+            }
+        };
+        let all = std::env::var("SOAK").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(3) * 1000;
+        let mut least = [isize::MAX; 4];
+        until(all / 3, &mut least[0]);
+        until(all / 3 + all / 9 * 2, &mut least[1]);
+        until(all / 3 + all / 9 * 4, &mut least[2]);
+        until(all, &mut least[3]);
+        eprintln!("{frames} frames in {:.0} s; memory in use at the least, by the time: {least:?} bytes; the sending thread's look takes {:.2} us", all as f32 / 1000.0, spent.as_secs_f64() * 1e6 / frames as f64);
+        assert!(least[3] - least[1] < 20_000, "{least:?}");
+        crate::settings::reset();
+        crate::title::as_if(false, (0, 0), [None; 2]);
+    }
+
+    /// Sequence from an in-game log: during a chase the player kills someone, and the profile changes 77 ms
+    /// later. After the red of the kill the light bar is dark, then shows the colour of the new profile
+    /// slowly, three times, dark in between; the police colours continue after it.
+    #[test]
+    fn another_profile_stands_out_in_a_chase() {
+        use crate::watch::{Police, Seen};
+        let _one = serial();
+        crate::settings::reset();
+        let order = crate::settings::light_look().order;
+        for first in (0..500u64).step_by(20) {
+            let mut flashes = crate::hits::Flashes::NONE;
+            let told: Vec<_> = (0..9000u64)
+                .map(|ms| {
+                    match ms.checked_sub(3000 + first) {
+                        Some(0) => flashes.add(ms, light::Flash::Killed, false),
+                        Some(77) => flashes.add(ms, light::Flash::Hardened, true),
+                        _ => {}
+                    }
+                    flashes.at(ms)
+                })
+                .collect();
+            let look = light::Look { order, base: Some([0; 3]), ..light::Look::default() };
+            let mut out = lit_pad(2, 64, 1);
+            let r = sent(&mut out, 0, 9000, |ms| By { look, seen: Seen { police: Police::See, stars: 4, flash: told[ms as usize], ..Seen::default() }, ..let_go(full(ms)) });
+            let all: Vec<_> = r.iter().filter_map(|(ms, r)| light_of(r, 1).map(|c| (*ms, c))).collect();
+            let orange = light::Look::default().flash[light::Flash::Hardened as usize];
+            let on: Vec<_> = all.windows(2).filter(|w| w[0].1 == orange).map(|w| (w[0].0, w[1].0 - w[0].0)).collect();
+            assert!(on.len() == 3 && on.iter().all(|o| (700..=760).contains(&o.1)), "{first}: {on:?} {all:?}");
+            let dark = |until: u64| all.windows(2).any(|w| w[0].1 == [0; 3] && w[1].0 == until && until - w[0].0 >= 180);
+            assert!(on.iter().all(|o| dark(o.0)), "{first}: dark before each: {all:?}");
+            assert!(on[2].0 + on[2].1 - on[0].0 > 2800 && all.last().is_some_and(|l| l.0 > 8700 && l.1 != [0; 3]), "{first}: {all:?}");
+        }
     }
 
     /// Another program's report lets the triggers go: by the pad's own word ours are sent again.
@@ -2048,19 +2255,58 @@ mod tests {
             r[c + 43] = 0x04;
             out.take(&mut r, c, &stars(3000, 3, false));
             assert_eq!((leds(&r, c), light_of(&r, c)), (Some(0b11100), Some([10, 20, 30])), "{len}");
-            // Lost: all blink, once a second.
-            let r = sent(&mut out, 3010, 5000, |ms| stars(ms, 3, true));
+            // Lost: all blink, slowly.
+            let r = sent(&mut out, 3010, 6800, |ms| stars(ms, 3, true));
             assert_eq!(r.iter().map(|(_, r)| leds(r, c).unwrap()).collect::<Vec<_>>(), [0, 0b11100, 0], "{len}");
             // The mod would leave now: the layer's again.
             assert_eq!(leds(&out.farewell().unwrap(), c), Some(4), "{len}");
-            let r = sent(&mut out, 5000, 6000, |ms| stars(ms, 0, false));
+            let r = sent(&mut out, 6800, 7000, |ms| stars(ms, 0, false));
             assert_eq!((r.len(), leds(&r[0].1, c)), (1, Some(4)), "{len}: over");
             assert!(out.farewell().is_none(), "{len}");
             // Lost on the way: sent again.
-            let r = sent(&mut out, 6000, 6100, |ms| stars(ms, 5, false));
+            let r = sent(&mut out, 7000, 7100, |ms| stars(ms, 5, false));
             out.lost(&r[0].1);
-            let r = sent(&mut out, 6100, 6200, |ms| stars(ms, 5, false));
+            let r = sent(&mut out, 7100, 7200, |ms| stars(ms, 5, false));
             assert_eq!((r.len(), leds(&r[0].1, c)), (1, Some(31)), "{len}");
+            // Reported only: at half their brightness; whole again as the police come, and as it is over.
+            let level = |r: &[u8]| (r[c + 38] & 0x01 != 0).then(|| r[c + 42]);
+            assert_eq!(level(&r[0].1), Some(0), "{len}: full, whatever the pad had");
+            let mut out = lit_pad(id, len, c);
+            let dimmed = |ms, dim| By { seen: Seen { stars: 2, dim, ..Seen::default() }, ..stars(ms, 0, false) };
+            let dim = |ms| dimmed(ms, 2);
+            let a = sent(&mut out, 0, 500, dim);
+            assert_eq!((a.len(), leds(&a[0].1, c), level(&a[0].1), light_of(&a[0].1, c)), (1, Some(0b11000), Some(2), None), "{len}");
+            assert_eq!(level(&out.farewell().unwrap()), Some(0), "{len}");
+            // Into the inner circle and out again: only their brightness changes.
+            let mut near = with(out.last.clone());
+            sent(&mut near, 0, 100, dim);
+            let a = [sent(&mut near, 100, 200, |ms| dimmed(ms, 1)), sent(&mut near, 200, 300, dim)];
+            assert_eq!(a.map(|a| (a.len(), leds(&a[0].1, c), level(&a[0].1))), [(1, Some(0b11000), Some(1)), (1, Some(0b11000), Some(2))], "{len}");
+            let a = sent(&mut out, 500, 1000, |ms| stars(ms, 2, false));
+            assert_eq!((a.len(), leds(&a[0].1, c), level(&a[0].1)), (1, Some(0b11000), Some(0)), "{len}");
+            // Dim again, and the layer sets its own lights just as it is over, or its brightness
+            // alone meanwhile: neither is left as it should not be.
+            sent(&mut out, 1000, 1500, dim);
+            let report = |flags: [u8; 2], bright| { let mut r = lit(id, len, c); (r[c + 1], r[c + 38], r[c + 42], r[c + 43]) = (flags[0], flags[1], bright, 0x04); r };
+            let mut r = report([0, 0x01], 1);
+            out.take(&mut r, c, &dim(1500));
+            assert_eq!((leds(&r, c), level(&r)), (Some(0b11000), Some(2)), "{len}: ours stays");
+            let mut r = report([LEDS, 0], 9);
+            out.take(&mut r, c, &stars(1505, 0, false));
+            assert_eq!((leds(&r, c), level(&r)), (Some(4), Some(1)), "{len}: its lights, as bright as it had them");
+            assert!(out.farewell().is_none(), "{len}");
+            // Nothing dimmed yet: the layer's reports are left as they are.
+            let mut out = lit_pad(id, len, c);
+            let mut r = report([LEDS, 0x01], 2);
+            let was = r.clone();
+            seal(&mut r, c);
+            out.take(&mut r, c, &stars(0, 0, false));
+            assert_eq!(r[..c + 47], was[..c + 47], "{len}");
+            // A layer that has them dim: the stars are bright all the same, and its own come back.
+            let a = sent(&mut out, 5, 100, |ms| stars(ms, 3, false));
+            assert_eq!((a.len(), leds(&a[0].1, c), level(&a[0].1)), (1, Some(0b11100), Some(0)), "{len}");
+            let a = sent(&mut out, 100, 200, |ms| stars(ms, 0, false));
+            assert_eq!((a.len(), leds(&a[0].1, c), level(&a[0].1)), (1, Some(4), Some(2)), "{len}");
             // Beside the bar's own effect.
             let mut out = lit_pad(id, len, c);
             let r = sent(&mut out, 0, 100, |ms| By { seen: Seen { torch: true, stars: 2, ..Seen::default() }, ..stars(ms, 0, false) });
@@ -2370,7 +2616,7 @@ mod tests {
             ("healed", &|ms| idle(ms, Seen { healed: ms % 3000 < 1500, ..Seen::default() })),
             ("death", &|ms| idle(ms, Seen { dead: true, ..Seen::default() })),
             ("a flash", &|ms| idle(ms, Seen { flash: (ms % 2000 < light::FLASH).then_some(((ms / 2000) as u8, light::Flash::Killed, false)), ..Seen::default() })),
-            ("a long flash", &|ms| idle(ms, Seen { flash: (ms % 5000 < light::LONG).then_some(((ms / 5000) as u8, light::Flash::ProfileDown, true)), ..Seen::default() })),
+            ("a long flash", &|ms| idle(ms, Seen { flash: (ms % 5000 < light::Flash::ProfileDown.pace(true).lasts()).then_some(((ms / 5000) as u8, light::Flash::ProfileDown, true)), ..Seen::default() })),
             ("cocaine", &|ms| idle(ms, Seen { cocaine: ms % 9000 < 6500, adrenaline: ms % 9000 >= 3000, ..Seen::default() })),
             ("a joint", &|ms| idle(ms, Seen { joint: crate::watch::joint_over(ms % 4_000), ..Seen::default() })),
             ("switched", &|ms| idle(ms, Seen { who: light::who_over(ms % 5000).map(|over| (ms % 10_000 < 5000, over)), ..Seen::default() })),
@@ -2485,11 +2731,11 @@ mod tests {
             assert_eq!(colours(&r), [white], "{len}: steady, sent once");
             let mut all = sent(&mut out, 200, 1200, see);
             assert_eq!(colours(&all)[..4], [red, blue, red, blue], "{len}: before the flashlight");
-            let r = sent(&mut out, 1200, 2600, search);
+            let r = sent(&mut out, 1200, 4900, search);
             assert_eq!(colours(&r)[..3], [red, blue, red], "{len}");
-            assert!(r.windows(2).skip(1).all(|w| w[1].0 - w[0].0 >= 490), "{len}: slower");
+            assert!(r.windows(2).skip(1).all(|w| w[1].0 - w[0].0 >= 1190), "{len}: far slower");
             all.extend(r);
-            let r = sent(&mut out, 2600, 4000, idle);
+            let r = sent(&mut out, 4900, 6300, idle);
             assert_eq!(colours(&r), [[10, 20, 30]], "{len}: theirs, once");
             assert!(all.windows(2).all(|w| w[1].0 - w[0].0 >= 215), "{len}: {:?}", all.iter().map(|a| a.0).collect::<Vec<_>>());
             // It begins: quick changes, then theirs again (nobody there yet).
@@ -2590,6 +2836,18 @@ mod tests {
         assert!(!all.iter().any(|&(ms, c)| (1000..2380).contains(&ms) && c[1] > 0 && c[0] / 3 > c[1] && c[2] == 0), "nothing of the orange between them: {all:?}");
         assert_eq!((all[0].1, all.last().unwrap().1), (light::PALETTE[1], light::PALETTE[1]));
         assert!(all.last().unwrap().0 < 2620, "{all:?}");
+        // A hug: its colour for over a second, dark, then what was there; a whole level: three times.
+        for (long, lit, over) in [(false, 1, 2400..2480), (true, 3, 3900..4000)] {
+            let mut flashes = crate::hits::Flashes::NONE;
+            flashes.add(1000, light::Flash::LoveUp, long);
+            let told: Vec<_> = (0..5000).map(|ms| (ms >= 1000).then(|| flashes.at(ms)).flatten()).collect();
+            let mut out = lit_pad(2, 64, 1);
+            let r = sent(&mut out, 0, 5000, |ms| By { look: orange, seen: Seen { flash: told[ms as usize], ..Seen::default() }, ..idle(ms) });
+            let all: Vec<_> = r.iter().map(|(ms, r)| (*ms, light_of(r, 1).unwrap())).collect();
+            let full: Vec<u64> = all.windows(2).filter(|w| w[0].1 == light::PALETTE[11]).map(|w| w[1].0 - w[0].0).collect();
+            assert!(full.len() == lit && full.iter().all(|t| (if long { 595..=610 } else { 1075..=1090 }).contains(t)), "{full:?} {all:?}");
+            assert!(over.contains(&all.last().unwrap().0) && all.last().unwrap().1 == light::PALETTE[1] && all.iter().any(|a| a.1 == [0; 3]), "{all:?}");
+        }
         // Healed: green, once, then theirs.
         let mut out = lit_pad(2, 64, 1);
         let r = sent(&mut out, 0, 3000, |ms| By { seen: Seen { healed: ms < 1500, police: Police::None, ..Seen::default() }, ..idle(ms) });

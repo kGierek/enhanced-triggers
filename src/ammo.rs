@@ -81,10 +81,15 @@ pub(crate) fn rate(hash: u32) -> Option<u8> {
 /// So many gaps between rounds tell the pace; the last [`GAPS`] count.
 const ENOUGH: usize = 6;
 const GAPS: usize = 16;
+/// No gun fires twice within this (the game's ms): the flag still on sooner is the same round.
+const LEAST: u32 = 25;
 
 /// Counts the rounds of the weapon in hand. The game fires a round only on a frame, so fewer frames
 /// mean fewer rounds: in an in-game log at 32 frames per second, the Vatra fires 12 rounds per second
-/// instead of 15, the Hind 8 instead of 10.
+/// instead of 15, the Hind 8 instead of 10. The flag is set for one frame per round (as many frames as
+/// rounds for each of 17 guns, also by the magazine count). At low frame rates, with a mod that makes the
+/// gun compensate for lost time, rounds are fired in several consecutive frames: at 20 frames per second
+/// the Vatra's 16 rounds per second fall into four of every five frames (from an in-game log).
 #[derive(Default)]
 struct Meter {
     weapon: u32,
@@ -105,7 +110,7 @@ struct Meter {
 }
 
 impl Meter {
-    /// One frame. The rounds a second once they are known; `timer` is asked at a round only.
+    /// One frame. The rounds a second once they are known; `timer` is asked only as one goes.
     fn step(&mut self, weapon: u32, shot: bool, held: bool, timer: impl FnOnce() -> u32) -> Option<u8> {
         if weapon != self.weapon {
             let mut known = std::mem::take(&mut self.known);
@@ -114,7 +119,9 @@ impl Meter {
             let rate = known.iter().find(|k| k.0 == weapon).map(|k| k.1).or(listed(weapon));
             *self = Self { weapon, rate, known, ..Self::default() };
         }
-        let round = shot && !self.was;
+        let now = (shot && held).then(timer);
+        let another = now.zip(self.last).is_some_and(|(now, last)| now.wrapping_sub(last) >= LEAST);
+        let round = shot && (!self.was || another);
         self.was = shot;
         self.since += 1;
         if !held {
@@ -124,8 +131,7 @@ impl Meter {
             if let Some(told) = self.told.filter(|told| self.rate.is_some_and(|was| (told - f32::from(was)).abs() > 0.8)) {
                 self.rate = Some(told.round() as u8);
             }
-        } else if round {
-            let at = timer();
+        } else if let Some(at) = now.filter(|_| round) {
             // A longer one is a pause: the magazine was empty.
             if let Some(gap) = self.last.map(|last| at.wrapping_sub(last)).filter(|gap| (20..=450).contains(gap)) {
                 self.gaps[self.n % GAPS] = gap;
@@ -238,8 +244,15 @@ mod tests {
     }
 
     /// Also how often the pace changed while R2 was held; `n`: another run of the same.
-    fn burst(meter: &mut Meter, weapon: u32, gap: f64, frame: f64, pace: f64, rounds: usize, mut n: u32) -> (f64, Option<u8>, usize) {
-        let (mut now, mut last, mut left) = (1000.0, -1e9, rounds);
+    fn burst(meter: &mut Meter, weapon: u32, gap: f64, frame: f64, pace: f64, rounds: usize, n: u32) -> (f64, Option<u8>, usize) {
+        gun(meter, weapon, gap, frame, pace, rounds, n, false, false)
+    }
+
+    /// `even`: the gun compensates for the time lost to the frame rate, at most one round per frame, as with a
+    /// separate mod for that purpose. `long`: the flag is still set in the frame after a round.
+    #[allow(clippy::too_many_arguments)]
+    fn gun(meter: &mut Meter, weapon: u32, gap: f64, frame: f64, pace: f64, rounds: usize, mut n: u32, even: bool, long: bool) -> (f64, Option<u8>, usize) {
+        let (mut now, mut last, mut left, mut was) = (1000.0, -1e9, rounds, false);
         let (mut first, mut end, mut said, mut changes) = (0.0, 0.0, meter.step(weapon, false, false, || unreachable!()), 0);
         while left > 0 {
             // Frames are never quite even.
@@ -250,9 +263,10 @@ mod tests {
                 if left == rounds {
                     first = now;
                 }
-                (last, end, left) = (now, now, left - 1);
+                let late = if even { (now - last - gap).min(frame * pace) } else { 0.0 };
+                (last, end, left) = (now - late, now, left - 1);
             }
-            let is = meter.step(weapon, shot, true, || now as u32);
+            let is = meter.step(weapon, shot || long && std::mem::replace(&mut was, shot), true, || now as u32);
             changes += usize::from(is != said);
             said = is;
         }
@@ -261,17 +275,25 @@ mod tests {
 
     #[test]
     fn the_rounds_tell_the_pace() {
-        // Any gun at any frame rate that leaves a frame between two rounds.
-        for fps in [25.0, 32.0, 45.0, 60.0, 90.0, 144.0, 240.0] {
-            for gap in [59.0, 65.0, 75.0, 85.0, 95.0, 100.0, 120.0, 250.0] {
-                if gap <= 1000.0 / fps * 1.2 {
-                    continue;
+        // Any gun at any frame rate, also where a round goes in each of several frames in a row;
+        // and where the flag stays on for longer than its frame, if there are enough of those.
+        for fps in [12.0, 15.0, 18.0, 20.0, 22.0, 25.0, 28.0, 32.0, 45.0, 60.0, 90.0, 144.0, 240.0] {
+            for gap in [53.0, 59.0, 63.2, 65.0, 75.0, 85.7, 95.0, 100.0, 120.0, 250.0] {
+                for (even, long) in [(false, false), (true, false), (false, true), (true, true)] {
+                    if long && fps < 45.0 {
+                        continue;
+                    }
+                    let (real, said, _) = gun(&mut Meter::default(), 1, gap, 1000.0 / fps, 1.0, 40, 0, even, long);
+                    let said = f64::from(said.expect("told"));
+                    assert!((said - real).abs() < 1.6, "{fps} fps, a round each {gap} ms, even {even}, long {long}: {said} for {real:.1}");
                 }
-                let mut meter = Meter::default();
-                let (real, said) = fired(&mut meter, 1, gap, 1000.0 / fps, 1.0, 40);
-                let said = f64::from(said.expect("told"));
-                assert!((said - real).abs() < 1.6, "{fps} fps, a round each {gap} ms: {said} for {real:.1}");
             }
+        }
+        // Measured in game at 20 FPS with a mod that compensates for lost time: Vatra 15.9 rounds/s, buzz fell to 4.
+        let mut vatra = Meter::default();
+        for n in 0..8 {
+            let (real, said, _) = gun(&mut vatra, 0x5EA6_E528, 63.2, 50.0, 1.0, 50, n * 7919, true, false);
+            assert!(real > 15.0 && (14..=17).contains(&said.unwrap()), "{said:?} for {real:.1}");
         }
         // From an in-game log: at 32 frames per second the Vatra fires 12 rounds per second, the Hind 8, the K17 16.
         for (gap, rate) in [(63.5, 11..=13), (98.0, 8..=8), (58.0, 15..=16)] {
@@ -288,12 +310,14 @@ mod tests {
     /// stays as it is while R2 is held.
     #[test]
     fn the_buzz_does_not_waver() {
-        for (gap, fps) in [(63.5, 32.0), (59.5, 34.0), (57.0, 35.0), (97.0, 31.0), (85.0, 47.0), (63.5, 60.0)] {
-            let mut meter = Meter::default();
-            let run = |meter: &mut Meter, n| burst(meter, 1, gap, 1000.0 / fps, 1.0, 30, n);
-            run(&mut meter, 7);
-            let changes: usize = (0..200).map(|n| run(&mut meter, n * 7919).2).sum();
-            assert!(changes <= 6, "{gap} ms at {fps} fps: {changes} in 200 bursts");
+        for (gap, fps) in [(63.5, 32.0), (59.5, 34.0), (57.0, 35.0), (97.0, 31.0), (85.0, 47.0), (63.5, 60.0), (63.2, 20.0), (75.0, 20.0), (85.7, 20.0), (63.2, 25.0), (56.0, 25.0)] {
+            for even in [false, true] {
+                let mut meter = Meter::default();
+                let run = |meter: &mut Meter, n| gun(meter, 1, gap, 1000.0 / fps, 1.0, 30, n, even, false);
+                run(&mut meter, 7);
+                let changes: usize = (0..200).map(|n| run(&mut meter, n * 7919).2).sum();
+                assert!(changes <= 6, "{gap} ms at {fps} fps, even {even}: {changes} in 200 bursts");
+            }
         }
         // From the list, the Vatra's 15 come down to its 12 in the first burst, and only once.
         let mut meter = Meter::default();

@@ -18,14 +18,16 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Optional engine effects:** a damaged engine that coughs on the gas, and a buzz when the car or motorcycle reaches its top speed (both off by default)
 - **Light bar:** on from the start, with one switch for all of it: the first option of its page, the third row of the menu. *On:* the effects below; *launcher's:* the mod leaves the bar to your launcher and to other mods; *off:* always dark. Out of the box it shows:
   - **Engine speed** in cars and on motorcycles: a dimmer yellow at low revs, then orange, turning red near the redline, and a shift light there while there is a gear to shift up to (steady in an electric car, which has none); or only one of the two
-  - **Police chase:** red and blue in turn: a few quick ones as it begins, then slower, and slower still while they have lost you
-  - **Wanted stars** on the five small lights under the touchpad, from the right as in the game: with six, the middle one blinks; all blink while the police have lost you
+  - **Police chase:** red and blue in turn: a few quick ones as it begins, then slower, and much slower while they have lost you
+  - **Your own siren:** the same two colours for a moment as you turn on the siren of a police car you drive, or, if you like, for as long as it is on
+  - **Wanted stars** on the five small lights under the touchpad, from the right as in the game: with six, the middle one blinks; all blink slowly while the police have lost you. While a crime is only reported they show its stars too, bright in the inner circle on the map and dim in the outer one
   - **Low health:** a slow red pulse under 40% (or 30, or 20), green for a moment as you are healed to half, and three last heartbeats as you die, each fainter
   - **Adrenaline:** yellow for as long as the shot works
   - **Joint and cocaine:** green while you smoke, white while you take it, then yellow while it works (for a joint that is 30 seconds, as the game does not tell)
   - **Jason and Lucia:** sky blue or magenta for a moment when you switch to one of them, load a game or come back after dying; **Keep the colour** lets it stay while nothing else is shown
-  - **Hits:** a yellow flash when someone you shot can no longer fight but lives, a red one when you kill someone, as the marks at the game's crosshair
-  - **Criminal profile and relationship:** a flash when Jason's or Lucia's profile goes down (purple) or up (sky blue), and when they drift apart (grey-blue) or grow closer (pink); three in a row for a whole level. **Separate colours** shows only a new profile instead, each in a colour of its own
+  - **Hit markers:** a yellow flash when someone you shot can no longer fight but lives, a red one when you kill someone, as the marks at the game's crosshair
+  - **Criminal profile:** a flash when Jason's or Lucia's profile goes down (purple) or up (sky blue), and three slow ones in a row when it becomes another one. **Separate colours** gives each new profile a colour of its own
+  - **Relationship:** a longer flash when the two drift apart (grey-blue) or grow closer (pink); three in a row for a whole level
   - **Flashlight:** white while yours is on
   - **Underwater:** cyan, or another blue, while you dive; if you like, also while you swim at the surface or sit in a boat
   - **Lightning in sync with your screen:** when lightning lights up the clouds, the bar flashes with it and fades as it fades. It is not a random flicker: the mod reads from the game where each flash is, how bright it is and where you are looking. A near one is bright, a far one is fainter, and one behind your back is not shown. It shows while nothing else does
@@ -43,6 +45,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
 - **Parachute:** under the canopy L2 pulls the left line down and R2 the right one, with a light resistance from half of the pull on, or, if you like, heavier the further you pull; a tug in both as it catches the air
 - **Gym:** when the weight is too heavy for a rep (the cross-mashing QTE), both triggers shake from the moment it starts to creep up, unless you mash cross, and they jolt when you drop it, on leg machines too; tired arms tremble when you hold a weight up or hang from a bar. There is resistance too, medium by default, or off if you like: weights feel heavier with the load and as your character gets tired; kettlebells are heavy at the bottom and light at the top
 - **Fishing:** the rod pulls back harder the further you wind up, a light tremble is a nibble and a strong jolt is the bite, the fish jerks L2 when you hook it, and cutting the line gives two snips
+- **Hold hands:** while Jason and Lucia hold hands, R2 pushes back softly at the end of its pull, like a hand you squeeze. It can start earlier, be firmer or be off, and there is a heartbeat in R2 if you like (off by default)
 - **Free when it should be:** no resistance in the weapon wheel, the pause menu's map or the petrol station's menu, and the car-starting minigame keeps the game's own triggers
 - **Everything is optional:** each effect can be switched off, and the menu's first row gives both triggers back to the game or leaves them free; weapons, cars, motorcycles and the gym each have their own strength, and so do most vibrations
 - **Menu for keyboard and controller:** 5 colour themes, adjustable size, position and background; long pages tell you there are more options below, and an option that needs another one is dimmed until that is on, and tells you which
@@ -98,7 +101,7 @@ You need one of these two, already working in your game: **ViceHook** (https://g
 
 ## What has been tested
 
-In game, with a DualSense Edge over USB and Bluetooth: with ViceHook 0.11.0, and with VISE 0.9.5, 0.9.7 and 0.9.8. What is new in 0.2.5, the light bar's effects too, has been tried with VISE only, and not every effect yet. Reports are welcome.
+In game, with a DualSense Edge over USB and Bluetooth: with ViceHook 0.11.0, and with VISE 0.9.5, 0.9.7 and 0.9.8. What is new since 0.2.5, the light bar's effects too, has been tried with VISE only, and not every effect yet. Reports are welcome.
 
 ## Settings
 
@@ -132,8 +135,8 @@ Copy the log **before starting the game again**: each start overwrites it.
 - **VODKA** project: the game addresses this mod uses
 - **ViceHook** and **ViceMenu** (Ethan Aldrich): the plugin loader and the vehicle list
 - **YFTX04** ([YF04 fork](https://github.com/YFTX04/enhanced-triggers_zh-CN)): reading the engine's revolutions, for the rev limiter and the light bar; the K17 as an automatic pistol, and which weapons fire on and how fast; the ideas of an ABS pedal, of the brake's longer free travel, of the game's own gas trigger as a choice and of a buzz at each weapon's own pace
-- **Kerosene** (ACDevkit): the engine's component chain those revolutions are read from, and how fast the wheels turn
-- **VISE**: its notes on the game's vehicles, where the wheels were found
+- **Kerosene** (ACDevkit): the engine's component chain those revolutions are read from, how fast the wheels turn, and how the game keeps the criminal profile and the relationship
+- **VISE**: its notes on the game's vehicles and police, where the wheels and the stars of a reported crime were found
 - **mitschud** (VODKA pull request #3695): reading the car's gear, and the timing of the gear-change click
 
 Based on my trigger effects from VODKA pull request

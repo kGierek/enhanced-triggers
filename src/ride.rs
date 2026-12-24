@@ -12,6 +12,8 @@ use crate::vh::Api;
 
 const VEHICLE_USING: u64 = 0xE5D1_5782_9F6B_52FE;
 const ENTITY_MODEL: u64 = 0x6DEF_2C9A_2589_560C;
+/// IS_VEHICLE_SIREN_ON (vehicle) -> bool, by its name in ViceHook's and VISE's lists.
+const SIREN_ON: u64 = 0x2BD8_340A_7E06_12F6;
 /// Read only for the log for now: whether they tell what their names say.
 const IN_BURNOUT: u64 = 0x03F9_F3B7_C0AF_D657;
 const ON_ALL_WHEELS: u64 = 0xD69A_B11F_F2A2_EE6A;
@@ -153,6 +155,32 @@ static BURNOUT: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn burnout() -> bool {
     BURNOUT.load(Relaxed)
+}
+
+/// When the siren of the vehicle driven by the player was last detected as on (ms; 0: it is off).
+static SIREN: AtomicU64 = AtomicU64::new(0);
+
+/// Since when.
+static SIREN_FROM: AtomicU64 = AtomicU64::new(0);
+
+/// How long (ms) the siren of the player's own vehicle has been on. Outdated checks are ignored: the
+/// script does not run in the pause menu.
+pub(crate) fn siren() -> Option<u64> {
+    let (at, now) = (SIREN.load(Relaxed), unsafe { GetTickCount64() });
+    (at != 0 && now.saturating_sub(at) < 1000).then(|| now.saturating_sub(SIREN_FROM.load(Relaxed)))
+}
+
+fn hear(on: bool) {
+    static SAID: AtomicU8 = AtomicU8::new(0);
+    let now = unsafe { GetTickCount64() };
+    if on && SIREN.load(Relaxed) == 0 {
+        SIREN_FROM.store(now, Relaxed);
+    }
+    let was = SIREN.swap(if on { now } else { 0 }, Relaxed) != 0;
+    if on != was && SAID.load(Relaxed) < 100 {
+        SAID.fetch_add(1, Relaxed);
+        tracing::info!("light bar: his siren is {}", if on { "on" } else { "off" });
+    }
 }
 
 /// How long a landing's jolt lasts, and how long a flight must have been for one.
@@ -946,6 +974,7 @@ pub(crate) fn poll(api: &Api, driving: bool) {
         HULL.store(0, Relaxed);
         ROLLS.store(0, Relaxed);
         BURNOUT.store(false, Relaxed);
+        hear(false);
         GROUND.store(0, Relaxed);
         HEALTH.store(f32::NAN.to_bits(), Relaxed);
         TOP.store(f32::NAN.to_bits(), Relaxed);
@@ -1011,6 +1040,7 @@ pub(crate) fn poll(api: &Api, driving: bool) {
     }
     let _natives = crate::cost::Timed::start(crate::cost::Site::Natives);
     let ask = |id: u64| api.has(id).then(|| api.ask(id, &[a, b])[0]);
+    hear(crate::settings::siren_light() != 0 && ask(SIREN_ON).is_some_and(|v| v & 0xFF != 0));
     BURNOUT.store(ask(IN_BURNOUT).is_some_and(|v| v & 0xFF != 0), Relaxed);
     let says = |id: u64| ask(id).map(|v| v & 0xFF != 0);
     let wheels = says(ON_ALL_WHEELS);

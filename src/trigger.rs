@@ -332,6 +332,9 @@ pub(crate) struct Options {
     /// canopy opens ([`canopy`]): 0 off to 3 strong.
     pub chute: u8,
     pub chute_jolt: u8,
+    /// Holding hands ([`hand`]): 0 off to 4 medium; a heartbeat ([`HEART`]): 0 off to 3 strong.
+    pub hands: u8,
+    pub hands_beat: u8,
     /// Planes: both levers, 0 off, 1 light, 2 medium; the engine as one takes off (0 to
     /// 3). Helicopters: L2 (down) and R2 (up), 0 to 3.
     pub levers: u8,
@@ -441,6 +444,9 @@ impl Default for Options {
             boat_engine: 0,
             chute: 1,
             chute_jolt: 2,
+            // Default level of the hand-holding effect.
+            hands: 1,
+            hands_beat: 0,
             levers: 1,
             // Light by default since 0.2.5.
             heli: [1; 2],
@@ -535,6 +541,20 @@ pub(crate) const COUGH: Trigger = Trigger::MultiVibration {
 pub(crate) fn landing(level: u8) -> Trigger {
     Trigger::MultiVibration { frequency: 9, amplitudes: [[0, 3, 4, 8][usize::from(level.min(3))]; 10] }
 }
+
+/// Another character's hand held by the player, on R2: 1 light from 70% of the travel (from half is
+/// excessive, as a hand is squeezed at the end), 2 light from half, 3 light, 4 medium.
+pub(crate) fn hand(level: u8) -> Option<Trigger> {
+    match level {
+        0 => None,
+        1 => Some(Trigger::Feedback { position: 7, strength: 1 }),
+        2 => Some(FROM_HALF),
+        level => Some(Trigger::Feedback { position: 1, strength: level - 2 }),
+    }
+}
+
+/// [`Options::hands_beat`]: one beat of a heart.
+pub(crate) const HEART: Trigger = Trigger::MultiVibration { frequency: 12, amplitudes: [3; 10] };
 
 /// Parachute line being pulled down: slight slack, then continuously increasing resistance.
 pub(crate) fn line(level: u8) -> Option<Trigger> {
