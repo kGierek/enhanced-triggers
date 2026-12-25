@@ -851,7 +851,7 @@ mod tests {
         assert_eq!(shown(go(World { wanted: 0, evasion: 0, ..chased }, 0)), (Police::None, 0, 0, false));
         assert_eq!(shown(go(calm, 0)), (Police::None, 0, 0, false));
         // Hurt, and healed to half: green, once.
-        let hurt = World { health: 60, ..calm };
+        let hurt = World { health: 30, ..calm };
         assert_eq!((go(hurt, 0).weak, go(hurt, 0).healed), (true, false));
         assert_eq!((go(calm, 0).healed, go(calm, 1500).healed), (true, false));
         // Hurt, then a switch to the other character, who is healthy: that is not healing; neither is

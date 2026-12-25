@@ -21,7 +21,7 @@ You need a **DualSense** or **DualSense Edge**. Other controllers have no adapti
   - **Police chase:** red and blue in turn: a few quick ones as it begins, then slower, and much slower while they have lost you
   - **Your own siren:** the same two colours for a moment as you turn on the siren of a police car you drive, or, if you like, for as long as it is on
   - **Wanted stars** on the five small lights under the touchpad, from the right as in the game: with six, the middle one blinks; all blink slowly while the police have lost you. While a crime is only reported they show its stars too, bright in the inner circle on the map and dim in the outer one
-  - **Low health:** a slow red pulse under 40% (or 30, or 20), green for a moment as you are healed to half, and three last heartbeats as you die, each fainter
+  - **Low health:** a slow red pulse under 20% (or 30, or 40), green for a moment as you are healed to half, and three last heartbeats as you die, each fainter
   - **Adrenaline:** yellow for as long as the shot works
   - **Joint and cocaine:** green while you smoke, white while you take it, then yellow while it works (for a joint that is 30 seconds, as the game does not tell)
   - **Jason and Lucia:** sky blue or magenta for a moment when you switch to one of them, load a game or come back after dying; **Keep the colour** lets it stay while nothing else is shown

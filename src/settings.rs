@@ -282,7 +282,7 @@ pub(crate) const CHOICES: [Choice; 142] = [
     choice("revs_middle_colour", "Middle revs: colour", COLOUR_NAMES, 1, "The bar goes from the first of these three colours through the second to the third as the engine speeds up."),
     choice("revs_high_colour", "High revs: colour", COLOUR_NAMES, 0, "The bar goes from the first of these three colours through the second to the third as the engine speeds up."),
     choice("shift_light_blink", "Shift light: blink", &["light", "strong"], 0, "Light: it dims between the flashes. Strong: it goes dark."),
-    choice("low_health_light", "Low health: light bar pulses", &["off", "under 20%", "under 30%", "under 40%"], 3, "The bar pulses slowly while your health is below this. On its own, health comes back only to about 50%."),
+    choice("low_health_light", "Low health: light bar pulses", &["off", "under 20%", "under 30%", "under 40%"], 1, "The bar pulses slowly while your health is below this. On its own, health comes back only to about 50%."),
     choice("low_health_colour", "Low health: colour", COLOUR_NAMES, 0, "The colour it pulses in."),
     choice("police_light", "Police chase: light bar", SWITCH, 1, "Two colours in turn, like their lights: a few quick ones as it begins, then slower, and slower still while they have lost you."),
     choice("police_first_colour", "First colour", COLOUR_NAMES, 0, "The two colours in turn while the police are after you."),
@@ -879,7 +879,7 @@ pub(crate) enum Mark {
 /// What each release added or changed against the one before (0.2.5 against
 /// 0.2.4), oldest first. An ini written by an older version than the release
 /// shows the mark; a first start shows none.
-const MARKS: [(usize, Mark, &str); 95] = [
+const MARKS: [(usize, Mark, &str); 96] = [
     (GAS, Mark::Changed, "0.2.5"),
     (PLACE, Mark::Changed, "0.2.5"),
     (BOAT_GAS, Mark::Changed, "0.2.5"),
@@ -975,6 +975,7 @@ const MARKS: [(usize, Mark, &str); 95] = [
     (HANDS, Mark::New, "0.2.6"),
     (HANDS_BEAT, Mark::New, "0.2.6"),
     (SIREN, Mark::New, "0.2.6"),
+    (WEAK_LIGHT, Mark::Changed, "0.2.6"),
 ];
 
 /// Marked and not looked at in the menu yet: the ini's `unseen`.
@@ -1545,7 +1546,7 @@ mod tests {
         assert_eq!(looks(), [Dying, Adrenaline, Joint, Police, Torch, Weak, Hits, Profile, Love, Who, Drive, Water, Storm]);
         reset();
         // On from the start, and there is something to see.
-        assert_eq!((weak_light(), torch_light(), rpm_light(), pedal_light(), police_light(), stars(), healed_light() && bolt_light() && adrenaline_light() && death_light()), (Some(40), true, 3, 0, true, true, true));
+        assert_eq!((weak_light(), torch_light(), rpm_light(), pedal_light(), police_light(), stars(), healed_light() && bolt_light() && adrenaline_light() && death_light()), (Some(20), true, 3, 0, true, true, true));
         assert_eq!(light_look().base, Some([0; 3]), "dark while there is nothing");
         // The character's colour in its place, where it is to stay; not one that is off.
         assert_eq!(who_stays(Some(true)), None, "only as he switches");
@@ -1565,7 +1566,7 @@ mod tests {
         for line in [
             "full_pedal_light = off", "rpm_light = both", "gas_light_colour = red", "brake_light_colour = orange", "shift_light_colour = red",
             "revs_low_colour = yellow", "revs_low_brightness = 70%", "revs_middle_colour = orange", "revs_high_colour = red", "shift_light_blink = light",
-            "low_health_light = under 40%", "low_health_colour = red", "police_light = on", "police_first_colour = red", "police_second_colour = blue",
+            "low_health_light = under 20%", "low_health_colour = red", "police_light = on", "police_first_colour = red", "police_second_colour = blue",
             "flashlight_light = on", "flashlight_colour = white", "light_bar_colour = off", "wanted_stars = on", "boat_light = off", "plane_light = off", "helicopter_light = off",
             "healed_colour = green", "jason_colour = sky blue", "lucia_colour = magenta", "character_colour_stays = off", "lightning_colour = white", "adrenaline_colour = yellow", "joint_colour = green", "cocaine_colour = white", "downed_colour = yellow", "killed_colour = red", "profile_down_colour = purple", "profile_up_colour = sky blue", "relationship_down_colour = grey-blue", "relationship_up_colour = pink", "flash_brightness = 100%", "death_colour = red",
             "light_priority_1 = dying", "light_priority_2 = low health", "light_priority_3 = hit markers", "light_priority_4 = criminal profile",
@@ -1751,9 +1752,10 @@ mod tests {
         assert_eq!(now(), Vec::<usize>::new());
         // By the last release: what is new since, and what was not looked at yet.
         as_if_loaded(Some("version = 0.2.5\r\n"));
-        assert_eq!(now(), vec![HANDS, HANDS_BEAT, SIREN]);
+        assert_eq!(now(), vec![WEAK_LIGHT, HANDS, HANDS_BEAT, SIREN]);
+        assert_eq!((mark(WEAK_LIGHT), mark(SIREN)), (Some(Mark::Changed), Some(Mark::New)));
         as_if_loaded(Some("version = 0.2.5\r\nunseen = throttle\r\n"));
-        assert_eq!(now(), vec![GAS, HANDS, HANDS_BEAT, SIREN]);
+        assert_eq!(now(), vec![GAS, WEAK_LIGHT, HANDS, HANDS_BEAT, SIREN]);
         as_if_loaded(Some("version = 1.0.0\r\nunseen = inflatables\r\n"));
         assert_eq!(now(), vec![INFLATABLE]);
         as_if_loaded(None);
