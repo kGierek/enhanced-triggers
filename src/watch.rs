@@ -3,7 +3,7 @@
 //! only what is chosen in the menu.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed};
 
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 
@@ -620,21 +620,28 @@ pub(crate) fn poll(api: &Api) {
     if torch && ask(FLASHLIGHT, &[a, b]).is_some_and(|v| v & 0xFF == 1) {
         bits |= 4;
     }
-    // A different character than before, after a switch or a loaded save: that is not healing.
-    static WHOSE: AtomicU64 = AtomicU64::new(0);
-    let same = WHOSE.swap(a, Relaxed) == a;
+    // A different character than before, after a switch or a loaded save: that is not healing. The ped's
+    // number is the same for both characters (in-game log), so the character is compared instead; and
+    // the game may report the new character one check earlier or later than the new health.
+    static WHOSE: AtomicU32 = AtomicU32::new(0);
+    static CAME_AT: AtomicU64 = AtomicU64::new(0);
+    let whom = if api.has(WHO) { api.ask(WHO, &[0])[0] as u32 } else { 0 };
+    let same = whom == 0 || WHOSE.swap(whom, Relaxed) == whom;
     if !same || loads {
-        HURT.store(false, Relaxed);
+        CAME_AT.store(at, Relaxed);
     }
+    let settled = at.saturating_sub(CAME_AT.load(Relaxed)) >= 1000;
     if (heals || limit.is_some())
         && let (Some(health), Some(max)) = (ask(HEALTH, &[a, b]), ask(MAX_HEALTH, &[a, b, 0]))
     {
         if limit.is_some_and(|limit| weak(health, max, limit, old.weak && same)) {
             bits |= 8;
         }
-        let (hurt, done) = healed(health, max, HURT.load(Relaxed));
+        let (hurt, done) = if settled { healed(health, max, HURT.load(Relaxed)) } else { (false, false) };
         HURT.store(hurt, Relaxed);
-        if done {
+        // Shown one check later, if the character played is still the same.
+        static DONE: AtomicBool = AtomicBool::new(false);
+        if DONE.swap(done, Relaxed) && settled {
             HEALED_AT.store(at, Relaxed);
             if heals {
                 tracing::info!("light bar: healed, {health} of {max}");
@@ -747,7 +754,6 @@ mod tests {
     /// What the game says in [`as_the_game_goes`].
     #[derive(Clone, Copy)]
     struct World {
-        ped: u64,
         lucia: bool,
         health: i32,
         dead: bool,
@@ -770,12 +776,13 @@ mod tests {
     }
     static WORLD: Mutex<World> = Mutex::new(World::CALM);
     impl World {
-        const CALM: World = World { ped: 7, lucia: false, health: 200, dead: false, loads: false, wanted: 0, evasion: 0, case: -1, apart: 0.0, score: 0.0, level: 5, love: 31.0, other: 50.0, hands_free: true, aim: 0, killed: false, by_him: true };
+        const CALM: World = World { lucia: false, health: 200, dead: false, loads: false, wanted: 0, evasion: 0, case: -1, apart: 0.0, score: 0.0, level: 5, love: 31.0, other: 50.0, hands_free: true, aim: 0, killed: false, by_him: true };
         fn says(self, id: u64, cells: &[u64]) -> Option<[u64; 2]> {
             let f = |v: f32| u64::from(v.to_bits());
             let one = |v: u64| Some([v, 0]);
             match id {
-                PLAYER_PED_ID => Some([self.ped, 1]),
+                // The same number for both characters (in-game log).
+                PLAYER_PED_ID => Some([7, 1]),
                 WANTED => one(self.wanted as u32 as u64),
                 EVASION => one(self.evasion as u32 as u64),
                 INCIDENT => one(self.case as u32 as u64),
@@ -853,18 +860,26 @@ mod tests {
         // Hurt, and healed to half: green, once.
         let hurt = World { health: 30, ..calm };
         assert_eq!((go(hurt, 0).weak, go(hurt, 0).healed), (true, false));
-        assert_eq!((go(calm, 0).healed, go(calm, 1500).healed), (true, false));
-        // Hurt, then a switch to the other character, who is healthy: that is not healing; neither is
-        // loading a save, nor a respawn after death.
-        let lucia = World { ped: 8, lucia: true, ..calm };
-        go(hurt, 0);
-        let s = go(lucia, 0);
-        assert_eq!((s.weak, s.healed, s.who.is_some()), (false, false, true));
-        go(World { health: 60, ..lucia }, 0);
+        assert_eq!((go(calm, 200).healed, go(calm, 1600).healed), (true, false));
+        // Hurt, then a switch to the other character, who is healthy: that is not healing, whether the game
+        // reports the new character in the same check as the new health, one check earlier or one check later.
+        let lucia = World { lucia: true, ..calm };
+        for first in [lucia, World { lucia: true, ..hurt }, calm] {
+            assert!(go(hurt, 1300).weak);
+            go(first, 0);
+            let s = go(lucia, 0);
+            assert!(!s.weak && s.who.is_some());
+            assert!(!now().healed && (0..14).all(|_| !go(lucia, 0).healed), "health {}, Lucia {}", first.health, first.lucia);
+        }
+        // Healing of Lucia is detected in the same way as for Jason.
+        go(World { health: 30, ..lucia }, 0);
+        assert!(go(lucia, 200).healed);
+        // Loading a save is not healing either, nor is a respawn after death.
+        go(World { health: 60, ..lucia }, 1600);
         go(World { health: 60, loads: true, ..lucia }, 0);
-        assert!(!go(World { loads: true, ..calm }, 0).healed && !go(calm, 0).healed, "a save is loaded");
-        go(World { health: 0, dead: true, ..calm }, 0);
-        assert!(now().dead && !go(World { ped: 9, ..calm }, 0).healed, "back");
+        assert!(!go(World { loads: true, ..calm }, 0).healed && !go(calm, 0).healed && !go(calm, 0).healed, "a save is loaded");
+        go(World { health: 0, dead: true, ..calm }, 1300);
+        assert!(now().dead && !go(calm, 0).healed && !go(calm, 0).healed, "back");
         // The player's actions: a bad one, a good one; a change of profile, three times; the two characters
         // closer, and further apart. Each is shown once.
         let flash = |s: Seen| s.flash.map(|f| (f.1, f.2));
