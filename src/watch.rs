@@ -89,6 +89,8 @@ pub(crate) struct Seen {
     /// There is lightning about, seen or not, and the default colour goes dark with it.
     pub storm: bool,
     pub water: Water,
+    /// For how long they have held hands (ms).
+    pub hands: Option<u64>,
     /// The wanted stars (0 to 6), and whether the police search for the player.
     pub stars: u8,
     pub lost: bool,
@@ -474,7 +476,7 @@ static READ_AT: AtomicU64 = AtomicU64::new(0);
 
 fn unpack(bits: u8) -> Seen {
     let police = match bits & 3 { 1 => Police::See, 2 => Police::Search, 3 => Police::Reported, _ => Police::None };
-    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, flash: None, who: None, dead: DEAD.load(Relaxed), adrenaline: ADRENALINE.load(Relaxed), joint: None, cocaine: TAKES.load(Relaxed), bolt: None, storm: false, water: match WATER.load(Relaxed) { 1 => Water::Swims, 2 => Water::Under, _ => Water::None }, stars: bits >> 4 & 7, lost: police == Police::Search, dim: if police == Police::Reported { REPORTED[usize::from(bits >> 7)] } else { 0 } }
+    Seen { police, torch: bits & 4 != 0, weak: bits & 8 != 0, healed: false, flash: None, who: None, dead: DEAD.load(Relaxed), adrenaline: ADRENALINE.load(Relaxed), joint: None, cocaine: TAKES.load(Relaxed), bolt: None, storm: false, water: match WATER.load(Relaxed) { 1 => Water::Swims, 2 => Water::Under, _ => Water::None }, hands: None, stars: bits >> 4 & 7, lost: police == Police::Search, dim: if police == Police::Reported { REPORTED[usize::from(bits >> 7)] } else { 0 } }
 }
 
 fn ticks() -> u64 {
@@ -485,7 +487,8 @@ fn ticks() -> u64 {
 /// As last read; nothing where that is over a second ago (the script stands still:
 /// the pause menu, a loading screen), nor what is off in the menu.
 pub(crate) fn now() -> Seen {
-    with_siren(asked(), settings::siren_light(), crate::ride::siren())
+    let hands = if settings::hands_light() { crate::hands::held() } else { None };
+    Seen { hands, ..with_siren(asked(), settings::siren_light(), crate::ride::siren()) }
 }
 
 /// The player's own siren: the same two colours, except in a police chase, which stays distinguishable.
@@ -526,6 +529,7 @@ fn asked() -> Seen {
         bolt: if settings::bolt_light() && seen.water != Water::Under { fading(*BOLT.lock().unwrap_or_else(|e| e.into_inner()), ticks()) } else { None },
         storm,
         water: if settings::wet_light() { seen.water } else { Water::None },
+        hands: None,
         stars: if settings::stars() { seen.stars } else { 0 },
         lost: seen.lost,
         dim: seen.dim,
@@ -554,6 +558,16 @@ fn tell_engine(at: u64) {
 /// A save is being loaded: no time to ask for people.
 pub(crate) fn loading(api: &Api) -> bool {
     api.has(LOADS) && api.ask(LOADS, &[0])[0] & 0xFF != 0
+}
+
+/// The game is loading, or the player is in transition.
+pub(crate) fn taken(api: &Api) -> bool {
+    TAKEN.iter().any(|&id| api.has(id) && api.ask(id, &[0])[0] & 0xFF != 0)
+}
+
+/// Whether the player is swimming underwater.
+pub(crate) fn under(api: &Api, [a, b]: [u64; 2]) -> bool {
+    api.has(SWIMS_UNDER) && api.ask(SWIMS_UNDER, &[a, b])[0] & 0xFF == 1
 }
 
 /// From the script, each frame.
@@ -667,6 +681,8 @@ pub(crate) fn poll(api: &Api) {
         static KEPT: Mutex<[Option<(bool, Kept)>; 2]> = Mutex::new([None; 2]);
         let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
         let settled = !loads && news.is_none();
+        // Where its number stands still a deed is one all the same.
+        let mut closer = if love { crate::love::look(api, at, settled) } else { None };
         let is = [
             switch.played.filter(|_| profile && settled && PROFILE.iter().all(|&id| api.has(id))).map(|lucia| {
                 let [score, level, state] = PROFILE.map(|id| api.ask(id, &[u64::from(PROFILE_OF[usize::from(lucia)])])[0] as u32);
@@ -686,7 +702,8 @@ pub(crate) fn poll(api: &Api) {
             if was != Some(now) && SAID.fetch_add(1, Relaxed) < 200 {
                 tracing::info!("light bar: {} {:.2}, level {} (before: {was:?})", ["criminal profile", "relationship"][n], now.0, now.1);
             }
-            if let Some((up, level)) = moved(was, now) {
+            let deed = if n == 1 { closer.take() } else { None };
+            if let Some((up, level)) = moved(was, now).or(deed.filter(|_| was.is_some()).map(|up| (up, false))) {
                 let small = [[Flash::ProfileDown, Flash::ProfileUp], [Flash::LoveDown, Flash::LoveUp]][n][usize::from(up)];
                 match rank(now.1).filter(|&r| n == 0 && level && settings::flash_light(r)) {
                     Some(rank) => crate::hits::add(rank, true),
@@ -937,6 +954,12 @@ mod tests {
         assert!(!hands(World { other: 4.0, ..held }, 200, 0, false, 100), "too far");
         assert!(hands(beside, 0, 0, false, 100) && !hands(beside, 200, 0, false, 1300), "R2 does something else");
         assert!(hands(beside, 0, 0, false, 100) && !hands(beside, 0, 0x5875_B5DC, false, 100), "a weapon");
+        // The bar's heart: for as long as they hold them, if it is chosen.
+        assert!(hands(held, 200, 0, false, 200) && now().hands.is_none(), "off by default");
+        settings::step(settings::HANDS_LIGHT, 1);
+        assert!(now().hands.is_some_and(|ms| ms < 400));
+        assert!(hands(beside, 0, 0, false, 100) && now().hands.is_none(), "let go");
+        settings::to_default(settings::HANDS_LIGHT);
         assert!(hands(beside, 0, 0, false, 100) && !hands(beside, 0, 0, true, 100), "a car");
         assert!(hands(beside, 0, 0, false, 100) && hands(World { loads: true, ..beside }, 0, 0, false, 200) && !hands(World { loads: true, ..beside }, 0, 0, false, 600), "it loads");
         pull(0);

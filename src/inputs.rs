@@ -33,8 +33,13 @@ fn plain(name: &str) -> String {
 
 /// The virtual-key code of a key's name (0: none), if it is one that can open the menu.
 fn key_code(name: &str) -> Option<u32> {
+    code_of(name).filter(|code| !TAKEN.contains(code))
+}
+
+/// The virtual-key code of a key's name (0: none).
+pub(crate) fn code_of(name: &str) -> Option<u32> {
     let want = plain(name);
-    let code = if let Some(&(_, code)) = KEY_NAMES.iter().find(|(n, _)| plain(n) == want) {
+    Some(if let Some(&(_, code)) = KEY_NAMES.iter().find(|(n, _)| plain(n) == want) {
         code
     } else if let Some(n) = want.strip_prefix('f').and_then(|n| n.parse::<u32>().ok()) {
         (1..=24).contains(&n).then_some(0x6F + n)?
@@ -44,8 +49,28 @@ fn key_code(name: &str) -> Option<u32> {
         u32::from(want.as_bytes()[0].to_ascii_uppercase())
     } else {
         want.strip_prefix("0x").and_then(|h| u32::from_str_radix(h, 16).ok()).filter(|&v| v > 6 && v < 0xFF)?
-    };
-    (!TAKEN.contains(&code)).then_some(code)
+    })
+}
+
+/// The name of a key's code, as [`code_of`] reads it.
+pub(crate) fn key_name(code: u32) -> String {
+    match code {
+        0x30..=0x39 | 0x41..=0x5A => char::from(code as u8).to_string(),
+        0x60..=0x69 => format!("Num {}", code - 0x60),
+        0x70..=0x87 => format!("F{}", code - 0x6F),
+        _ => KEY_NAMES.iter().find(|k| k.1 == code).map_or_else(|| format!("{code:#04X}").replace("0X", "0x"), |k| k.0.to_owned()),
+    }
+}
+
+/// The name of a pad button, by its bit.
+pub(crate) fn button_name(bit: u32) -> &'static str {
+    BUTTONS.iter().find(|b| b.1 == bit).map_or("", |b| b.0)
+}
+
+/// The pad button of that name.
+pub(crate) fn button(name: &str) -> Option<u32> {
+    let want = plain(name);
+    BUTTONS.iter().find(|(n, _)| plain(n) == want).map(|b| b.1)
 }
 
 /// (held, pressed) of `R1 + Left` or of one button: the last one is pressed
@@ -56,8 +81,7 @@ fn combo(name: &str) -> Option<(u32, u32)> {
     }
     let mut bits = Vec::new();
     for part in name.split('+') {
-        let want = plain(part);
-        bits.push(BUTTONS.iter().find(|(n, _)| plain(n) == want)?.1);
+        bits.push(button(part)?);
     }
     let press = bits.pop()?;
     let hold = bits.iter().fold(0, |all, b| all | b);
@@ -165,6 +189,9 @@ mod tests {
         for bad in ["", "F25", "F0", "Enter", "left", "banana", "0x01", "0xFFF", "ż"] {
             assert_eq!(key_code(bad), None, "{bad}");
         }
+        assert_eq!([0x42, 0x35, 0x65, 0x77, 0x87, 0x21, 0x0D, 0xDC, 0x10].map(key_name), ["B", "5", "Num 5", "F8", "F24", "Page Up", "Enter", "0xDC", "0x10"]);
+        assert!((7..0xFF).all(|code| code_of(&key_name(code)) == Some(code)));
+        assert!((0..17).all(|i| button(button_name(1 << i)) == Some(1 << i)));
         assert_eq!(combo("R1 + Left"), Some((R1, LEFT)));
         assert_eq!(combo("rb+left"), Some((R1, LEFT)));
         assert_eq!(combo("L1 + R1 + Square"), Some((L1 | R1, X)));

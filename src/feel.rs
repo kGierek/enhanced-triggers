@@ -126,7 +126,9 @@ pub(crate) struct Now {
     pub armed: bool,
     /// How many rounds a second the weapon in hand fires while R2 is held, where known.
     pub rate: Option<u8>,
-    /// How fast the game's time runs, in percent (0: not known, as 100).
+    /// It has stopped although R2 is held: another mod has it fire in bursts, or once per pull.
+    pub still: bool,
+    /// How fast the gun in hand fires in slow motion, in percent of its pace (0: not known, as 100).
     pub pace: u8,
     /// The player is loading: a speargun's band pulled back.
     pub loading: bool,
@@ -149,8 +151,31 @@ pub(crate) struct Now {
     pub beat: bool,
 }
 
-/// L2's and R2's bytes; `None` leaves that trigger to the layer.
+/// What the triggers are to be: as [`made_for`] says, but in a vehicle whose kind is left to the layer or is to have them
+/// free, that. A gun fired from it stays a gun's, and what is no pedal goes on: fishing from a boat, the pause menu, the
+/// minigame that starts a car.
 pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes>; 2] {
+    let is = made_for(now, style, options);
+    let whose = options.vehicles[match now.kind {
+        _ if now.kayak || now.inflatable => 2,
+        Kind::Other => 0,
+        Kind::Motorcycle | Kind::Bicycle => 1,
+        Kind::Boat => 2,
+        Kind::Plane | Kind::Helicopter => 3,
+    }];
+    let drives = now.in_vehicle || now.titles[0].is_some_and(t::is_vehicle_brake);
+    if style != Style::Enhanced || whose >= 2 || !drives || now.paused || now.fishing.is_some() || now.titles[1] == Some(t::HOTWIRE) {
+        return is;
+    }
+    let starts = now.starting.is_some() || now.titles.contains(&Some(t::STARTING));
+    let aims = t::weapon_profile(now.group).is_some() && now.titles[0].is_some_and(|e| matches!(e, Trigger::MultiFeedback(_)) && !t::is_vehicle_brake(e));
+    let shoots = matches!(now.titles[1], Some(Trigger::Weapon { .. } | Trigger::Vibration { .. }));
+    let rest = (whose == 0).then_some(FREE);
+    [if aims && !starts { is[0] } else { rest }, if shoots && !starts { is[1] } else { rest }]
+}
+
+/// L2's and R2's bytes; `None` leaves that trigger to the layer.
+fn made_for(now: &Now, style: Style, options: Options) -> [Option<Bytes>; 2] {
     match style {
         Style::Game => return [None; 2],
         Style::Off => return [Some(FREE); 2],
@@ -277,6 +302,8 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
     let mut fit = [None; 2];
     // R2 for what the title gives a weapon; while it fires on, a buzz at its own pace.
     let r2 = |effect: Trigger| {
+        // The gun has stopped, and only the title does not know: its pull, as without a buzz.
+        let options = if now.still { Options { bursts: 0, ..options } } else { options };
         let mut b = t::encode(t::enhance_on(effect, false, t::r2_group(now.group, now.hash), options));
         if let (Trigger::Vibration { .. }, 0x26, Some(rate)) = (effect, b[0], now.rate) {
             b[9] = rate;
@@ -449,6 +476,9 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
             Some(Start::Bike) if options.start_bike => raw = [Some(t::encode(t::START_BIKE)); 2],
             _ => {}
         }
+    } else if !options.guns {
+        // On foot with nothing of the above: the layer's, whatever it has set there for a gun.
+        raw = [None; 2];
     } else {
         // An automatic pistol: the title sends no burst, so the mod makes the SMG's.
         if now.fires && !matches!(now.titles[1], Some(Trigger::Vibration { .. })) {
@@ -475,6 +505,16 @@ pub(crate) fn wanted(now: &Now, style: Style, options: Options) -> [Option<Bytes
         }
         if options.wheel_free && now.wheel {
             raw = [Some(FREE); 2];
+        }
+    }
+    // Beside the driver too: a gun's own are the layer's then, a vehicle's stay the mod's (what
+    // starts one is on L2 too, and like an aim).
+    if !options.guns {
+        if aims && now.starting.is_none() && now.titles[0] != Some(t::STARTING) {
+            raw[0] = None;
+        }
+        if shoots {
+            raw[1] = None;
         }
     }
     // Slow motion: fewer rounds a second, and so the buzz while it fires.
@@ -795,9 +835,109 @@ mod tests {
                 assert_eq!(with, without, "{kind:?}");
             }
         }
+        // Another mod's burst is over with R2 still held: the pull, as before it and as without a buzz.
+        for group in [t::group::SMG, t::group::RIFLE, t::group::HEAVY] {
+            let gun = Now { titles: [Some(AIM), Some(burst)], group, rate: Some(12), ..Now::default() };
+            let pull = Now { titles: [Some(AIM), Some(Trigger::Weapon { start: 2, end: 6, strength: 3 })], ..gun };
+            for weapons in 0..3 {
+                let get = |now: Now, bursts| wanted(&now, Style::Enhanced, Options { weapons, bursts, ..made() });
+                for bursts in 0..4 {
+                    assert_eq!((get(Now { still: true, ..gun }, bursts), get(Now { still: true, ..pull }, bursts)), (get(pull, bursts), get(pull, bursts)));
+                }
+                assert_eq!(get(gun, 2)[1].unwrap()[0], 0x26);
+            }
+            let own = Options { weapons: 3, ..made() };
+            assert_eq!(wanted(&Now { still: true, ..gun }, Style::Enhanced, own)[1], Some(FREE));
+        }
         // The K17: the title sends no burst for it.
         let k17 = Now { titles: [Some(AIM), Some(Trigger::Off)], group: t::group::PISTOL, hash: t::K17, fires: true, ..Now::default() };
         assert_eq!([None, Some(16)].map(|rate| enhanced(Now { rate, ..k17 })[1].unwrap()[9]), [14, 16]);
+    }
+
+    /// Guns can be left to the layer: both triggers with a weapon in hand, including a passenger's, and
+    /// nothing else.
+    #[test]
+    fn guns_may_stay_the_layers() {
+        let (ours, theirs) = (made(), Options { guns: false, ..made() });
+        let get = |now: &Now, o| wanted(now, Style::Enhanced, o);
+        let pull = Trigger::Weapon { start: 2, end: 6, strength: 3 };
+        let burst = Trigger::Vibration { position: 0, amplitude: 4, frequency: 14 };
+        let groups = [t::group::PISTOL, t::group::REVOLVER, t::group::SMG, t::group::RIFLE, t::group::MG, t::group::SHOTGUN, t::group::SNIPER, t::group::LAUNCHER, t::group::HEAVY, t::group::THROWN, t::group::MELEE, 0];
+        for group in groups {
+            for titles in [[Some(AIM), Some(pull)], [Some(AIM), Some(burst)], [Some(AIM), Some(Trigger::Off)], [Some(Trigger::Off); 2], [None; 2]] {
+                let gun = Now { titles, group, rate: Some(12), pulls: [255; 2], ..Now::default() };
+                for now in [gun, Now { fires: true, hash: t::K17, ..gun }, Now { still: true, ..gun }, Now { empty: true, ..gun }, Now { wheel: true, ..gun }, Now { armed: true, hash: t::STICKY, ..gun }, Now { hash: t::BULLHEAD, ..gun }, Now { loading: true, hash: t::BULLHEAD, ..gun }] {
+                    assert_eq!(get(&now, theirs), [None; 2], "on foot: {now:?}");
+                }
+                // In a vehicle only what the title gives the gun itself.
+                for kind in [Kind::Other, Kind::Motorcycle, Kind::Boat, Kind::Helicopter, Kind::Plane] {
+                    let rides = Now { in_vehicle: true, kind, ..gun };
+                    let (with, own) = (get(&rides, ours), get(&rides, theirs));
+                    let aims = titles[0] == Some(AIM) && t::weapon_profile(group).is_some();
+                    let shoots = matches!(titles[1], Some(Trigger::Weapon { .. } | Trigger::Vibration { .. }));
+                    assert_eq!(own, [if aims { None } else { with[0] }, if shoots { None } else { with[1] }], "{rides:?}");
+                }
+            }
+        }
+        // All that has a page of its own, with a gun in hand or not.
+        let gun = Now { group: t::group::RIFLE, titles: [Some(Trigger::Off); 2], pulls: [255; 2], ..Now::default() };
+        let drives = Now { in_vehicle: true, titles: [Some(BRAKE), Some(NOTCH)], ..gun };
+        let others = [
+            Now { hands: true, ..gun },
+            Now { refuel: true, ..gun },
+            Now { shut_off: true, ..gun },
+            Now { chute: true, ..gun },
+            Now { chute: true, opens: true, ..gun },
+            Now { hit: true, ..gun },
+            Now { paused: true, ..gun },
+            drives,
+            Now { abs: true, rolls: Rolls::Forward, ..drives },
+            Now { launch: true, slow: true, ..drives },
+            Now { rev_limit: true, revs: true, ..drives },
+            Now { kind: Kind::Motorcycle, rolls: Rolls::Forward, ..drives },
+            Now { kind: Kind::Bicycle, ..drives },
+            Now { kind: Kind::Boat, ..drives },
+            Now { kayak: true, kind: Kind::Boat, ..drives },
+            Now { titles: [Some(t::HOTWIRE); 2], ..drives },
+            Now { titles: [Some(t::STARTING); 2], ..drives },
+            Now { titles: [Some(t::STARTING); 2], starting: Some(Start::Car([false; 2])), ..drives },
+            Now { titles: [Some(t::STARTING); 2], starting: Some(Start::Car([true; 2])), ..drives },
+            Now { titles: [Some(t::STARTING); 2], starting: Some(Start::Bike), kind: Kind::Motorcycle, ..drives },
+        ];
+        for now in others {
+            assert_eq!(get(&now, theirs), get(&now, ours), "{now:?}");
+            assert!(get(&now, ours).iter().any(Option::is_some), "{now:?}");
+        }
+        // The other two styles go before it.
+        assert_eq!([Style::Game, Style::Off].map(|style| wanted(&gun, style, theirs)), [[None; 2], [Some(FREE); 2]]);
+    }
+
+    /// Each kind of vehicle on its own: the layer's, or free, or this mod's.
+    #[test]
+    fn a_kind_of_vehicle_may_stay_the_layers() {
+        let get = |now: &Now, vehicles: [u8; 4]| wanted(now, Style::Enhanced, Options { vehicles, ..made() });
+        let car = Now { in_vehicle: true, titles: [Some(BRAKE), Some(NOTCH)], pulls: [255; 2], ..Now::default() };
+        let all = [(Kind::Other, 0), (Kind::Motorcycle, 1), (Kind::Bicycle, 1), (Kind::Boat, 2), (Kind::Plane, 3), (Kind::Helicopter, 3)];
+        for (kind, which) in all {
+            let one = |is: u8| std::array::from_fn(|i| if i == which { is } else { 2 });
+            for now in [Now { kind, rolls: Rolls::Forward, ..car }, Now { kind, launch: true, rev_limit: true, revs: true, ..car }, Now { kind, landed: true, ..car }, Now { kind, titles: [None; 2], ..car }] {
+                assert_eq!((get(&now, one(1)), get(&now, one(0))), ([None; 2], [Some(FREE); 2]), "{now:?}");
+                // The others' switches do nothing here.
+                let but: [u8; 4] = std::array::from_fn(|i| if i == which { 2 } else { 1 });
+                assert_eq!(get(&now, but), get(&now, [2; 4]), "{now:?}");
+            }
+            // Beside the driver with a gun: that stays a gun's.
+            let gun = Now { kind, titles: [Some(AIM), Some(Trigger::Weapon { start: 2, end: 6, strength: 3 })], group: t::group::SMG, ..car };
+            assert_eq!(get(&gun, one(1)), get(&gun, [2; 4]), "{gun:?}");
+            assert!(get(&gun, one(0)).iter().all(|b| b.is_some_and(|b| b != FREE)), "{gun:?}");
+        }
+        let starts = Now { titles: [Some(t::STARTING); 2], starting: Some(Start::Car([false; 2])), ..car };
+        assert_eq!(get(&starts, [1, 2, 2, 2]), [None; 2]);
+        assert_eq!(get(&Now { kayak: true, kind: Kind::Boat, ..car }, [2, 2, 1, 2]), [None; 2]);
+        // What is no pedal is as before.
+        for now in [Now { paused: true, ..car }, Now { titles: [Some(t::HOTWIRE); 2], ..car }, Now { in_vehicle: false, titles: [Some(Trigger::Off); 2], chute: true, ..car }, Now { in_vehicle: false, titles: [Some(Trigger::Off); 2], refuel: true, ..car }] {
+            assert_eq!(get(&now, [0; 4]), get(&now, [2; 4]), "{now:?}");
+        }
     }
 
     /// The K17 fires on while R2 is held: an SMG's pull and burst, a pistol's aim.
@@ -828,6 +968,12 @@ mod tests {
         assert_eq!(enhanced(Now { titles: [Some(AIM), Some(Trigger::Off)], ..firing })[1], Some(t::encode(burst)));
         // Bursts off: the pull stays.
         assert_eq!(wanted(&firing, Style::Enhanced, Options { bursts: 0, ..made() })[1], Some(t::encode(smg.r2)));
+        // Any gun whose title says nothing of its burst (a mod for fire modes): at its own pace.
+        let smg = Now { group: t::group::SMG, hash: 0x5EA6_E528, rate: Some(16), ..firing };
+        let r2 = |titles, o| wanted(&Now { titles, ..smg }, Style::Enhanced, o)[1].unwrap();
+        let own = r2([Some(AIM), Some(burst)], made());
+        assert_eq!((own[0], own[9]), (0x26, 16));
+        assert_eq!([Some(pull), Some(Trigger::Off), None].map(|title| r2([Some(AIM), title], made())), [own; 3]);
         // Any other pistol: as it was.
         let pistol = Now { hash: 0x362c_337e, ..k17 };
         assert_eq!(enhanced(pistol)[1], Some(t::encode(t::weapon_profile(t::group::PISTOL).unwrap().r2)));
@@ -1283,9 +1429,10 @@ mod tests {
         let get = |now: Now, o: Options| wanted(&now, Style::Enhanced, o)[1];
         let o = Options::default();
         let held = Now { titles: [Some(Trigger::Off); 2], hands: true, pulls: [0, 255], ..Now::default() };
-        let all = [1, 2, 3, 4].map(|hands| get(held, Options { hands, ..o }));
-        assert_eq!((get(held, o), all[1]), (all[0], Some(t::encode(t::FROM_HALF))), "from 70% by default");
-        assert!((0..4).all(|i| !all[..i].contains(&all[i])));
+        let all = [1, 2, 3, 4, 5, 6].map(|hands| get(held, Options { hands, ..o }));
+        assert_eq!((get(held, o), all[3]), (all[0], Some(t::encode(t::FROM_HALF))), "from 90% by default");
+        assert_eq!([all[0], all[2]], [9, 7].map(|position| Some(t::encode(Trigger::Feedback { position, strength: 1 }))));
+        assert!((0..6).all(|i| !all[..i].contains(&all[i])));
         assert_eq!(get(Now { beat: true, ..held }, o), get(held, o), "no heartbeat by default");
         let beats = [1, 2, 3].map(|hands_beat| get(Now { beat: true, ..held }, Options { hands_beat, ..o }));
         assert!(beats[0] != beats[1] && beats[1] != beats[2] && !beats.contains(&get(held, o)));

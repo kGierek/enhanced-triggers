@@ -561,6 +561,12 @@ impl Set {
 /// When the title last had the player at an exercise (ms; 0: not).
 static EXERCISE: AtomicU64 = AtomicU64::new(0);
 
+/// Whether the player is exercising now, or was recently.
+pub(crate) fn busy() -> bool {
+    let before = EXERCISE.load(Relaxed).max(LIFTING.load(Relaxed));
+    before != 0 && unsafe { GetTickCount64() }.wrapping_sub(before) < 400
+}
+
 /// How high the right hand is above the player's middle (m, as bits; not a number: not known).
 static HAND: AtomicU32 = AtomicU32::new(f32::NAN.to_bits());
 /// The same of the right foot.

@@ -37,12 +37,20 @@ pub(crate) enum Site {
     Shop,
     /// The vehicle's natives in the script.
     Natives,
+    /// The haptics: a frame taken from the title's mixer, on its thread, and what the pad plays made
+    /// of it, on ours.
+    Mixer,
+    Haptics,
+    /// Tracking of the player's feet, in the script.
+    Steps,
+    /// The rain, and what is above the player's head.
+    Rain,
 }
 
-const N: usize = 17;
+const N: usize = 21;
 const NAMES: [&str; N] = [
     "effects", "vehicle", "weapon", "write", "read", "script", "game's vehicle", "menu", "ammo", "ride", "gym", "fishing",
-    "memory check", "gear lookup", "controls", "station menu", "vehicle natives",
+    "memory check", "gear lookup", "controls", "station menu", "vehicle natives", "mixer", "haptics", "steps", "rain",
 ];
 
 static CALLS: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];

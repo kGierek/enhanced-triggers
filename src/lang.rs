@@ -93,6 +93,12 @@ fn table(lang: usize) -> Option<&'static HashMap<&'static str, &'static str>> {
 pub(crate) static MISSING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// `text` in the menu's language.
+/// Whether it is translated, or will be.
+#[cfg(test)]
+pub(crate) fn has(text: &str) -> bool {
+    LATER.contains(&text) || table(EN + 1).unwrap().contains_key(text)
+}
+
 pub(crate) fn tr(text: &str) -> &str {
     #[cfg(test)]
     if table(now()).is_some_and(|t| !t.contains_key(text)) {
@@ -177,7 +183,7 @@ pub(crate) fn wrap(text: &str, most: f32) -> [String; 2] {
 
 /// Texts only in English so far. Empty before a release.
 #[cfg(test)]
-pub(crate) const LATER: &[&str] = &[];
+pub(crate) const LATER: &[&str] = &["Berserk", "The options of the mod Berserk."];
 
 #[cfg(test)]
 mod tests {

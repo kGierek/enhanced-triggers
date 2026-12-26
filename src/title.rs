@@ -397,6 +397,11 @@ pub(crate) fn driving() -> bool {
     DRIVING.load(Relaxed)
 }
 
+/// Whether the title has R2 shake, as for a weapon that fires on.
+pub(crate) fn fires_on() -> bool {
+    matches!(TITLES.lock().unwrap_or_else(|e| e.into_inner())[1], Some(Trigger::Vibration { .. }))
+}
+
 /// The group of the weapon in hand.
 pub(crate) fn group() -> u32 {
     GROUP.load(Relaxed)
@@ -509,26 +514,32 @@ pub(crate) fn now(pulls: [u8; 2]) -> Now {
         inflatable: in_vehicle && crate::ride::hull().2,
         fires: crate::ammo::fires(HASH.load(Relaxed)),
         rate: crate::ammo::rate(HASH.load(Relaxed)),
+        still: crate::ammo::still(HASH.load(Relaxed)),
         loading: crate::ammo::loading(),
-        pace: crate::pace::now(),
+        pace: crate::pace::gun(),
         armed,
         ..Now::default()
     }
 }
 
 /// A page of jumps that a call at `near` reaches.
-fn page_near(near: usize) -> Option<usize> {
+pub(crate) fn page_near(near: usize) -> Option<usize> {
+    room_near(near, 4096)
+}
+
+/// `size` bytes of memory that a call at `near` reaches, from a multiple of 64 KB.
+pub(crate) fn room_near(near: usize, size: usize) -> Option<usize> {
     const STEP: usize = 0x1_0000;
     let near = near & !(STEP - 1);
     (1..0x7000usize).flat_map(|i| [near.checked_sub(i * STEP), near.checked_add(i * STEP)]).flatten().find_map(|at| {
         // SAFETY: asks for free memory only.
-        let p = unsafe { VirtualAlloc(at as *const c_void, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) } as usize;
+        let p = unsafe { VirtualAlloc(at as *const c_void, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) } as usize;
         (p != 0).then_some(p)
     })
 }
 
 /// Where the call at `at` goes, with its bytes.
-fn call(at: usize) -> Option<([u8; 5], usize)> {
+pub(crate) fn call(at: usize) -> Option<([u8; 5], usize)> {
     let b = read::<[u8; 5]>(at).filter(|b| b[0] == 0xE8)?;
     Some((b, (at + 5).wrapping_add_signed(i32::from_le_bytes([b[1], b[2], b[3], b[4]]) as isize)))
 }

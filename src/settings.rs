@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 
+use crate::swipe::{Act, Dir, OFFERED};
 use crate::trigger::{Intensity, Options, Style};
 
 pub(crate) struct Choice {
@@ -20,6 +21,8 @@ const fn choice(key: &'static str, label: &'static str, choices: &'static [&'sta
 }
 
 const SWITCH: &[&str] = &["off", "on"];
+const WHOSE: &[&str] = &["off", "unchanged", "enhanced"];
+const WHOSE_HELP: &str = "Enhanced: this mod's. Unchanged: as without it. Off: both always free.";
 const STRENGTHS: &[&str] = &["weak", "medium", "strong"];
 const BUZZES: &[&str] = &["off", "light", "normal", "strong"];
 const STRENGTH_HELP: &str = "How strong the resistance and clicks are here. Buzzes have their own options.";
@@ -169,6 +172,73 @@ pub(crate) const EACH_PROFILE: usize = 138;
 pub(crate) const HANDS: usize = 139;
 pub(crate) const HANDS_BEAT: usize = 140;
 pub(crate) const SIREN: usize = 141;
+/// In the order of [`Dir`].
+pub(crate) const SWIPE_UP: usize = 142;
+pub(crate) const SWIPE_DOWN: usize = 143;
+pub(crate) const SWIPE_LEFT: usize = 144;
+pub(crate) const SWIPE_RIGHT: usize = 145;
+pub(crate) const SWIPE_FAR: usize = 146;
+pub(crate) const HANDS_LIGHT: usize = 147;
+/// The brightness of a single effect, as a share of the light bar's own brightness.
+pub(crate) const LOVE_LEVEL: usize = 148;
+pub(crate) const RPM_LEVEL: usize = 149;
+pub(crate) const POLICE_LEVEL: usize = 150;
+pub(crate) const HANDS_LEVEL: usize = 151;
+pub(crate) const HAPTICS: usize = 152;
+pub(crate) const HAPTICS_STRENGTH: usize = 153;
+/// Each kind's own strength, in the order of haptics/kinds.rs, and that of the ordinary rumble.
+pub(crate) const HAPTICS_STEPS: usize = 154;
+pub(crate) const HAPTICS_FIGHTS: usize = 155;
+pub(crate) const HAPTICS_SHOTS: usize = 156;
+pub(crate) const HAPTICS_HANDLING: usize = 157;
+pub(crate) const HAPTICS_EXPLOSIONS: usize = 158;
+pub(crate) const HAPTICS_ENGINES: usize = 159;
+pub(crate) const HAPTICS_ROAD: usize = 160;
+pub(crate) const HAPTICS_CRASHES: usize = 161;
+pub(crate) const HAPTICS_DOORS: usize = 162;
+pub(crate) const HAPTICS_WATER: usize = 163;
+pub(crate) const HAPTICS_WEATHER: usize = 164;
+pub(crate) const HAPTICS_PARACHUTE: usize = 165;
+pub(crate) const HAPTICS_PHONE: usize = 166;
+pub(crate) const HAPTICS_OTHER: usize = 167;
+pub(crate) const HAPTICS_RUMBLE: usize = 168;
+pub(crate) const HAPTICS_FEEL: usize = 169;
+/// The triggers with a weapon in hand: controlled by this mod, or left as they are without it. While
+/// the mod controls them, the launcher's own weapon settings have no effect.
+pub(crate) const GUNS: usize = 170;
+/// That of our own rain (rain.rs).
+pub(crate) const HAPTICS_RAIN: usize = 171;
+/// Made by steps.rs, not by the title.
+pub(crate) const HAPTICS_FOOTSTEPS: usize = 172;
+/// That of our own snow (rain.rs).
+pub(crate) const HAPTICS_SNOW: usize = 173;
+/// Haptics strength of the snow under the player's feet (haptics/crunch.rs).
+pub(crate) const HAPTICS_CRUNCH: usize = 174;
+/// What matters more is felt, the rest gives way (haptics/order.rs); and which that is.
+pub(crate) const HAPTICS_PRIORITY: usize = 175;
+pub(crate) const FELT_1: usize = 176;
+pub(crate) const FELT_2: usize = 177;
+pub(crate) const FELT_3: usize = 178;
+pub(crate) const FELT_4: usize = 179;
+pub(crate) const FELT_5: usize = 180;
+pub(crate) const FELT_6: usize = 181;
+pub(crate) const FELT_7: usize = 182;
+pub(crate) const FELT_8: usize = 183;
+pub(crate) const FELT_9: usize = 184;
+/// Whether rain is felt in a car: with the roof closed, and with the roof open.
+pub(crate) const HAPTICS_CLOSED: usize = 185;
+pub(crate) const HAPTICS_OPEN: usize = 186;
+pub(crate) const HAPTICS_FALLS: usize = 187;
+pub(crate) const HAPTICS_JUMPS: usize = 188;
+pub(crate) const HAPTICS_MENUS: usize = 189;
+pub(crate) const HAPTICS_JOG: usize = 190;
+pub(crate) const HAPTICS_SPRINT: usize = 191;
+pub(crate) const HAPTICS_HANDS: usize = 192;
+/// Whose trigger effects each vehicle type uses: same as [`TRIGGERS`], for these types only.
+pub(crate) const CARS: usize = 193;
+pub(crate) const BIKES: usize = 194;
+pub(crate) const BOATS: usize = 195;
+pub(crate) const AIRCRAFT: usize = 196;
 
 /// The gas pedal's resistance only while the car pulls away: a choice of [`GAS`].
 const PULLING_AWAY: u8 = 3;
@@ -192,14 +262,53 @@ const WATER_COLOURS: [usize; WATER_NAMES.len()] = [6, 7, 8];
 const LIGHTS: &[&str] = &[
     "dying", "low health", "hit markers", "criminal profile", "relationship", "character switch", "adrenaline", "joint and cocaine", "police chase", "driving", "underwater", "lightning", "flashlight",
 ];
+/// The groups of haptics, in the order of haptics/order.rs; as the default has them, from the first place on.
+pub(crate) const FELT: &[&str] = &[
+    "explosions and crashes", "fights and falls", "gunshots", "weapon handling", "footsteps", "phone and menus", "engine and road", "water and parachute", "rain and snow",
+];
 const WITH_LAUNCHER: &[&str] = &["launcher's", "red", "orange", "yellow", "lime", "green", "mint", "cyan", "sky blue", "blue", "purple", "magenta", "pink", "white", "grey-blue", "lilac", "off"];
 
+/// What a swipe can do: what the menu offers, then the ini's own, by the name it has there.
+const OWN: &str = "own";
+const SWIPES: [&str; OFFERED.len() + 1] = {
+    let mut names = [OWN; OFFERED.len() + 1];
+    let mut i = 0;
+    while i < OFFERED.len() {
+        names[i] = OFFERED[i].0;
+        i += 1;
+    }
+    names
+};
+
+const SWIPE_HELP: &str = "Held for as long as the finger stays. Enter or X: set it to any button, several together, or a key.";
 const ORDER_HELP: &str = "The bar shows the highest one that is active. Enter or X: save the order. Backspace or O: leave without saving.";
+const FELT_HELP: &str = "What is higher is felt, what is lower gives way. Enter or X: save the order. Backspace or O: leave without saving.";
+const SHARE_HELP: &str = "How bright it is, as a share of the bar's brightness.";
 const RANK_HELP: &str = "Three flashes when the criminal profile becomes this one. Off: nothing is shown.";
 
-pub(crate) const CHOICES: [Choice; 142] = [
-    choice("triggers", "Triggers", &["off", "unchanged", "enhanced"], 2,
-        "Enhanced: this mod's. Unchanged: as without it. Off: both always free."),
+/// The strength of one kind of haptics, in steps of 5%; the overall strength has no "off" and goes up to 200%.
+const SHARES: &[&str] = &[
+    "off", "5%", "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%", "50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%",
+    "105%", "110%", "115%", "120%", "125%", "130%", "135%", "140%", "145%", "150%", "155%", "160%", "165%", "170%", "175%", "180%", "185%", "190%", "195%", "200%",
+    "205%", "210%", "215%", "220%", "225%", "230%", "235%", "240%", "245%", "250%", "255%", "260%", "265%", "270%", "275%", "280%", "285%", "290%", "295%", "300%",
+];
+/// When rain is felt in a car.
+const IN_A_CAR: &[&str] = &["off", "until you drive off", "always"];
+const TOGETHER: &[&str] = SHARES.split_at(1).1.split_at(40).0;
+/// The factor that 100% of each kind stands for, relative to the level of the title or of this mod's generator:
+/// tuned in game for a balanced overall result. In the order of haptics/kinds.rs, then the others.
+const KINDS_ARE: [f32; crate::haptics::KINDS] = [0.75, 0.5, 0.25, 0.75, 0.25, 0.75, 0.25, 0.25, 0.75, 0.5, 0.25, 0.5, 1.0, 0.25, 0.5, 0.75, 0.2];
+/// The menu haptics are five times as loud as the phone haptics, too strong in comparison.
+const RUMBLE_IS: f32 = 0.25;
+/// The click when the two characters' hands meet: 40% of the title's level.
+const HANDS_ARE: f32 = 0.4;
+const RAIN_IS: f32 = 0.25;
+pub(crate) const FOOTSTEPS_ARE: f32 = 0.25;
+const SNOW_IS: f32 = 0.5;
+pub(crate) const CRUNCH_IS: f32 = 0.2;
+
+pub(crate) const CHOICES: [Choice; 197] = [
+    choice("triggers", "Triggers", WHOSE, 2, WHOSE_HELP),
     choice("weapon_strength", "Resistance strength", STRENGTHS, 2, STRENGTH_HELP),
     choice("weapon_pull", "Firing: R2 resistance", &["off", "light", "by weapon", "unchanged"], 2,
         "By weapon: pistols, rifles and shotguns each feel different. Unchanged: as the game has it."),
@@ -347,9 +456,64 @@ pub(crate) const CHOICES: [Choice; 142] = [
     choice("irredeemable_colour", "Irredeemable: colour", COLOUR_NAMES, 13, RANK_HELP),
     choice("profile_up_down", "Up and down", SWITCH, 1, "One flash as the profile goes up or down, three as it becomes another one."),
     choice("profile_colours", "Separate colours", SWITCH, 0, "One flash as the profile goes up or down, and three as it becomes another one, in a colour of its own."),
-    choice("hold_hands", "Hold hands: R2 resistance", &["off", "light, from 70%", "light, from half", "light", "medium"], 1, "A soft squeeze while Jason and Lucia hold hands. From 70%: only at the end of the pull."),
+    choice("hold_hands", "Hold hands: R2 resistance", &["off", "light, from 90%", "light, from 80%", "light, from 70%", "light, from half", "light", "medium"], 1, "A soft squeeze while Jason and Lucia hold hands. From 70%: only at the end of the pull."),
     choice("hold_hands_heartbeat", "Heartbeat: R2", BUZZES, 0, "A heartbeat in R2 for as long as they hold hands."),
     choice("siren_light", "Your own siren: light bar", &["off", "for a moment", "while it is on"], 1, "The two colours in turn. For a moment: a few quick ones as you turn the siren on. While it is on: all the time."),
+    choice("swipe_up", "Swipe up", &SWIPES, 0, SWIPE_HELP),
+    choice("swipe_down", "Swipe down", &SWIPES, 0, SWIPE_HELP),
+    choice("swipe_left", "Swipe left", &SWIPES, 0, SWIPE_HELP),
+    choice("swipe_right", "Swipe right", &SWIPES, 0, SWIPE_HELP),
+    choice("swipe_length", "Swipe length", &["short", "medium", "long"], 1, "How far the finger has to go. Longer: no swipe by accident."),
+    choice("hold_hands_light", "Heartbeat: light bar", SWITCH, 0, "Vice City's pink and cyan in turn, in time with the heart, while they hold hands. Whatever else the bar has to show comes first."),
+    choice("relationship_brightness", "Relationship: brightness", LEVELS, 20, "How bright these two are beside the other flashes. 100%: as bright."),
+    choice("rpm_brightness", "Engine speed: brightness", LEVELS, 20, SHARE_HELP),
+    choice("police_brightness", "Police chase: brightness", LEVELS, 20, SHARE_HELP),
+    choice("hold_hands_light_brightness", "Heartbeat: brightness", LEVELS, 20, SHARE_HELP),
+    choice("haptics", "Haptic feedback", &["launcher's", "on"], 0, "The vibration the game has on the PS5, felt through the controller's own actuators. It needs the USB cable."),
+    choice("haptics_strength", "Strength", TOGETHER, 19, "How strong all of it is together."),
+    choice("haptics_steps", "Landings", SHARES, 20, "After a jump or a fall. The higher, the harder."),
+    choice("haptics_fights", "Fights", SHARES, 20, "Punches, being hit, and the wind in a free fall."),
+    choice("haptics_shots", "Gunshots", SHARES, 20, "Every shot, also from a vehicle's own guns."),
+    choice("haptics_weapon_handling", "Weapon handling", SHARES, 20, "Drawing a weapon, reloading it, throwing."),
+    choice("haptics_explosions", "Explosions", SHARES, 20, "Grenades, rockets, burning vehicles."),
+    choice("haptics_engines", "Engines", SHARES, 20, "Of everything that drives, sails or flies."),
+    choice("haptics_road", "Road and suspension", SHARES, 20, "Bumps, kerbs, tyres and gravel."),
+    choice("haptics_crashes", "Crashes", SHARES, 20, "Vehicles and things that hit each other or break."),
+    choice("haptics_doors", "Doors", SHARES, 20, "Getting in and out."),
+    choice("haptics_water", "Water", SHARES, 20, "Swimming, and waves under a boat."),
+    choice("haptics_weather", "Thunder", SHARES, 20, "Near and far."),
+    choice("haptics_parachute", "Parachute", SHARES, 20, "The canopy and its lines."),
+    choice("haptics_phone", "Phone", SHARES, 20, "The phone, and the weapon wheel."),
+    choice("haptics_other", "Everything else", SHARES, 20, "What is none of the others."),
+    choice("haptics_rumble", "Ordinary vibration", SHARES, 20, "What the game does on any controller, mixed in with the rest."),
+    choice("haptics_feel", "Feel", &["soft", "smooth", "detailed", "raw"], 1, "Smooth: low, round pushes, without the buzzing. Raw: everything as the game has it."),
+    choice("weapon_triggers", "Weapon triggers", &["unchanged", "enhanced"], 1, "Enhanced: this mod's. Unchanged: as without it, so your launcher's own settings for guns work. Vehicles and the rest stay this mod's."),
+    choice("haptics_rain", "Rain", SHARES, 20, "Drops on you, on the roof of a car, on a motorcycle."),
+    choice("haptics_footsteps", "Steps: walking", SHARES, 20, "Each step you take, left and right."),
+    choice("haptics_snow", "Snow", SHARES, 20, "Soft flakes on you, and on a motorcycle."),
+    choice("haptics_crunch", "Steps: in snow", SHARES, 20, "Your steps where snow lies, instead of the strengths above."),
+    choice("haptics_priority", "Priority", SWITCH, 1, "What matters more is felt, the rest gives way."),
+    choice("haptics_priority_1", "1st place", FELT, 0, FELT_HELP),
+    choice("haptics_priority_2", "2nd place", FELT, 1, FELT_HELP),
+    choice("haptics_priority_3", "3rd place", FELT, 2, FELT_HELP),
+    choice("haptics_priority_4", "4th place", FELT, 3, FELT_HELP),
+    choice("haptics_priority_5", "5th place", FELT, 4, FELT_HELP),
+    choice("haptics_priority_6", "6th place", FELT, 5, FELT_HELP),
+    choice("haptics_priority_7", "7th place", FELT, 6, FELT_HELP),
+    choice("haptics_priority_8", "8th place", FELT, 7, FELT_HELP),
+    choice("haptics_priority_9", "9th place", FELT, 8, FELT_HELP),
+    choice("haptics_rain_closed", "Rain: closed car", IN_A_CAR, 1, "The rain on the roof over you. Until you drive off: only while the car stands."),
+    choice("haptics_rain_open", "Rain: open car", IN_A_CAR, 2, "Rain and snow on you in a car without a roof, or with its roof down."),
+    choice("haptics_falls", "Falling over", SHARES, 20, "Your body on the ground."),
+    choice("haptics_jumps", "Jumps", SHARES, 20, "Taking off, and climbing."),
+    choice("haptics_menus", "Menus", SHARES, 20, "The pause menu and the map."),
+    choice("haptics_jogging", "Steps: fast walk", SHARES, 20, "Each step of a fast walk, left and right."),
+    choice("haptics_running", "Steps: running", SHARES, 20, "Each step as you run, left and right."),
+    choice("haptics_hands", "Holding hands", SHARES, 20, "A short click as Jason's and Lucia's hands meet."),
+    choice("car_triggers", "Triggers", WHOSE, 2, WHOSE_HELP),
+    choice("motorcycle_triggers", "Triggers", WHOSE, 2, WHOSE_HELP),
+    choice("boat_triggers", "Triggers", WHOSE, 2, WHOSE_HELP),
+    choice("plane_triggers", "Triggers", WHOSE, 2, WHOSE_HELP),
 ];
 
 static VALUES: [AtomicU8; CHOICES.len()] = {
@@ -397,11 +561,27 @@ pub(crate) fn give_back(off: &Off) {
     off.iter().filter(|o| !is_on(o.0)).for_each(|&(i, v)| VALUES[i].store(v, Relaxed));
 }
 
+/// [`TRIGGERS`] and its like: this mod's.
+const ENHANCED: u8 = 2;
+
+/// The switch of the vehicles that this option is for; two where motorcycles go by the cars'.
+fn whose(i: usize) -> Option<&'static [usize]> {
+    Some(match i {
+        LIMITER | LIMITER_AT | KICKDOWN | LIMIT | COUGH | BURNOUT => &[CARS, BIKES],
+        CAR_STRENGTH | GAS | REVERSE | REVERSE_NOTCH | REVERSE_NOTCH_AT | BRAKE | BRAKE_FROM | ABS | HEAVY_BRAKE | START_CAR | GEAR_SHIFT | GEAR_BRAKE | REV_LIMIT | AIR_FREE | LANDING => &[CARS],
+        BIKE_STRENGTH | GRIP | BIKE_LIMITER | BIKE_LIMITER_AT | BIKE_KICKDOWN | BIKE_BRAKE | BIKE_BRAKE_FROM | BIKE_ABS | START_BIKE | BIKE_GEAR_SHIFT | BIKE_GEAR_BRAKE | BIKE_REV_LIMIT | PEDALS => &[BIKES],
+        BOAT_GAS | BOAT_ENGINE | KAYAK | INFLATABLE => &[BOATS],
+        AIR_START | LEVERS | PLANE_ENGINE | HELI_UP | HELI_DOWN => &[AIRCRAFT],
+        _ => return None,
+    })
+}
+
 /// The other option that must be on for option `i` to have an effect now; None: it already has one. The
 /// menu does not allow an option without effect to be changed (no kickdown tap without the notch).
 pub(crate) fn needs(i: usize) -> Option<usize> {
     let o = options();
     let (works, other) = match i {
+        _ if whose(i).is_some_and(|of| of.iter().all(|&of| value(of) != ENHANCED)) => (false, whose(i)?[0]),
         KICKDOWN => (o.notch > 0, LIMITER),
         // Where R2's notch is: L2's and a motorcycle's may be told to follow it.
         LIMITER_AT => {
@@ -421,17 +601,30 @@ pub(crate) fn needs(i: usize) -> Option<usize> {
         SHIFT_BLINK | LIGHT_SHIFT => (matches!(value(RPM_LIGHT), 1 | 3), RPM_LIGHT),
         // The boats' and the aircraft's engine speed and speed have the same three colours.
         LIGHT_LOW..=LIGHT_HIGH | LOW_LEVEL => (value(RPM_LIGHT) >= 2 || crafts(&["engine speed", "speed"]), RPM_LIGHT),
+        RPM_LEVEL => (value(RPM_LIGHT) != 0 || crafts(&["engine speed", "speed"]), RPM_LIGHT),
         THROTTLE_R2 | THROTTLE_L2 => (crafts(&["throttle"]), BOAT_LIGHT),
         BEACON => (crafts(&["beacon"]), PLANE_LIGHT),
         WEAK_COLOUR => (value(WEAK_LIGHT) != 0, WEAK_LIGHT),
-        POLICE_FIRST | POLICE_SECOND => (value(POLICE_LIGHT) != 0 || value(SIREN) != 0, POLICE_LIGHT),
+        POLICE_FIRST | POLICE_SECOND | POLICE_LEVEL => (value(POLICE_LIGHT) != 0 || value(SIREN) != 0, POLICE_LIGHT),
+        HANDS_LEVEL if lights() => (value(HANDS_LIGHT) != 0, HANDS_LIGHT),
+        HANDS_LIGHT | HANDS_LEVEL => (lights(), LIGHT_BAR),
         TORCH_COLOUR => (value(TORCH_LIGHT) != 0, TORCH_LIGHT),
         WATER_COLOUR | WATER_SWIM | WATER_BOAT => (value(WATER_LIGHT) != 0, WATER_LIGHT),
         FLASH_LEVEL => (crate::light::Flash::ALL.into_iter().any(flash_light), DOWNED),
+        LOVE_LEVEL => ([crate::light::Flash::LoveDown, crate::light::Flash::LoveUp].into_iter().any(flash_light), LOVE_UP),
+        SWIPE_FAR => (swipes(), SWIPE_UP),
         STAYS => (has_colour(JASON) || has_colour(LUCIA), JASON),
         // What a storm darkens: the default colour or the one that stays in its place, and the
         // water's at the surface.
         STORM_DARK => (has_colour(LIGHT_BASE) || value(STAYS) != 0 && (has_colour(JASON) || has_colour(LUCIA)) || value(WATER_LIGHT) != 0 && (value(WATER_SWIM) != 0 || value(WATER_BOAT) != 0), LIGHT_BASE),
+        HAPTICS_STRENGTH..=HAPTICS_FEEL | HAPTICS_RAIN..=HAPTICS_PRIORITY => (haptics(), HAPTICS),
+        FELT_1..=FELT_9 if haptics() => (value(HAPTICS_PRIORITY) != 0, HAPTICS_PRIORITY),
+        FELT_1..=FELT_9 => (false, HAPTICS),
+        // An open car has snow too.
+        HAPTICS_CLOSED if haptics() => (value(HAPTICS_RAIN) != 0, HAPTICS_RAIN),
+        HAPTICS_OPEN if haptics() => (value(HAPTICS_RAIN) != 0 || value(HAPTICS_SNOW) != 0, HAPTICS_RAIN),
+        HAPTICS_CLOSED..=HAPTICS_HANDS => (haptics(), HAPTICS),
+        WEAPON_STRENGTH | PULL | FIRE | EMPTY | AIM | GRENADE | STICKY | WHEEL => (o.guns, GUNS),
         _ => return None,
     };
     (!works).then_some(other)
@@ -465,13 +658,15 @@ pub(crate) fn needs_as(i: usize) -> Option<&'static str> {
         LIGHT_LOW..=LIGHT_HIGH | LOW_LEVEL => "colours",
         THROTTLE_R2 | THROTTLE_L2 => "throttle",
         BEACON => "beacon",
+        WEAPON_STRENGTH | PULL | FIRE | EMPTY | AIM | GRENADE | STICKY | WHEEL => "enhanced",
+        _ if matches!(needs(i), Some(CARS..=AIRCRAFT)) => "enhanced",
         _ => return None,
     })
 }
 
 /// Every choice of the light bar's pages but its own switch, the first there.
 pub(crate) fn on_the_bar(i: usize) -> bool {
-    matches!(i, PEDAL_LIGHT | RPM_LIGHT..=LIGHT_BASE | STARS | BOAT_LIGHT..=WATER_BOAT | LOW_LEVEL..=EACH_PROFILE | SIREN)
+    matches!(i, PEDAL_LIGHT | RPM_LIGHT..=LIGHT_BASE | STARS | BOAT_LIGHT..=WATER_BOAT | LOW_LEVEL..=EACH_PROFILE | SIREN | LOVE_LEVEL..=POLICE_LEVEL)
 }
 
 /// Whether the light bar goes by one of these in a boat, a plane or a helicopter.
@@ -487,40 +682,45 @@ pub(crate) fn to_default(i: usize) -> (bool, Off) {
     (changed || !off.is_empty(), off)
 }
 
-/// The light bar's order: each effect is in one place.
-const PLACES: [usize; LIGHTS.len()] = [PLACE_1, PLACE_2, PLACE_3, PLACE_4, PLACE_5, PLACE_6, PLACE_7, PLACE_8, PLACE_9, PLACE_10, PLACE_11, PLACE_12, PLACE_13];
-/// An effect in each place.
-pub(crate) type Order = [u8; PLACES.len()];
+/// Two configurable orders, each set as a whole: every entry has exactly one place. The light bar effects
+/// and the haptics groups: the options for the places, and the entries in them.
+const ORDERS: [(&[usize], &[&str]); 2] = [
+    (&[PLACE_1, PLACE_2, PLACE_3, PLACE_4, PLACE_5, PLACE_6, PLACE_7, PLACE_8, PLACE_9, PLACE_10, PLACE_11, PLACE_12, PLACE_13], LIGHTS),
+    (&[FELT_1, FELT_2, FELT_3, FELT_4, FELT_5, FELT_6, FELT_7, FELT_8, FELT_9], FELT),
+];
+pub(crate) const BY_LIGHT: usize = 0;
+pub(crate) const BY_FEEL: usize = 1;
+/// What is in each place. A shorter order has the places it does not need each with its own number, as nothing else has it.
+pub(crate) type Order = [u8; LIGHTS.len()];
 
-/// Which place of the light bar's order the choice `i` is; None: another choice.
-pub(crate) fn place(i: usize) -> Option<usize> {
-    PLACES.iter().position(|&p| p == i)
+/// Which order the choice `i` is a place of, and which place; None: another choice.
+pub(crate) fn place(i: usize) -> Option<(usize, usize)> {
+    ORDERS.iter().enumerate().find_map(|(of, (places, _))| places.iter().position(|&p| p == i).map(|n| (of, n)))
 }
 
-/// The effect in each place.
-pub(crate) fn order() -> Order {
-    PLACES.map(value)
+/// What is in each place of the order `of`.
+pub(crate) fn order(of: usize) -> Order {
+    std::array::from_fn(|n| ORDERS[of].0.get(n).map_or(n as u8, |&p| value(p)))
 }
 
-/// The choices of the places that have the same effect in `order`: of the first one that is there
-/// more than once.
-pub(crate) fn twice(order: &Order) -> Vec<usize> {
-    let of = |v: u8| (0..order.len()).filter(move |&n| order[n] == v);
-    order.iter().find(|&&v| of(v).count() > 1).map(|&v| of(v).map(|n| PLACES[n]).collect()).unwrap_or_default()
+/// The choices of the places that have the same in `order`: of the first one that is there more than once.
+pub(crate) fn twice(of: usize, order: &Order) -> Vec<usize> {
+    let has = |v: u8| (0..order.len()).filter(move |&n| order[n] == v);
+    order.iter().find(|&&v| has(v).count() > 1).map(|&v| has(v).filter_map(|n| ORDERS[of].0.get(n).copied()).collect()).unwrap_or_default()
 }
 
-/// Whether the effect in place `n` of `order` is in another one too.
+/// Whether what is in place `n` of `order` is in another one too.
 pub(crate) fn again(order: &Order, n: usize) -> bool {
     order.iter().filter(|&&v| v == order[n]).count() > 1
 }
 
-/// The effects that are in none of its places.
-pub(crate) fn missing(order: &Order) -> Vec<&'static str> {
-    (0..order.len() as u8).filter(|v| !order.contains(v)).map(|v| LIGHTS[usize::from(v)]).collect()
+/// What is in none of its places.
+pub(crate) fn missing(of: usize, order: &Order) -> Vec<&'static str> {
+    (0..).zip(ORDERS[of].1).filter(|(v, _)| !order.contains(v)).map(|(_, name)| *name).collect()
 }
 
-/// `order` with each effect exactly once: a duplicated effect stays where it was newly placed (the first
-/// of such places; `was` is the previous order), and the other places get the missing effects.
+/// `order` with each entry exactly once: a duplicated entry stays where it was newly placed (the first
+/// of such places; `was` is the previous order), and the other places get the missing entries.
 pub(crate) fn complete(order: &Order, was: &Order) -> Order {
     let stays = |n: usize| {
         let of = (0..order.len()).filter(|&m| order[m] == order[n]);
@@ -530,16 +730,16 @@ pub(crate) fn complete(order: &Order, was: &Order) -> Order {
     std::array::from_fn(|n| if stays(n) { order[n] } else { missing.next().unwrap_or(order[n]) })
 }
 
-/// The order of an ini that has not every effect once: its own where it has one, each other effect
+/// The order of an ini that has not everything once: its own where it has one, each of the others
 /// right after the one that it comes after by default.
-fn whole(saved: [Option<u8>; PLACES.len()]) -> Order {
+fn whole(saved: [Option<u8>; LIGHTS.len()]) -> Order {
     let mut all: Vec<u8> = Vec::new();
     for v in saved.into_iter().flatten() {
         if !all.contains(&v) {
             all.push(v);
         }
     }
-    for v in 0..PLACES.len() as u8 {
+    for v in 0..saved.len() as u8 {
         if !all.contains(&v) {
             let at = v.checked_sub(1).and_then(|before| all.iter().position(|&a| a == before)).map_or(0, |at| at + 1);
             all.insert(at, v);
@@ -548,10 +748,10 @@ fn whole(saved: [Option<u8>; PLACES.len()]) -> Order {
     std::array::from_fn(|n| all[n])
 }
 
-/// The whole order at once, of effects that are each there once.
-pub(crate) fn set_order(order: Order) {
-    debug_assert!(twice(&order).is_empty());
-    PLACES.iter().zip(order).for_each(|(&p, v)| VALUES[p].store(v, Relaxed));
+/// The whole order at once, of what is there once each.
+pub(crate) fn set_order(of: usize, order: Order) {
+    debug_assert!(twice(of, &order).is_empty());
+    ORDERS[of].0.iter().zip(order).for_each(|(&p, v)| VALUES[p].store(v, Relaxed));
 }
 
 /// Everything as on the first start.
@@ -577,8 +777,54 @@ pub(crate) fn menu_alpha() -> u32 {
 /// One choice on; what that turned off (see [`PAIRS`]). Not for a place: see [`put`].
 pub(crate) fn step(i: usize, by: i32) -> Off {
     let n = CHOICES[i].choices.len() as i32;
-    VALUES[i].store((i32::from(value(i)) + by).rem_euclid(n) as u8, Relaxed);
+    let mut to = (i32::from(value(i)) + by).rem_euclid(n);
+    // The ini's own swipe is among them only where it has one, and Berserk's while that mod is in the game.
+    let there = crate::fire::runs();
+    let left_out = |to: i32| swipe_of(i).is_some_and(|dir| to == n - 1 && crate::swipe::own(dir) == Act::Off || !there && OFFERED.get(to as usize).is_some_and(|o| o.1.is_berserks()));
+    while by != 0 && left_out(to) {
+        to = (to + by.signum()).rem_euclid(n);
+    }
+    VALUES[i].store(to as u8, Relaxed);
     others_off(i)
+}
+
+/// Which way the swipe goes that choice `i` is about; None: another choice.
+pub(crate) fn swipe_of(i: usize) -> Option<Dir> {
+    Dir::ALL.get(i.checked_sub(SWIPE_UP)?).copied()
+}
+
+/// What a swipe in that direction does.
+pub(crate) fn swipe(dir: Dir) -> Act {
+    OFFERED.get(usize::from(value(SWIPE_UP + dir as usize))).map_or_else(|| crate::swipe::own(dir), |o| o.1)
+}
+
+/// Whether a swipe in any direction does something.
+pub(crate) fn swipes() -> bool {
+    Dir::ALL.into_iter().any(|dir| swipe(dir) != Act::Off)
+}
+
+/// How far a finger has to go for one.
+pub(crate) fn swipe_far() -> i32 {
+    crate::swipe::FAR[usize::from(value(SWIPE_FAR)).min(crate::swipe::FAR.len() - 1)]
+}
+
+/// What the ini and the log call choice `v` of choice `i`.
+fn name_of(i: usize, v: u8) -> String {
+    match (CHOICES[i].choices[usize::from(v)], swipe_of(i)) {
+        (OWN, Some(dir)) => crate::swipe::own_name(dir),
+        (name, _) => name.to_owned(),
+    }
+}
+
+/// The swipe of choice `i` does what has this name; false (and no change): nothing has.
+pub(crate) fn set_swipe(i: usize, name: &str) -> bool {
+    let does = swipe_of(i).and_then(|dir| crate::swipe::by_name(dir, name));
+    does.inspect(|&v| VALUES[i].store(v as u8, Relaxed)).is_some()
+}
+
+pub(crate) fn swipe_name(dir: Dir) -> String {
+    let i = SWIPE_UP + dir as usize;
+    name_of(i, value(i))
 }
 
 // ---- What the triggers read ------------------------------------------------
@@ -595,6 +841,8 @@ pub(crate) fn options() -> Options {
     let bike_notch = match value(BIKE_LIMITER) { 0 => value(LIMITER), n => n - 1 };
     let on = |i| value(i) != 0;
     Options {
+        guns: on(GUNS),
+        vehicles: [CARS, BIKES, BOATS, AIRCRAFT].map(value),
         weapons: value(PULL),
         bursts: value(FIRE),
         aim: value(AIM),
@@ -712,14 +960,16 @@ pub(crate) fn craft_light(now: &crate::feel::Now) -> Option<crate::light::Craft>
 pub(crate) fn light_look() -> crate::light::Look {
     let of = |i: usize| crate::light::PALETTE[usize::from(value(i)).min(15)];
     let or_theirs = |i: usize| value(i).checked_sub(1).map(|v| crate::light::PALETTE[usize::from(v).min(15)]);
+    // As bright as choice `by` has it.
+    let by = |rgb: [u8; 3], by: usize| crate::light::dim(rgb, value(by).min(20) * 5);
     crate::light::Look {
         gas: or_theirs(LIGHT_GAS),
         brake: or_theirs(LIGHT_BRAKE),
         throttle: [of(THROTTLE_L2), of(THROTTLE_R2)],
         beacon: of(BEACON),
-        shift: of(LIGHT_SHIFT),
+        shift: by(of(LIGHT_SHIFT), RPM_LEVEL),
         shift_level: value(SHIFT_BLINK) + 1,
-        revs: [crate::light::dim(of(LIGHT_LOW), value(LOW_LEVEL).min(20) * 5), of(LIGHT_MIDDLE), of(LIGHT_HIGH)],
+        revs: [by(of(LIGHT_LOW), LOW_LEVEL), of(LIGHT_MIDDLE), of(LIGHT_HIGH)].map(|rgb| by(rgb, RPM_LEVEL)),
         weak: of(WEAK_COLOUR),
         healed: of(HEALED),
         who: [of(JASON), of(LUCIA)],
@@ -727,13 +977,17 @@ pub(crate) fn light_look() -> crate::light::Look {
         adrenaline: of(ADRENALINE),
         joint: of(JOINT),
         cocaine: of(COCAINE),
-        flash: FLASHES.map(|i| crate::light::dim(of(i), value(FLASH_LEVEL).min(20) * 5)),
+        flash: FLASHES.map(|i| {
+            let rgb = by(of(i), FLASH_LEVEL);
+            if matches!(i, LOVE_DOWN | LOVE_UP) { by(rgb, LOVE_LEVEL) } else { rgb }
+        }),
+        hearts: crate::light::HEARTS.map(|rgb| by(rgb, HANDS_LEVEL)),
         death: of(DEATH),
-        police: [of(POLICE_FIRST), of(POLICE_SECOND)],
+        police: [POLICE_FIRST, POLICE_SECOND].map(|i| by(of(i), POLICE_LEVEL)),
         torch: of(TORCH_COLOUR),
         base: who_stays(crate::watch::lucia()).or(light_base()),
         bright: light_level(),
-        order: PLACES.map(|p| crate::light::EFFECTS[usize::from(value(p)).min(PLACES.len() - 1)]),
+        order: order(BY_LIGHT).map(|v| crate::light::EFFECTS[usize::from(v).min(LIGHTS.len() - 1)]),
     }
 }
 
@@ -779,6 +1033,11 @@ fn light_base() -> Option<[u8; 3]> {
 /// 0 off, 1 briefly when the siren is turned on, 2 for as long as it is on.
 pub(crate) fn siren_light() -> u8 {
     if lights() { value(SIREN) } else { 0 }
+}
+
+/// The light bar beats with their hearts while they hold hands.
+pub(crate) fn hands_light() -> bool {
+    lights() && value(HANDS_LIGHT) != 0
 }
 
 /// The light bar while the police are after the player.
@@ -858,12 +1117,99 @@ fn has_colour(i: usize) -> bool {
 
 /// Whether the mod does anything with the light bar.
 pub(crate) fn any_light() -> bool {
-    pedal_light() != 0 || rpm_light() != 0 || lights() && [BOAT_LIGHT, PLANE_LIGHT, HELI_LIGHT].iter().any(|&i| value(i) != 0) || police_light() || siren_light() != 0 || torch_light() || stars() || who_light(false) || who_light(true) || joint_light() || cocaine_light() || lights() && crate::light::Flash::ALL.into_iter().any(flash_light) || weak_light().is_some() || healed_light() || bolt_light() || adrenaline_light() || death_light() || light_base().is_some() || light_level() < 100 || storm_dark() || wet_light()
+    pedal_light() != 0 || rpm_light() != 0 || lights() && [BOAT_LIGHT, PLANE_LIGHT, HELI_LIGHT].iter().any(|&i| value(i) != 0) || police_light() || siren_light() != 0 || hands_light() || torch_light() || stars() || who_light(false) || who_light(true) || joint_light() || cocaine_light() || lights() && crate::light::Flash::ALL.into_iter().any(flash_light) || weak_light().is_some() || healed_light() || bolt_light() || adrenaline_light() || death_light() || light_base().is_some() || light_level() < 100 || storm_dark() || wet_light()
 }
 
 /// Whether to ask GitHub for a newer version at start-up (update.rs).
 pub(crate) fn check_updates() -> bool {
     value(CHECK_UPDATES) != 0
+}
+
+/// Whether the game's own haptics are played on the pad.
+pub(crate) fn haptics() -> bool {
+    value(HAPTICS) != 0
+}
+
+/// What a choice of [`SHARES`] comes to.
+fn share(i: usize) -> f32 {
+    f32::from(value(i)) / 20.0
+}
+
+/// Each kind's own strength beside the others.
+fn kind_of(k: usize) -> usize {
+    if k <= HAPTICS_OTHER - HAPTICS_STEPS { HAPTICS_STEPS + k } else { HAPTICS_FALLS + k - (HAPTICS_OTHER - HAPTICS_STEPS + 1) }
+}
+
+pub(crate) fn haptics_kinds() -> [f32; crate::haptics::KINDS] {
+    std::array::from_fn(|k| KINDS_ARE[k] * share(kind_of(k)))
+}
+
+/// How they are to feel (soft.rs).
+pub(crate) fn haptics_feel() -> usize {
+    value(HAPTICS_FEEL).into()
+}
+
+/// That of the ordinary rumble in them.
+pub(crate) fn haptics_rumble() -> f32 {
+    RUMBLE_IS * share(HAPTICS_RUMBLE)
+}
+
+/// That of our own rain.
+pub(crate) fn haptics_rain() -> f32 {
+    RAIN_IS * share(HAPTICS_RAIN)
+}
+
+/// When rain is felt in a car, under its roof or without one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum InACar {
+    Off,
+    Standing,
+    Always,
+}
+
+pub(crate) fn haptics_in_a_car(open: bool) -> InACar {
+    [InACar::Off, InACar::Standing, InACar::Always][usize::from(value(if open { HAPTICS_OPEN } else { HAPTICS_CLOSED })).min(2)]
+}
+
+/// That of our own snow.
+pub(crate) fn haptics_snow() -> f32 {
+    SNOW_IS * share(HAPTICS_SNOW)
+}
+
+/// Any step on lying snow: one strength for all of them (in game these were too strong, the others were not).
+pub(crate) fn haptics_in_snow() -> f32 {
+    share(HAPTICS_CRUNCH)
+}
+
+/// And what crunches in it.
+pub(crate) fn haptics_crunch() -> f32 {
+    CRUNCH_IS * share(HAPTICS_CRUNCH)
+}
+
+/// Haptics strength of the player's footsteps.
+pub(crate) fn haptics_footsteps() -> f32 {
+    if haptics() && haptics_gaits() != [0.0; 4] { FOOTSTEPS_ARE } else { 0.0 }
+}
+
+/// Strength of each gait relative to that, in the order of haptics/feet.rs, so that one gait alone can be felt.
+pub(crate) fn haptics_gaits() -> [f32; 4] {
+    [HAPTICS_FOOTSTEPS, HAPTICS_FOOTSTEPS, HAPTICS_JOG, HAPTICS_SPRINT].map(share)
+}
+
+/// The click as their hands meet (haptics/kinds.rs).
+pub(crate) fn haptics_hands() -> f32 {
+    HANDS_ARE * share(HAPTICS_HANDS)
+}
+
+/// Which group of them is in each place, the first felt before all others (haptics/order.rs); None: none gives way.
+pub(crate) fn haptics_order() -> Option<[u8; crate::haptics::GROUPS]> {
+    let order = order(BY_FEEL);
+    (value(HAPTICS_PRIORITY) != 0).then(|| std::array::from_fn(|n| order[n]))
+}
+
+/// How strong they are together; 1.0: 100%.
+pub(crate) fn haptics_strength() -> f32 {
+    f32::from(value(HAPTICS_STRENGTH) + 1) / 20.0
 }
 
 // ---- New and changed, for whoever comes from an older version -------------
@@ -879,7 +1225,7 @@ pub(crate) enum Mark {
 /// What each release added or changed against the one before (0.2.5 against
 /// 0.2.4), oldest first. An ini written by an older version than the release
 /// shows the mark; a first start shows none.
-const MARKS: [(usize, Mark, &str); 96] = [
+const MARKS: [(usize, Mark, &str); 151] = [
     (GAS, Mark::Changed, "0.2.5"),
     (PLACE, Mark::Changed, "0.2.5"),
     (BOAT_GAS, Mark::Changed, "0.2.5"),
@@ -972,10 +1318,65 @@ const MARKS: [(usize, Mark, &str); 96] = [
     (BIKE_BRAKE_FROM, Mark::New, "0.2.5"),
     (CHUTE, Mark::New, "0.2.5"),
     (CHUTE_JOLT, Mark::New, "0.2.5"),
-    (HANDS, Mark::New, "0.2.6"),
+    (HANDS, Mark::Changed, "0.2.7"),
+    (HANDS_LIGHT, Mark::New, "0.2.7"),
+    (LOVE_LEVEL, Mark::New, "0.2.7"),
+    (RPM_LEVEL, Mark::New, "0.2.7"),
+    (POLICE_LEVEL, Mark::New, "0.2.7"),
+    (HANDS_LEVEL, Mark::New, "0.2.7"),
     (HANDS_BEAT, Mark::New, "0.2.6"),
     (SIREN, Mark::New, "0.2.6"),
     (WEAK_LIGHT, Mark::Changed, "0.2.6"),
+    (SWIPE_UP, Mark::New, "0.2.7"),
+    (SWIPE_DOWN, Mark::New, "0.2.7"),
+    (SWIPE_LEFT, Mark::New, "0.2.7"),
+    (SWIPE_RIGHT, Mark::New, "0.2.7"),
+    (SWIPE_FAR, Mark::New, "0.2.7"),
+    (HAPTICS, Mark::New, "0.3.0"),
+    (HAPTICS_STRENGTH, Mark::New, "0.3.0"),
+    (HAPTICS_STEPS, Mark::New, "0.3.0"),
+    (HAPTICS_FIGHTS, Mark::New, "0.3.0"),
+    (HAPTICS_SHOTS, Mark::New, "0.3.0"),
+    (HAPTICS_HANDLING, Mark::New, "0.3.0"),
+    (HAPTICS_EXPLOSIONS, Mark::New, "0.3.0"),
+    (HAPTICS_ENGINES, Mark::New, "0.3.0"),
+    (HAPTICS_ROAD, Mark::New, "0.3.0"),
+    (HAPTICS_CRASHES, Mark::New, "0.3.0"),
+    (HAPTICS_DOORS, Mark::New, "0.3.0"),
+    (HAPTICS_WATER, Mark::New, "0.3.0"),
+    (HAPTICS_WEATHER, Mark::New, "0.3.0"),
+    (HAPTICS_PARACHUTE, Mark::New, "0.3.0"),
+    (HAPTICS_PHONE, Mark::New, "0.3.0"),
+    (HAPTICS_OTHER, Mark::New, "0.3.0"),
+    (HAPTICS_RUMBLE, Mark::New, "0.3.0"),
+    (HAPTICS_FEEL, Mark::New, "0.3.0"),
+    (GUNS, Mark::New, "0.3.0"),
+    (HAPTICS_RAIN, Mark::New, "0.3.0"),
+    (HAPTICS_FOOTSTEPS, Mark::New, "0.3.0"),
+    (HAPTICS_SNOW, Mark::New, "0.3.0"),
+    (HAPTICS_CRUNCH, Mark::New, "0.3.0"),
+    (HAPTICS_PRIORITY, Mark::New, "0.3.0"),
+    (FELT_1, Mark::New, "0.3.0"),
+    (FELT_2, Mark::New, "0.3.0"),
+    (FELT_3, Mark::New, "0.3.0"),
+    (FELT_4, Mark::New, "0.3.0"),
+    (FELT_5, Mark::New, "0.3.0"),
+    (FELT_6, Mark::New, "0.3.0"),
+    (FELT_7, Mark::New, "0.3.0"),
+    (FELT_8, Mark::New, "0.3.0"),
+    (FELT_9, Mark::New, "0.3.0"),
+    (HAPTICS_CLOSED, Mark::New, "0.3.0"),
+    (HAPTICS_OPEN, Mark::New, "0.3.0"),
+    (HAPTICS_FALLS, Mark::New, "0.3.0"),
+    (HAPTICS_JUMPS, Mark::New, "0.3.0"),
+    (HAPTICS_MENUS, Mark::New, "0.3.0"),
+    (HAPTICS_JOG, Mark::New, "0.3.0"),
+    (HAPTICS_SPRINT, Mark::New, "0.3.0"),
+    (HAPTICS_HANDS, Mark::New, "0.3.0"),
+    (CARS, Mark::New, "0.3.0"),
+    (BIKES, Mark::New, "0.3.0"),
+    (BOATS, Mark::New, "0.3.0"),
+    (AIRCRAFT, Mark::New, "0.3.0"),
 ];
 
 /// Marked and not looked at in the menu yet: the ini's `unseen`.
@@ -1023,6 +1424,12 @@ pub(crate) fn as_if_loaded(text: Option<&str>) {
     pending(text.map(read).as_ref());
 }
 
+/// An ini's lines on top of what is set.
+#[cfg(test)]
+pub(crate) fn read_for_tests(lines: &str) {
+    read(lines);
+}
+
 /// As saved, then loaded again.
 #[cfg(test)]
 pub(crate) fn as_if_saved_and_loaded() {
@@ -1044,6 +1451,9 @@ const HEAD: &str = "\
 ;   Up Down Left Right, Cross Circle Square Triangle, L1 R1 L2 R2 L3 R3,
 ;   Create Options Touchpad. Xbox: A B X Y, LB RB LT RT LS RS, View Menu.
 ;   Examples: R1 + Down, L2 + Square, Touchpad
+; swipe_up, swipe_down, swipe_left, swipe_right: what a finger over the touchpad presses. As the menu
+;   has it (off, Berserk: on/off, Berserk: next fire rate, switch character, Focus, D-pad up, Square, L1...), or buttons as above
+;   (the first ones are held, the last one is pressed a moment later), or a key: key F8, key B.
 ; menu_language: auto (as Windows), en, es, pt-BR, fr, de, it, pl, cs, hu, uk, ru, tr, ar, zh-CN, ja, ko, hi.
 ; check_updates: on asks GitHub once at start-up whether a newer version is out (nothing is downloaded); off never asks.
 ; version: the version that wrote this file. unseen: what the menu still marks as new or changed.
@@ -1055,7 +1465,7 @@ fn text() -> String {
     out.push_str(&format!("version = {}\r\n", env!("CARGO_PKG_VERSION")));
     out.push_str(&format!("menu_key = {}\r\nmenu_pad = {}\r\n\r\n", crate::inputs::key().0, crate::inputs::pad().0));
     for (i, c) in CHOICES.iter().enumerate() {
-        out.push_str(&format!("{} = {}\r\n", c.key, c.choices[usize::from(value(i))]));
+        out.push_str(&format!("{} = {}\r\n", c.key, name_of(i, value(i))));
     }
     let unseen: Vec<&str> = (0..CHOICES.len()).filter(|&i| mark(i).is_some()).map(|i| CHOICES[i].key).collect();
     if !unseen.is_empty() {
@@ -1070,7 +1480,8 @@ fn read(text: &str) -> Wrote {
     // Gone in 0.2.5: the buzz at the end of the brake, a car's and a motorcycle's, and pulling
     // away as its own switch.
     let (mut end_buzz, mut abs, mut away) = ([None; 2], [false; 2], false);
-    let mut saved = [None; PLACES.len()];
+    // The places that an order does not need are as they are.
+    let mut saved = ORDERS.map(|(places, _)| std::array::from_fn(|n| (n >= places.len()).then_some(n as u8)));
     for line in text.lines().map(str::trim).filter(|l| !l.starts_with([';', '#'])) {
         let Some((key, val)) = line.split_once('=').map(|(k, v)| (k.trim(), v.trim())) else { continue };
         if key == "version" {
@@ -1084,6 +1495,12 @@ fn read(text: &str) -> Wrote {
         if key == "menu_key" || key == "menu_pad" {
             let ok = if key == "menu_key" { crate::inputs::set_key(val) } else { crate::inputs::set_pad(val) };
             if !ok {
+                tracing::warn!("settings: {key} = {val} is not known; kept the default");
+            }
+            continue;
+        }
+        if let Some(i) = CHOICES.iter().position(|c| c.key == key).filter(|&i| swipe_of(i).is_some()) {
+            if !set_swipe(i, val) {
                 tracing::warn!("settings: {key} = {val} is not known; kept the default");
             }
             continue;
@@ -1115,8 +1532,8 @@ fn read(text: &str) -> Wrote {
             && let Some(v) = CHOICES[i].choices.iter().position(|&c| c == val)
         {
             VALUES[i].store(v as u8, Relaxed);
-            if let Some(n) = place(i) {
-                saved[n] = Some(v as u8);
+            if let Some((of, n)) = place(i) {
+                saved[of][n] = Some(v as u8);
             }
         }
     }
@@ -1139,13 +1556,21 @@ fn read(text: &str) -> Wrote {
         tracing::info!("settings: full_pedal_light and rpm_light were both on; the light bar shows one, so full_pedal_light is off");
     }
     // Written by hand, one twice; or by a version with fewer effects.
-    if !twice(&order()).is_empty() || saved.iter().any(Option::is_none) {
-        set_order(whole(saved));
-        if saved.iter().any(Option::is_some) {
-            tracing::info!("settings: the light bar's order did not have every effect once: the others are put in");
+    for (of, saved) in saved.into_iter().enumerate() {
+        let saved_any = (0..ORDERS[of].0.len()).any(|n| saved[n].is_some());
+        if !twice(of, &order(of)).is_empty() || saved.iter().any(Option::is_none) {
+            set_order(of, whole(saved));
+            if saved_any {
+                tracing::info!("settings: the {} order did not have everything once: the others are put in", ["light bar's", "haptics'"][of]);
+            }
         }
     }
     wrote
+}
+
+/// Another file next to it.
+pub(crate) fn beside(name: &str) -> Option<PathBuf> {
+    Some(FILE.get()?.with_file_name(name))
 }
 
 /// Reads `path`.
@@ -1234,12 +1659,12 @@ mod tests {
     #[test]
     fn the_hit_markers_keep_their_place() {
         reset();
-        let mine = order();
+        let mine = order(BY_LIGHT);
         let ini = text().replace("= hit markers", "= hits").replace("light_priority_1 = dying", "light_priority_1 = hits").replace("light_priority_3 = hits", "light_priority_3 = dying");
         assert_eq!(ini.matches("= hits\r\n").count(), 1);
         read(&ini);
-        assert_eq!([0, 2].map(|n| (LIGHTS[usize::from(order()[n])], LIGHTS[usize::from(mine[n])])), [("hit markers", "dying"), ("dying", "hit markers")]);
-        assert!(text().contains("light_priority_1 = hit markers\r\n") && twice(&order()).is_empty());
+        assert_eq!([0, 2].map(|n| (LIGHTS[usize::from(order(BY_LIGHT)[n])], LIGHTS[usize::from(mine[n])])), [("hit markers", "dying"), ("dying", "hit markers")]);
+        assert!(text().contains("light_priority_1 = hit markers\r\n") && twice(BY_LIGHT, &order(BY_LIGHT)).is_empty());
         reset();
     }
 
@@ -1461,6 +1886,51 @@ mod tests {
         }
     }
 
+    /// What a swipe does: off at first; as the menu has it, or as only the ini has it.
+    #[test]
+    fn a_swipe_does_what_the_menu_or_the_ini_says() {
+        use crate::pad::{L2, X};
+        reset();
+        assert!(!swipes() && Dir::ALL.into_iter().all(|d| swipe(d) == Act::Off));
+        assert_eq!((needs(SWIPE_FAR), swipe_far()), (Some(SWIPE_UP), 360));
+        assert!(text().contains("\r\nswipe_up = off\r\nswipe_down = off\r\nswipe_left = off\r\nswipe_right = off\r\nswipe_length = medium\r\n"));
+        // Round what the menu offers, without Berserk: nothing of that mod's.
+        crate::fire::tests::lent(None);
+        let all: Vec<String> = (0..OFFERED.len() - 3).map(|_| { step(SWIPE_LEFT, 1); swipe_name(Dir::Left) }).collect();
+        assert_eq!((all[0].as_str(), all.last().unwrap().as_str(), all.iter().any(|n| n.contains("Berserk"))), ("switch character", "off", false));
+        [1, -1].into_iter().for_each(|by| _ = step(SWIPE_LEFT, by));
+        assert_eq!(swipe_name(Dir::Left), "off");
+        // One chosen before stays what it is, until it is changed.
+        read("swipe_left = Berserk: next fire rate\r\n");
+        assert_eq!((swipe_name(Dir::Left).as_str(), text().contains("\r\nswipe_left = Berserk: next fire rate\r\n")), ("Berserk: next fire rate", true));
+        step(SWIPE_LEFT, -1);
+        assert_eq!(swipe_name(Dir::Left), "off");
+        // With it, both ways: nothing of the ini's own is there.
+        crate::fire::tests::lent(Some((1, 1, 0)));
+        let all: Vec<String> = (0..OFFERED.len()).map(|_| { step(SWIPE_LEFT, 1); swipe_name(Dir::Left) }).collect();
+        assert_eq!((all[0].as_str(), all[1].as_str(), all[2].as_str(), all[3].as_str(), all.last().unwrap().as_str()), ("Berserk: on/off", "Berserk: next fire rate", "Berserk: previous fire rate", "switch character", "off"));
+        step(SWIPE_LEFT, -1);
+        assert_eq!((swipe_name(Dir::Left).as_str(), needs(SWIPE_FAR)), ("Options", None));
+        crate::fire::tests::lent(None);
+        // The ini: another way to write what the menu has, and what it has not.
+        read("swipe_up = D-Pad UP\r\nswipe_down = L2 + Square\r\nswipe_left = key F8\r\nswipe_right = banana\r\nswipe_length = long\r\n");
+        assert_eq!(Dir::ALL.map(swipe), [Act::Pad { hold: 0, press: crate::pad::UP }, Act::Pad { hold: L2, press: X }, Act::Key(0x77), Act::Off]);
+        assert_eq!((Dir::ALL.map(swipe_name), swipe_far()), (["D-pad up", "L2 + Square", "key F8", "off"].map(str::to_owned), 540));
+        let kept = text();
+        assert!(kept.contains("\r\nswipe_up = D-pad up\r\nswipe_down = L2 + Square\r\nswipe_left = key F8\r\nswipe_right = off\r\nswipe_length = long\r\n"), "{kept}");
+        // Its own stays in the menu's round.
+        step(SWIPE_DOWN, 1);
+        assert_eq!(swipe(Dir::Down), Act::Off);
+        step(SWIPE_DOWN, -1);
+        assert_eq!(swipe_name(Dir::Down), "L2 + Square");
+        reset();
+        assert!(!swipes());
+        read(&kept);
+        assert_eq!(swipe(Dir::Left), Act::Key(0x77));
+        reset();
+        crate::swipe::forget_own();
+    }
+
     /// The light bar on, none of its effects, and the launcher's colours.
     fn lit() {
         reset();
@@ -1493,41 +1963,92 @@ mod tests {
         reset();
     }
 
+    /// The relationship flashes, the engine speed colours and the police effect are too bright for the
+    /// eyes; the other light bar effects are not.
+    #[test]
+    fn four_lights_have_a_brightness_of_their_own() {
+        use crate::light::{HEARTS, Look, dim};
+        lit();
+        let all = light_look();
+        assert_eq!(all.hearts, HEARTS, "all of it by default");
+        let half = |rgb: [u8; 3]| dim(rgb, 50);
+        let with = |i: usize, percent: u8| {
+            VALUES[i].store(percent / 5, Relaxed);
+            let look = light_look();
+            VALUES[i].store(CHOICES[i].default, Relaxed);
+            look
+        };
+        let loves = |mut look: Look, by: &dyn Fn([u8; 3]) -> [u8; 3]| {
+            for flash in [crate::light::Flash::LoveDown, crate::light::Flash::LoveUp] {
+                look.flash[flash as usize] = by(look.flash[flash as usize]);
+            }
+            look
+        };
+        // Each takes only its own down.
+        assert_eq!(with(LOVE_LEVEL, 50), loves(all, &half));
+        assert_eq!(with(RPM_LEVEL, 50), Look { shift: half(all.shift), revs: all.revs.map(half), ..all });
+        assert_eq!(with(POLICE_LEVEL, 50), Look { police: all.police.map(half), ..all });
+        assert_eq!(with(HANDS_LEVEL, 50), Look { hearts: all.hearts.map(half), ..all });
+        let dark = [[0; 3]; 2];
+        assert_eq!((with(POLICE_LEVEL, 0).police, with(HANDS_LEVEL, 0).hearts, with(RPM_LEVEL, 0).revs), (dark, dark, [[0; 3]; 3]));
+        // The relationship's is a share of the flashes', the low revs' a share of the engine's.
+        VALUES[FLASH_LEVEL].store(10, Relaxed);
+        let flashes = light_look();
+        assert_eq!(flashes.flash, all.flash.map(half));
+        assert_eq!(with(LOVE_LEVEL, 50), loves(flashes, &half));
+        // Where there is nothing of it to see, its row waits.
+        reset();
+        assert_eq!([LOVE_LEVEL, RPM_LEVEL, POLICE_LEVEL, HANDS_LEVEL].map(needs), [None, None, None, Some(HANDS_LIGHT)]);
+        (LOVE_DOWN..=LOVE_UP).chain([RPM_LIGHT, POLICE_LIGHT, SIREN]).for_each(|i| VALUES[i].store(if has_colour(i) && matches!(i, LOVE_DOWN | LOVE_UP) { 15 } else { 0 }, Relaxed));
+        VALUES[HANDS_LIGHT].store(1, Relaxed);
+        assert_eq!([LOVE_LEVEL, RPM_LEVEL, POLICE_LEVEL, HANDS_LEVEL].map(needs), [Some(LOVE_UP), Some(RPM_LIGHT), Some(POLICE_LIGHT), None]);
+        // A boat shown by engine speed uses the same three colours, and the player's own siren the police colours.
+        (VALUES[BOAT_LIGHT].store(1, Relaxed), VALUES[SIREN].store(1, Relaxed));
+        assert_eq!([RPM_LEVEL, POLICE_LEVEL].map(needs), [None; 2]);
+        VALUES[LIGHT_BAR].store(1, Relaxed);
+        assert_eq!([LOVE_LEVEL, RPM_LEVEL, POLICE_LEVEL, HANDS_LEVEL].map(needs), [Some(LIGHT_BAR); 4]);
+        // An ini without them, and one with.
+        reset();
+        read("police_brightness = 30%\r\nhold_hands_light_brightness = 5%\r\n");
+        assert_eq!([LOVE_LEVEL, RPM_LEVEL, POLICE_LEVEL, HANDS_LEVEL].map(value), [20, 20, 6, 1]);
+        reset();
+    }
+
     #[test]
     fn each_light_effect_has_one_place() {
         use crate::light::EFFECTS;
         use crate::light::Effect::*;
         reset();
         let looks = || light_look().order;
-        assert_eq!((looks(), order(), twice(&order())), (EFFECTS, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], vec![]));
+        assert_eq!((looks(), order(BY_LIGHT), twice(BY_LIGHT, &order(BY_LIGHT))), (EFFECTS, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], vec![]));
         let named = |e: crate::light::Effect| LIGHTS[EFFECTS.iter().position(|&f| f == e).unwrap()];
         assert_eq!([Dying, Weak, Torch, Joint, Drive, Water].map(named), ["dying", "low health", "flashlight", "joint and cocaine", "driving", "underwater"]);
         // The first one that is there more than once, and all its places.
-        let mut other = order();
+        let mut other = order(BY_LIGHT);
         (other[3], other[7], other[9]) = (6, 6, 10);
-        assert_eq!(twice(&other), [PLACE_4, PLACE_7, PLACE_8]);
-        assert_eq!((place(PLACE_1), place(PLACE_13), place(LIGHT_BASE)), (Some(0), Some(12), None));
-        let mut other = order();
+        assert_eq!(twice(BY_LIGHT, &other), [PLACE_4, PLACE_7, PLACE_8]);
+        assert_eq!((place(PLACE_1), place(PLACE_13), place(LIGHT_BASE)), (Some((BY_LIGHT, 0)), Some((BY_LIGHT, 12)), None));
+        let mut other = order(BY_LIGHT);
         // Three places end up identical: the missing effects are reported and inserted where nothing was selected.
-        let was = order();
+        let was = order(BY_LIGHT);
         let mut his = was;
         (his[11], his[12]) = (10, 10);
-        assert_eq!((missing(&his), again(&his, 10), again(&his, 9)), (vec!["lightning", "flashlight"], true, false));
+        assert_eq!((missing(BY_LIGHT, &his), again(&his, 10), again(&his, 9)), (vec!["lightning", "flashlight"], true, false));
         let whole = complete(&his, &was);
-        assert_eq!((whole[10], whole[11], whole[12], twice(&whole)), (11, 10, 12, vec![]));
+        assert_eq!((whole[10], whole[11], whole[12], twice(BY_LIGHT, &whole)), (11, 10, 12, vec![]));
         // The sixth up to the first place, the seventh to the second: what was there goes where they were.
         let mut his = was;
         (his[0], his[1]) = (5, 6);
         let whole = complete(&his, &was);
-        assert_eq!((whole[0], whole[1], whole[5], whole[6], twice(&whole)), (5, 6, 0, 1, vec![]));
+        assert_eq!((whole[0], whole[1], whole[5], whole[6], twice(BY_LIGHT, &whole)), (5, 6, 0, 1, vec![]));
         // One moved down: it stays there.
         let mut his = was;
         his[8] = 0;
         assert_eq!((complete(&his, &was)[0], complete(&his, &was)[8]), (8, 0));
         assert_eq!(complete(&was, &was), was);
-        assert!(twice(&complete(&[7; 13], &was)).is_empty());
+        assert!(twice(BY_LIGHT, &complete(&[7; 13], &was)).is_empty());
         other.reverse();
-        set_order(other);
+        set_order(BY_LIGHT, other);
         let mut back = EFFECTS;
         back.reverse();
         assert_eq!(looks(), back);
@@ -1554,6 +2075,39 @@ mod tests {
         VALUES[JASON].store(7, Relaxed);
         VALUES[LUCIA].store(COLOUR_NAMES.len() as u8 - 1, Relaxed);
         assert_eq!((who_stays(None), who_stays(Some(false)), who_stays(Some(true))), (None, Some(crate::light::PALETTE[7]), None));
+        reset();
+    }
+
+    /// The haptics' order is one more of the same, shorter.
+    #[test]
+    fn the_haptics_have_an_order_of_their_own() {
+        reset();
+        let first = order(BY_FEEL);
+        assert_eq!((haptics_order(), place(FELT_1), place(FELT_9)), (Some([0, 1, 2, 3, 4, 5, 6, 7, 8]), Some((BY_FEEL, 0)), Some((BY_FEEL, 8))));
+        assert_eq!((FELT.len(), &first[9..]), (crate::haptics::GROUPS, &[9, 10, 11, 12][..]));
+        let mut his = first;
+        his[0] = 8;
+        assert_eq!((twice(BY_FEEL, &his), missing(BY_FEEL, &his)), (vec![FELT_1, FELT_9], vec!["explosions and crashes"]));
+        let his = complete(&his, &first);
+        set_order(BY_FEEL, his);
+        assert_eq!(haptics_order(), Some([8, 1, 2, 3, 4, 5, 6, 7, 0]));
+        assert_eq!(order(BY_LIGHT), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "the light bar has its own");
+        let kept = text();
+        assert!(kept.contains("\r\nhaptics_priority = on\r\nhaptics_priority_1 = rain and snow\r\n"), "{kept}");
+        reset();
+        read(&kept);
+        assert_eq!(haptics_order(), Some([8, 1, 2, 3, 4, 5, 6, 7, 0]));
+        // Written by hand, one twice and some not at all.
+        reset();
+        read("haptics_priority_1 = footsteps\r\nhaptics_priority_2 = footsteps\r\nhaptics_priority_3 = gunshots\r\n");
+        assert_eq!(haptics_order(), Some([0, 1, 4, 5, 6, 7, 8, 2, 3]));
+        assert!(twice(BY_FEEL, &order(BY_FEEL)).is_empty());
+        // The places wait for their switch, and all of it for the haptics.
+        assert_eq!((needs(HAPTICS_PRIORITY), needs(FELT_3)), (Some(HAPTICS), Some(HAPTICS)));
+        step(HAPTICS, 1);
+        assert_eq!((needs(HAPTICS_PRIORITY), needs(FELT_3)), (None, None));
+        step(HAPTICS_PRIORITY, 1);
+        assert_eq!((haptics_order(), needs(FELT_3)), (None, Some(HAPTICS_PRIORITY)));
         reset();
     }
 
@@ -1723,7 +2277,7 @@ mod tests {
     #[test]
     fn new_and_changed_wait_until_seen() {
         let now = || (0..CHOICES.len()).filter(|&i| mark(i).is_some()).collect::<Vec<_>>();
-        let all = vec![GAS, PLACE, GRIP, PEDALS, BIKE_STRENGTH, BIKE_BRAKE, BIKE_ABS, BOAT_GAS, GYM_STRENGTH, PLANE_ENGINE, HELI_UP, HELI_DOWN, REV_LIMIT, BIKE_REV_LIMIT, INFLATABLE, KAYAK, BIKE_BRAKE_FROM, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, JASON, LUCIA, STAYS, JOINT, COCAINE, DOWNED, KILLED, PROFILE_DOWN, PROFILE_UP, LOVE_DOWN, LOVE_UP, FLASH_LEVEL, PLACE_7, PLACE_8, PLACE_9, PLACE_10, PLACE_11, PLACE_12, PLACE_13, PROFESSIONAL, HARDENED, VIOLENT, PSYCHO, IRREDEEMABLE, UP_DOWN, EACH_PROFILE, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, LOW_LEVEL, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT, HANDS, HANDS_BEAT, SIREN];
+        let all = vec![GAS, PLACE, GRIP, PEDALS, BIKE_STRENGTH, BIKE_BRAKE, BIKE_ABS, BOAT_GAS, GYM_STRENGTH, PLANE_ENGINE, HELI_UP, HELI_DOWN, REV_LIMIT, BIKE_REV_LIMIT, INFLATABLE, KAYAK, BIKE_BRAKE_FROM, PEDAL_LIGHT, CHECK_UPDATES, RPM_LIGHT, JASON, LUCIA, STAYS, JOINT, COCAINE, DOWNED, KILLED, PROFILE_DOWN, PROFILE_UP, LOVE_DOWN, LOVE_UP, FLASH_LEVEL, PLACE_7, PLACE_8, PLACE_9, PLACE_10, PLACE_11, PLACE_12, PLACE_13, PROFESSIONAL, HARDENED, VIOLENT, PSYCHO, IRREDEEMABLE, UP_DOWN, EACH_PROFILE, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, LOW_LEVEL, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT, HANDS, HANDS_BEAT, SIREN, SWIPE_UP, SWIPE_DOWN, SWIPE_LEFT, SWIPE_RIGHT, SWIPE_FAR, HANDS_LIGHT, LOVE_LEVEL, RPM_LEVEL, POLICE_LEVEL, HANDS_LEVEL, HAPTICS, HAPTICS_STRENGTH, HAPTICS_STEPS, HAPTICS_FIGHTS, HAPTICS_SHOTS, HAPTICS_HANDLING, HAPTICS_EXPLOSIONS, HAPTICS_ENGINES, HAPTICS_ROAD, HAPTICS_CRASHES, HAPTICS_DOORS, HAPTICS_WATER, HAPTICS_WEATHER, HAPTICS_PARACHUTE, HAPTICS_PHONE, HAPTICS_OTHER, HAPTICS_RUMBLE, HAPTICS_FEEL, GUNS, HAPTICS_RAIN, HAPTICS_FOOTSTEPS, HAPTICS_SNOW, HAPTICS_CRUNCH, HAPTICS_PRIORITY, FELT_1, FELT_2, FELT_3, FELT_4, FELT_5, FELT_6, FELT_7, FELT_8, FELT_9, HAPTICS_CLOSED, HAPTICS_OPEN, HAPTICS_FALLS, HAPTICS_JUMPS, HAPTICS_MENUS, HAPTICS_JOG, HAPTICS_SPRINT, HAPTICS_HANDS, CARS, BIKES, BOATS, AIRCRAFT];
         let sorted = |mut v: Vec<usize>| { v.sort(); v };
         // A first start: nothing is marked, and the file says what wrote it.
         as_if_loaded(None);
@@ -1741,24 +2295,78 @@ mod tests {
         // Seen ones stay seen after saving; the others stay marked, the version now this one's.
         assert!(see(GAS) && !see(GAS) && see(PEDAL_LIGHT));
         let kept = text();
-        assert!(kept.contains("\r\nunseen = abs_pulse, menu_place, motorcycle_throttle, brake_free_travel, bicycle_pedals, motorcycle_strength, motorcycle_brake, motorcycle_abs_pulse, boat_throttle, boat_engine_buzz, gym_strength, plane_engine_buzz, helicopter_up, helicopter_down, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatables, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button, boat_light, healed_colour, light_priority_5, light_priority_6, lightning_colour, adrenaline_colour, death_colour, light_bar_brightness, storm_dark, plane_light, helicopter_light, throttle_r2_colour, throttle_l2_colour, beacon_colour, underwater_light, underwater_colour, underwater_swimming, underwater_boat, parachute_lines, parachute_jolt, kayak, motorcycle_brake_free_travel, revs_low_brightness, jason_colour, lucia_colour, character_colour_stays, joint_colour, cocaine_colour, downed_colour, killed_colour, profile_down_colour, profile_up_colour, relationship_down_colour, relationship_up_colour, flash_brightness, light_priority_7, light_priority_8, light_priority_9, light_priority_10, light_priority_11, light_priority_12, light_priority_13, professional_colour, hardened_colour, violent_colour, psycho_colour, irredeemable_colour, profile_up_down, profile_colours, hold_hands, hold_hands_heartbeat, siren_light\r\n"), "{kept}");
+        assert!(kept.contains("\r\nunseen = abs_pulse, menu_place, motorcycle_throttle, brake_free_travel, bicycle_pedals, motorcycle_strength, motorcycle_brake, motorcycle_abs_pulse, boat_throttle, boat_engine_buzz, gym_strength, plane_engine_buzz, helicopter_up, helicopter_down, rev_limiter_buzz, motorcycle_rev_limiter_buzz, inflatables, check_updates, rpm_light, gas_light_colour, brake_light_colour, shift_light_colour, revs_low_colour, revs_middle_colour, revs_high_colour, shift_light_blink, low_health_light, low_health_colour, police_light, police_first_colour, police_second_colour, flashlight_light, flashlight_colour, light_priority_1, light_priority_2, light_priority_3, light_priority_4, light_bar_colour, light_bar, wanted_stars, sticky_bomb_button, boat_light, healed_colour, light_priority_5, light_priority_6, lightning_colour, adrenaline_colour, death_colour, light_bar_brightness, storm_dark, plane_light, helicopter_light, throttle_r2_colour, throttle_l2_colour, beacon_colour, underwater_light, underwater_colour, underwater_swimming, underwater_boat, parachute_lines, parachute_jolt, kayak, motorcycle_brake_free_travel, revs_low_brightness, jason_colour, lucia_colour, character_colour_stays, joint_colour, cocaine_colour, downed_colour, killed_colour, profile_down_colour, profile_up_colour, relationship_down_colour, relationship_up_colour, flash_brightness, light_priority_7, light_priority_8, light_priority_9, light_priority_10, light_priority_11, light_priority_12, light_priority_13, professional_colour, hardened_colour, violent_colour, psycho_colour, irredeemable_colour, profile_up_down, profile_colours, hold_hands, hold_hands_heartbeat, siren_light, swipe_up, swipe_down, swipe_left, swipe_right, swipe_length, hold_hands_light, relationship_brightness, rpm_brightness, police_brightness, hold_hands_light_brightness, haptics, haptics_strength, haptics_steps, haptics_fights, haptics_shots, haptics_weapon_handling, haptics_explosions, haptics_engines, haptics_road, haptics_crashes, haptics_doors, haptics_water, haptics_weather, haptics_parachute, haptics_phone, haptics_other, haptics_rumble, haptics_feel, weapon_triggers, haptics_rain, haptics_footsteps, haptics_snow, haptics_crunch, haptics_priority, haptics_priority_1, haptics_priority_2, haptics_priority_3, haptics_priority_4, haptics_priority_5, haptics_priority_6, haptics_priority_7, haptics_priority_8, haptics_priority_9, haptics_rain_closed, haptics_rain_open, haptics_falls, haptics_jumps, haptics_menus, haptics_jogging, haptics_running, haptics_hands, car_triggers, motorcycle_triggers, boat_triggers, plane_triggers\r\n"), "{kept}");
         as_if_saved_and_loaded();
-        assert_eq!(now(), sorted(vec![PLACE, GRIP, PEDALS, BIKE_STRENGTH, BIKE_BRAKE, BIKE_ABS, BOAT_GAS, GYM_STRENGTH, PLANE_ENGINE, HELI_UP, HELI_DOWN, REV_LIMIT, BIKE_REV_LIMIT, INFLATABLE, KAYAK, BIKE_BRAKE_FROM, CHECK_UPDATES, RPM_LIGHT, JASON, LUCIA, STAYS, JOINT, COCAINE, DOWNED, KILLED, PROFILE_DOWN, PROFILE_UP, LOVE_DOWN, LOVE_UP, FLASH_LEVEL, PLACE_7, PLACE_8, PLACE_9, PLACE_10, PLACE_11, PLACE_12, PLACE_13, PROFESSIONAL, HARDENED, VIOLENT, PSYCHO, IRREDEEMABLE, UP_DOWN, EACH_PROFILE, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, LOW_LEVEL, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT, HANDS, HANDS_BEAT, SIREN]));
+        assert_eq!(now(), sorted(vec![PLACE, GRIP, PEDALS, BIKE_STRENGTH, BIKE_BRAKE, BIKE_ABS, BOAT_GAS, GYM_STRENGTH, PLANE_ENGINE, HELI_UP, HELI_DOWN, REV_LIMIT, BIKE_REV_LIMIT, INFLATABLE, KAYAK, BIKE_BRAKE_FROM, CHECK_UPDATES, RPM_LIGHT, JASON, LUCIA, STAYS, JOINT, COCAINE, DOWNED, KILLED, PROFILE_DOWN, PROFILE_UP, LOVE_DOWN, LOVE_UP, FLASH_LEVEL, PLACE_7, PLACE_8, PLACE_9, PLACE_10, PLACE_11, PLACE_12, PLACE_13, PROFESSIONAL, HARDENED, VIOLENT, PSYCHO, IRREDEEMABLE, UP_DOWN, EACH_PROFILE, LIGHT_GAS, LIGHT_BRAKE, LIGHT_SHIFT, LIGHT_LOW, LIGHT_MIDDLE, LIGHT_HIGH, LOW_LEVEL, SHIFT_BLINK, WEAK_LIGHT, WEAK_COLOUR, POLICE_LIGHT, POLICE_FIRST, POLICE_SECOND, TORCH_LIGHT, TORCH_COLOUR, PLACE_1, PLACE_2, PLACE_3, PLACE_4, LIGHT_BASE, LIGHT_BAR, STARS, STICKY, BOAT_LIGHT, HEALED, PLACE_5, PLACE_6, BOLT, ADRENALINE, DEATH, LIGHT_LEVEL, STORM_DARK, PLANE_LIGHT, HELI_LIGHT, THROTTLE_R2, THROTTLE_L2, BEACON, BOAT_ENGINE, WATER_LIGHT, WATER_COLOUR, WATER_SWIM, WATER_BOAT, ABS, BRAKE_FROM, CHUTE, CHUTE_JOLT, HANDS, HANDS_BEAT, SIREN, SWIPE_UP, SWIPE_DOWN, SWIPE_LEFT, SWIPE_RIGHT, SWIPE_FAR, HANDS_LIGHT, LOVE_LEVEL, RPM_LEVEL, POLICE_LEVEL, HANDS_LEVEL, HAPTICS, HAPTICS_STRENGTH, HAPTICS_STEPS, HAPTICS_FIGHTS, HAPTICS_SHOTS, HAPTICS_HANDLING, HAPTICS_EXPLOSIONS, HAPTICS_ENGINES, HAPTICS_ROAD, HAPTICS_CRASHES, HAPTICS_DOORS, HAPTICS_WATER, HAPTICS_WEATHER, HAPTICS_PARACHUTE, HAPTICS_PHONE, HAPTICS_OTHER, HAPTICS_RUMBLE, HAPTICS_FEEL, GUNS, HAPTICS_RAIN, HAPTICS_FOOTSTEPS, HAPTICS_SNOW, HAPTICS_CRUNCH, HAPTICS_PRIORITY, FELT_1, FELT_2, FELT_3, FELT_4, FELT_5, FELT_6, FELT_7, FELT_8, FELT_9, HAPTICS_CLOSED, HAPTICS_OPEN, HAPTICS_FALLS, HAPTICS_JUMPS, HAPTICS_MENUS, HAPTICS_JOG, HAPTICS_SPRINT, HAPTICS_HANDS, CARS, BIKES, BOATS, AIRCRAFT]));
         assert_eq!(marked(GAS), Some(Mark::Changed), "seen, still what it is");
         // Written by this version: only what it lists; unknown and unmarked keys are nothing.
-        as_if_loaded(Some("version = 0.2.6\r\nunseen = throttle, brake, nonsense\r\n"));
+        as_if_loaded(Some("version = 0.3.0\r\nunseen = throttle, brake, nonsense\r\n"));
         assert_eq!(now(), vec![GAS]);
-        as_if_loaded(Some("version = 0.2.6\r\n"));
+        as_if_loaded(Some("version = 0.3.0\r\n"));
         assert_eq!(now(), Vec::<usize>::new());
-        // By the last release: what is new since, and what was not looked at yet.
+        // By an older release: what is new since, and what was not looked at yet.
+        as_if_loaded(Some("version = 0.2.7\r\n"));
+        assert_eq!(now(), (HAPTICS..=AIRCRAFT).collect::<Vec<_>>());
+        let latest = [SWIPE_UP, SWIPE_DOWN, SWIPE_LEFT, SWIPE_RIGHT, SWIPE_FAR, HANDS_LIGHT, LOVE_LEVEL, RPM_LEVEL, POLICE_LEVEL, HANDS_LEVEL, HAPTICS, HAPTICS_STRENGTH, HAPTICS_STEPS, HAPTICS_FIGHTS, HAPTICS_SHOTS, HAPTICS_HANDLING, HAPTICS_EXPLOSIONS, HAPTICS_ENGINES, HAPTICS_ROAD, HAPTICS_CRASHES, HAPTICS_DOORS, HAPTICS_WATER, HAPTICS_WEATHER, HAPTICS_PARACHUTE, HAPTICS_PHONE, HAPTICS_OTHER, HAPTICS_RUMBLE, HAPTICS_FEEL, GUNS, HAPTICS_RAIN, HAPTICS_FOOTSTEPS, HAPTICS_SNOW, HAPTICS_CRUNCH, HAPTICS_PRIORITY, FELT_1, FELT_2, FELT_3, FELT_4, FELT_5, FELT_6, FELT_7, FELT_8, FELT_9, HAPTICS_CLOSED, HAPTICS_OPEN, HAPTICS_FALLS, HAPTICS_JUMPS, HAPTICS_MENUS, HAPTICS_JOG, HAPTICS_SPRINT, HAPTICS_HANDS, CARS, BIKES, BOATS, AIRCRAFT];
+        as_if_loaded(Some("version = 0.2.6\r\nunseen = siren_light\r\n"));
+        assert_eq!(now(), [&[HANDS, SIREN][..], &latest].concat());
         as_if_loaded(Some("version = 0.2.5\r\n"));
-        assert_eq!(now(), vec![WEAK_LIGHT, HANDS, HANDS_BEAT, SIREN]);
+        assert_eq!(now(), [&[WEAK_LIGHT, HANDS, HANDS_BEAT, SIREN][..], &latest].concat());
         assert_eq!((mark(WEAK_LIGHT), mark(SIREN)), (Some(Mark::Changed), Some(Mark::New)));
         as_if_loaded(Some("version = 0.2.5\r\nunseen = throttle\r\n"));
-        assert_eq!(now(), vec![GAS, WEAK_LIGHT, HANDS, HANDS_BEAT, SIREN]);
+        assert_eq!(now(), [&[GAS, WEAK_LIGHT, HANDS, HANDS_BEAT, SIREN][..], &latest].concat());
         as_if_loaded(Some("version = 1.0.0\r\nunseen = inflatables\r\n"));
         assert_eq!(now(), vec![INFLATABLE]);
         as_if_loaded(None);
+        reset();
+    }
+
+    /// New in 0.3.0 and off by default: an update changes nothing, as an older ini has neither of the two.
+    #[test]
+    fn an_older_ini_leaves_the_haptics_off() {
+        let now = || (haptics(), haptics_strength(), needs(HAPTICS_STRENGTH));
+        let own = || (0..crate::haptics::KINDS).map(kind_of).chain([HAPTICS_RUMBLE, HAPTICS_RAIN, HAPTICS_SNOW, HAPTICS_CRUNCH, HAPTICS_HANDS]);
+        reset();
+        step(BRAKE, 1);
+        let mine = text();
+        let old: String = mine.split_inclusive("\r\n").filter(|l| !l.starts_with("haptics")).collect();
+        assert!(!old.contains("haptics") && old.len() < mine.len(), "{old}");
+        reset();
+        read(&old);
+        assert_eq!((now(), text()), ((false, 1.0, Some(HAPTICS)), mine));
+        // On; each strength is what it is called, and both are kept.
+        step(HAPTICS, 1);
+        assert_eq!(now(), (true, 1.0, None));
+        for (v, name) in CHOICES[HAPTICS_STRENGTH].choices.iter().enumerate() {
+            VALUES[HAPTICS_STRENGTH].store(v as u8, Relaxed);
+            assert_eq!(format!("{}%", (haptics_strength() * 100.0).round()), *name);
+        }
+        let kept = text();
+        assert!(kept.contains("\r\nhaptics = on\r\nhaptics_strength = 200%\r\n") && kept.contains("\r\nhaptics_feel = smooth\r\n"), "{kept}");
+        assert!(own().all(|i| kept.contains(&format!("\r\n{} = 100%\r\n", CHOICES[i].key))), "{:?}", own().map(|i| (CHOICES[i].key, value(i), name_of(i, value(i)))).filter(|v| v.2 != "100%").collect::<Vec<_>>());
+        // Each kind its own, by its own option.
+        assert_eq!((haptics_kinds(), haptics_rumble()), (KINDS_ARE, RUMBLE_IS));
+        let whole: Vec<f32> = KINDS_ARE.into_iter().chain([RUMBLE_IS, RAIN_IS, SNOW_IS, CRUNCH_IS, HANDS_ARE]).collect();
+        assert_eq!((kind_of(crate::haptics::KINDS - 1), HAPTICS_OTHER + 1), (HAPTICS_MENUS, HAPTICS_RUMBLE));
+        // Each gait has its own strength.
+        assert_eq!((haptics_footsteps(), haptics_gaits()), (FOOTSTEPS_ARE, [1.0; 4]));
+        [HAPTICS_FOOTSTEPS, HAPTICS_JOG].iter().for_each(|&i| VALUES[i].store(0, Relaxed));
+        assert_eq!((haptics_footsteps(), haptics_gaits()), (FOOTSTEPS_ARE, [0.0, 0.0, 0.0, 1.0]));
+        VALUES[HAPTICS_SPRINT].store(0, Relaxed);
+        assert_eq!(haptics_footsteps(), 0.0);
+        for (n, i) in own().enumerate() {
+            for (v, name) in CHOICES[i].choices.iter().enumerate() {
+                VALUES[i].store(v as u8, Relaxed);
+                let is = haptics_kinds().into_iter().chain([haptics_rumble(), haptics_rain(), haptics_snow(), haptics_crunch(), haptics_hands()]).nth(n).unwrap();
+                assert_eq!(if is == 0.0 { "off".into() } else { format!("{}%", (is / whole[n] * 100.0).round()) }, *name);
+            }
+        }
+        assert_eq!((haptics_kinds(), haptics_rumble(), haptics_rain()), (KINDS_ARE.map(|k| 3.0 * k), 3.0 * RUMBLE_IS, 3.0 * RAIN_IS));
+        reset();
+        read(&kept);
+        reset();
+        read(&kept);
+        assert_eq!(now(), (true, 2.0, None));
         reset();
     }
 }

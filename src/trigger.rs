@@ -276,6 +276,10 @@ pub(crate) fn is_throttle_notch(effect: Trigger) -> bool {
 /// The [`Style::Enhanced`] options (F10, Triggers page).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Options {
+    /// The triggers with a weapon in hand are this mod's; false: the layer's, as without it.
+    pub guns: bool,
+    /// Whose triggers cars, motorcycles and bicycles, boats, and aircraft have: 0 free, 1 the layer's, 2 this mod's.
+    pub vehicles: [u8; 4],
     /// The weapons' R2 pull: 0 off, 1 light (the same for all), 2 adaptive
     /// (each group its own).
     pub weapons: u8,
@@ -332,7 +336,7 @@ pub(crate) struct Options {
     /// canopy opens ([`canopy`]): 0 off to 3 strong.
     pub chute: u8,
     pub chute_jolt: u8,
-    /// Holding hands ([`hand`]): 0 off to 4 medium; a heartbeat ([`HEART`]): 0 off to 3 strong.
+    /// Holding hands ([`hand`]): 0 off to 6 medium; a heartbeat ([`HEART`]): 0 off to 3 strong.
     pub hands: u8,
     pub hands_beat: u8,
     /// Planes: both levers, 0 off, 1 light, 2 medium; the engine as one takes off (0 to
@@ -412,6 +416,8 @@ pub(crate) struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            guns: true,
+            vehicles: [2; 4],
             weapons: 2,
             bursts: 2,
             aim: 2,
@@ -444,7 +450,7 @@ impl Default for Options {
             boat_engine: 0,
             chute: 1,
             chute_jolt: 2,
-            // Default level of the hand-holding effect.
+            // Default level of the hand-holding effect: resistance from 70% of the travel is still excessive.
             hands: 1,
             hands_beat: 0,
             levers: 1,
@@ -542,14 +548,14 @@ pub(crate) fn landing(level: u8) -> Trigger {
     Trigger::MultiVibration { frequency: 9, amplitudes: [[0, 3, 4, 8][usize::from(level.min(3))]; 10] }
 }
 
-/// Another character's hand held by the player, on R2: 1 light from 70% of the travel (from half is
-/// excessive, as a hand is squeezed at the end), 2 light from half, 3 light, 4 medium.
+/// Another character's hand held by the player, on R2: 1 light from 90% of the travel, 2 from 80%,
+/// 3 from 70% (a hand is squeezed at the end), 4 light from half, 5 light, 6 medium.
 pub(crate) fn hand(level: u8) -> Option<Trigger> {
     match level {
         0 => None,
-        1 => Some(Trigger::Feedback { position: 7, strength: 1 }),
-        2 => Some(FROM_HALF),
-        level => Some(Trigger::Feedback { position: 1, strength: level - 2 }),
+        1..=3 => Some(Trigger::Feedback { position: 10 - level, strength: 1 }),
+        4 => Some(FROM_HALF),
+        level => Some(Trigger::Feedback { position: 1, strength: level - 4 }),
     }
 }
 

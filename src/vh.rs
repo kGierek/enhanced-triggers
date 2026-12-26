@@ -22,6 +22,9 @@ pub(crate) struct Pad {
 pub(crate) const BLOCK_KEYBOARD: u32 = 1;
 pub(crate) const BLOCK_PAD_NAV: u32 = 2;
 
+/// (id, what it was given, how many cells, what it gave back)
+pub(crate) type Watcher = unsafe extern "C" fn(u64, *const u64, i32, *const u64);
+
 pub(crate) struct Api {
     pub module: HMODULE,
     pub script_register: unsafe extern "C" fn(HMODULE, Script),
@@ -45,6 +48,8 @@ pub(crate) struct Api {
     in_view: Option<unsafe extern "C" fn() -> i32>,
     /// Since ViceHook 0.10.0: a function to run before a reload unloads the plugin.
     pub unload_register: Option<unsafe extern "C" fn(HMODULE, unsafe extern "C" fn())>,
+    /// Since ViceHook 0.10.0: a function that hears of each call of the game's own scripts.
+    native_watch: Option<unsafe extern "C" fn(u64, Watcher) -> i32>,
 }
 
 // SAFETY: plain function addresses and a module handle.
@@ -97,6 +102,8 @@ pub(crate) fn api() -> Option<&'static Api> {
                     .map(|f| std::mem::transmute::<_, unsafe extern "C" fn() -> i32>(f)),
                 unload_register: GetProcAddress(module, c"unloadHandlerRegister".as_ptr().cast())
                     .map(|f| std::mem::transmute::<_, unsafe extern "C" fn(HMODULE, unsafe extern "C" fn())>(f)),
+                native_watch: GetProcAddress(module, c"nativeWatch".as_ptr().cast())
+                    .map(|f| std::mem::transmute::<_, unsafe extern "C" fn(u64, Watcher) -> i32>(f)),
             })
         }
     })()?;
@@ -155,6 +162,12 @@ impl Api {
             let ret = (self.native.2)();
             if ret.is_null() { [0; 2] } else { [*ret, *ret.add(1)] }
         }
+    }
+    /// From now on `by` hears of each call that the game's own scripts make to `id`: on their
+    /// thread, just after it. From the script only; a reload forgets it. False: it cannot.
+    pub(crate) fn watch(&self, id: u64, by: Watcher) -> bool {
+        // SAFETY: ViceHook's export, with a function of this module.
+        self.native_watch.is_some_and(|f| unsafe { f(id, by) } != 0)
     }
     pub fn has(&self, id: u64) -> bool {
         self.exists.is_none_or(|f| unsafe { f(id) } != 0)
@@ -234,6 +247,19 @@ pub(crate) mod fake {
         Api { native: (begins, given, says), ..api() }
     }
 
+    static WATCHER: Mutex<Option<(u64, Watcher)>> = Mutex::new(None);
+    unsafe extern "C" fn watched(id: u64, by: Watcher) -> i32 {
+        *WATCHER.lock().unwrap() = Some((id, by));
+        1
+    }
+    /// The game's own scripts call `id`.
+    pub(crate) fn call(id: u64, cells: &[u64]) {
+        if let Some((_, by)) = WATCHER.lock().unwrap().filter(|w| w.0 == id) {
+            // SAFETY: as many cells as it is told.
+            unsafe { by(id, cells.as_ptr(), cells.len() as i32, std::ptr::null()) };
+        }
+    }
+
     pub(crate) fn with_pad(pad_state: unsafe extern "C" fn(*mut Pad) -> i32) -> Api {
         Api { pad_state, ..api() }
     }
@@ -260,6 +286,7 @@ pub(crate) mod fake {
             exists: None,
             in_view: None,
             unload_register: None,
+            native_watch: Some(watched),
         }
     }
 }

@@ -180,6 +180,8 @@ pub(crate) enum Alert {
     /// The player is taking cocaine, and it has not taken effect yet.
     Cocaine,
     Torch,
+    /// They hold hands: in no place of the order, only where nothing else is shown.
+    Hands,
 }
 
 impl Alert {
@@ -214,7 +216,7 @@ impl Alert {
             Alert::Begins => Some(Duration::from_millis(QUICK)),
             Alert::Chase => Some(Duration::from_millis(250)),
             Alert::Search => Some(Duration::from_millis(SEARCH)),
-            Alert::Weak | Alert::Death | Alert::Healed | Alert::Flash(..) | Alert::Who(..) | Alert::Bolt(..) | Alert::Adrenaline | Alert::Joint(_) | Alert::Cocaine | Alert::Torch => None,
+            Alert::Weak | Alert::Death | Alert::Healed | Alert::Flash(..) | Alert::Who(..) | Alert::Bolt(..) | Alert::Adrenaline | Alert::Joint(_) | Alert::Cocaine | Alert::Torch | Alert::Hands => None,
         }
     }
 
@@ -241,6 +243,7 @@ impl Alert {
         match self {
             Alert::Begins | Alert::Chase | Alert::Search => look.police[usize::from(second)],
             Alert::Torch => look.torch,
+            Alert::Hands => hearts(look.hearts, since),
             Alert::Weak => pulse(look.weak, since),
             Alert::Death => heartbeat(look.death, since),
             Alert::Healed => look.healed,
@@ -252,6 +255,22 @@ impl Alert {
             Alert::Bolt(_, strong) => fade(look.bolt, under, strong, since),
         }
     }
+}
+
+/// Heartbeat colours of two characters holding hands: pink and cyan, the colours of Vice City.
+pub(crate) const HEARTS: [[u8; 3]; 2] = [PALETTE[11], PALETTE[6]];
+
+/// It `since` they do: the first colour at its first beat, the other at the second, each fading.
+/// In time with the one in R2 ([`crate::hands::beats`]). Two flashes a second.
+fn hearts(two: [[u8; 3]; 2], since: Duration) -> [u8; 3] {
+    const SECOND: u64 = 280;
+    const STEP: u64 = 40;
+    let ms = since.as_millis() as u64 % 1000 / STEP * STEP;
+    let (rgb, left) = match ms {
+        0..SECOND => (two[0], 1.0 - ms as f32 / SECOND as f32),
+        _ => (two[1], 1.0 - (ms - SECOND) as f32 / 480.0),
+    };
+    rgb.map(|v| (f32::from(v) * left.max(0.0)).round() as u8)
 }
 
 /// Three heartbeats of two beats each, every pair fainter; dark between and after them.
@@ -426,6 +445,8 @@ pub(crate) struct Look {
     pub healed: [u8; 3],
     /// By [`Flash`].
     pub flash: [[u8; 3]; Flash::ALL.len()],
+    /// In turn while they hold hands.
+    pub hearts: [[u8; 3]; 2],
     /// The colours of Jason and Lucia, shown when the player switches to them.
     pub who: [[u8; 3]; 2],
     pub bolt: [u8; 3],
@@ -452,7 +473,7 @@ const TRIED: [Effect; EFFECTS.len()] = {
 
 impl Default for Look {
     fn default() -> Self {
-        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [dim(PALETTE[2], 70), PALETTE[1], RED], weak: RED, healed: PALETTE[4], joint: PALETTE[4], cocaine: PALETTE[12], flash: [PALETTE[2], RED, PALETTE[9], PALETTE[7], PALETTE[13], PALETTE[11], PALETTE[2], PALETTE[1], PALETTE[9], PALETTE[14], PALETTE[13]], who: [PALETTE[7], PALETTE[10]], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: TRIED }
+        Look { gas: None, brake: None, throttle: [PALETTE[1], PALETTE[7]], beacon: RED, shift: RED, shift_level: 2, revs: [dim(PALETTE[2], 70), PALETTE[1], RED], weak: RED, healed: PALETTE[4], joint: PALETTE[4], cocaine: PALETTE[12], flash: [PALETTE[2], RED, PALETTE[9], PALETTE[7], PALETTE[13], PALETTE[11], PALETTE[2], PALETTE[1], PALETTE[9], PALETTE[14], PALETTE[13]], hearts: HEARTS, who: [PALETTE[7], PALETTE[10]], bolt: PALETTE[12], adrenaline: PALETTE[2], death: RED, police: [RED, PALETTE[8]], torch: PALETTE[12], base: None, bright: 100, order: TRIED }
     }
 }
 
@@ -876,6 +897,18 @@ mod tests {
         let rises: Vec<_> = (0..12_000).step_by(20).filter(|&ms| at(ms) == 200 && (ms == 0 || at(ms - 20) == 0)).collect();
         assert_eq!(rises, (0..12).map(|i| i * 1000).collect::<Vec<_>>());
         assert_eq!((at(500), at(900)), (0, 0));
+    }
+
+    #[test]
+    fn two_hearts_beat_in_turn() {
+        let at = |ms| hearts(HEARTS, Duration::from_millis(ms));
+        assert_eq!([at(0), at(280), at(760), at(960)], [PALETTE[11], PALETTE[6], [0; 3], [0; 3]]);
+        assert_eq!((at(7000), at(7280)), (at(0), at(280)), "every second");
+        assert!(at(120) < at(40) && at(240) < at(120) && at(600)[1] < at(320)[1]);
+        // As R2's: a beat there is one here, and only then does it get brighter.
+        let lit = |ms| at(ms).map(u32::from).iter().sum::<u32>();
+        let begins = (1..3000).filter(|&ms| lit(ms) > lit(ms - 1)).collect::<Vec<_>>();
+        assert_eq!(begins, (1..3000).filter(|&ms| crate::hands::beats(ms) && !crate::hands::beats(ms - 1)).collect::<Vec<_>>());
     }
 
     #[test]

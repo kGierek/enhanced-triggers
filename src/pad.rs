@@ -5,7 +5,8 @@
 //! see them: for those, the reports the layer has just read are looked at as they
 //! come in (through its own imports of `ReadFile` and `GetOverlappedResultEx` or
 //! `GetOverlappedResult`), and
-//! while the menu has the pad its buttons are taken out of them.
+//! while the menu has the pad its buttons are taken out of them. What a swipe over the
+//! touchpad presses (swipe.rs) is put into them.
 
 use std::cell::Cell;
 use std::sync::OnceLock;
@@ -47,6 +48,8 @@ pub(crate) const TOGGLE: u32 = 1 << 31;
 static COMBO: AtomicU64 = AtomicU64::new(0);
 /// The menu is open: its buttons are kept from the game.
 static OPEN: AtomicBool = AtomicBool::new(false);
+/// The menu waits for buttons to give to a swipe: all of them are kept from the game.
+static ALL: AtomicBool = AtomicBool::new(false);
 /// Presses seen on a PlayStation pad since the menu last looked.
 static PRESSED: AtomicU32 = AtomicU32::new(0);
 /// For the triggers: L1 held.
@@ -93,7 +96,7 @@ pub(crate) fn own_report(pid: u16, report: &mut [u8]) {
         edges.last = read_buttons_of(pid, report).unwrap_or(0);
         edges.hold_back = 0;
     }
-    on_report(pid, report, &mut edges, true);
+    on_report(pid, report, &mut edges, true, 0);
 }
 
 /// One pad's buttons turned into presses, the combination included.
@@ -130,6 +133,16 @@ impl Edges {
 pub(crate) fn set(open: bool, (hold, press): (u32, u32)) {
     OPEN.store(open, Relaxed);
     COMBO.store(u64::from(hold) << 32 | u64::from(press), Relaxed);
+}
+
+/// The menu is open.
+pub(crate) fn menu_open() -> bool {
+    OPEN.load(Relaxed)
+}
+
+/// Whether every button is kept from the game, not only the menu's.
+pub(crate) fn keep_all(all: bool) {
+    ALL.store(all, Relaxed);
 }
 
 /// The mod's own reads have ended: ViceHook is asked at once, not after half a second.
@@ -357,6 +370,31 @@ fn take_out(b: &mut [u8], keep: u32) {
     }
 }
 
+/// Puts the buttons `add` into a report whose button bytes are at `at`. Up and down (left and
+/// right) at once is no direction: the one put in goes before the one held.
+fn put_in(report: &mut [u8], at: usize, add: u32) {
+    const DPAD: u32 = UP | DOWN | LEFT | RIGHT;
+    // How far they are is told beside: L2 three bytes before the buttons, then R2.
+    for (bit, pull) in [(L2, 3), (R2, 2)] {
+        if add & bit != 0 && at >= 8 {
+            report[at - pull] = u8::MAX;
+        }
+    }
+    let b = &mut report[at..at + 3];
+    let new = add & DPAD;
+    if new != 0 {
+        let against = (new & (UP | LEFT)) << 1 | (new & (DOWN | RIGHT)) >> 1;
+        let all = read_buttons(b) & DPAD & !against | new;
+        let hat = HAT.iter().position(|&h| h == all).or_else(|| HAT.iter().position(|&h| h == new)).unwrap_or(8);
+        b[0] = (b[0] & 0xF0) | hat as u8;
+    }
+    for (byte, mask, bit) in BITS {
+        if add & bit != 0 {
+            b[byte] |= mask;
+        }
+    }
+}
+
 /// What the pad itself says of its triggers in every full report: each one's kind of effect,
 /// R2's and L2's in four bits each, then R2's status byte and L2's; the top bit: it was told.
 static PLAYS: AtomicU32 = AtomicU32::new(0);
@@ -375,10 +413,13 @@ pub(crate) fn plays_raw() -> u32 {
     PLAYS.load(Relaxed) & 0xFF_FFFF
 }
 
-fn on_report(pid: u16, report: &mut [u8], edges: &mut Edges, ours: bool) {
+/// `ours`: of the pad the mod writes to; `layer`: the handle the layer has read it on (0: the mod
+/// has, by itself).
+fn on_report(pid: u16, report: &mut [u8], edges: &mut Edges, ours: bool, layer: usize) {
     let Some(at) = buttons_at(pid, report) else { return };
     // The full reports have L2 three bytes before the buttons.
-    if matches!(pid, 0x0CE6 | 0x0DF2) && at >= 8 {
+    let whole = matches!(pid, 0x0CE6 | 0x0DF2) && at >= 8;
+    if whole {
         PULLS[0].store(u32::from(report[at - 3]), Relaxed);
         PULLS[1].store(u32::from(report[at - 2]), Relaxed);
         PULLS_AT.store(unsafe { GetTickCount64() }, Relaxed);
@@ -389,7 +430,11 @@ fn on_report(pid: u16, report: &mut [u8], edges: &mut Edges, ours: bool) {
     }
     let b = &mut report[at..at + 3];
     let now = read_buttons(b);
-    let (pressed, keep) = edges.step(now, OPEN.load(Relaxed), combo());
+    let (pressed, mut keep) = edges.step(now, OPEN.load(Relaxed), combo());
+    if ALL.load(Relaxed) {
+        edges.hold_back |= now;
+        keep = edges.hold_back;
+    }
     if pressed != 0 {
         PRESSED.fetch_or(pressed, Relaxed);
     }
@@ -397,14 +442,25 @@ fn on_report(pid: u16, report: &mut [u8], edges: &mut Edges, ours: bool) {
         FACE.store(pressed & (A | X | Y), Relaxed);
         FACE_AT.store(unsafe { GetTickCount64() }, Relaxed);
     }
+    if keep != 0 {
+        take_out(b, keep);
+        for (bit, pull) in [(L2, 3), (R2, 2)] {
+            if keep & bit != 0 && whole {
+                report[at - pull] = 0;
+            }
+        }
+    }
+    // What a swipe presses is the game's only: the menu has looked already.
+    let put = if whole { crate::swipe::on_report(report, at, now, layer) } else { 0 };
+    if put != 0 {
+        put_in(report, at, put);
+    }
+    let now = now | put;
     HELD.store(now, Relaxed);
     KEPT.store(keep, Relaxed);
     SHOWN.fetch_or(now, Relaxed);
     L1_HELD.store(now & L1 != 0, Relaxed);
     SEEN.store(unsafe { GetTickCount64() }, Relaxed);
-    if keep != 0 {
-        take_out(b, keep);
-    }
 }
 
 /// The read a thread has started last, if it could be a pad's.
@@ -493,7 +549,7 @@ unsafe fn ended(done: i32, handle: HANDLE, overlapped: *const OVERLAPPED, got: *
         if gap {
             edges = Edges { last: read_buttons_of(pid, report).unwrap_or(0), hold_back: 0 };
         }
-        on_report(pid, report, &mut edges, ours);
+        on_report(pid, report, &mut edges, ours, handle as usize);
         EDGES.set(edges);
     }
     done
@@ -795,7 +851,7 @@ mod tests {
         let mut e = Edges::default();
         let mut r = vec![0u8; 64];
         (r[0], r[8], r[9]) = (1, 8, 0x02);
-        on_report(0x0CE6, &mut r, &mut e, true);
+        on_report(0x0CE6, &mut r, &mut e, true, 1);
         for _ in 0..50 {
             assert_eq!(poll(&api).1, R1);
         }
@@ -803,12 +859,104 @@ mod tests {
         PRESSED.store(0, Relaxed);
         // The combination on the pad: told once, by its report.
         (r[8], r[9]) = (6, 0x02);
-        on_report(0x0CE6, &mut r, &mut e, true);
+        on_report(0x0CE6, &mut r, &mut e, true, 1);
         assert_eq!(poll(&api), (TOGGLE, R1 | LEFT));
         assert_eq!(poll(&api), (0, R1 | LEFT));
         (r[8], r[9]) = (8, 0);
-        on_report(0x0CE6, &mut r, &mut e, true);
+        on_report(0x0CE6, &mut r, &mut e, true, 1);
         assert_eq!(poll(&api), (0, 0));
+        SEEN.store(0, Relaxed);
+    }
+
+    /// While the menu waits for buttons to give to a swipe, none of them reaches the game: how far
+    /// the triggers are neither.
+    #[test]
+    fn all_buttons_are_kept_while_the_menu_waits_for_one() {
+        crate::swipe::forget_fingers();
+        crate::settings::reset();
+        set(true, C);
+        keep_all(true);
+        let mut e = Edges::default();
+        let mut r = vec![0u8; 64];
+        (r[0], r[5], r[6], r[8], r[9], r[10], r[33], r[37]) = (1, 200, 180, 0x40 | 8, 0x01 | 0x04 | 0x08 | 0x20, 0x02, 0x80, 0x80);
+        let held = read_buttons(&r[8..]);
+        assert_eq!(held, B | L1 | L2 | R2 | OPTIONS | TOUCH);
+        let pressed = r.clone();
+        on_report(0x0DF2, &mut r, &mut e, true, 1);
+        assert_eq!((read_buttons(&r[8..]), r[5], r[6], HELD.load(Relaxed)), (0, 0, 0, held));
+        // It waits no more: what is still down stays back until it is let go.
+        keep_all(false);
+        set(false, C);
+        let mut r = pressed.clone();
+        on_report(0x0DF2, &mut r, &mut e, true, 1);
+        assert_eq!((read_buttons(&r[8..]), r[5]), (0, 0));
+        let mut r = vec![0u8; 64];
+        (r[0], r[8], r[33], r[37]) = (1, 8, 0x80, 0x80);
+        on_report(0x0DF2, &mut r, &mut e, true, 1);
+        let mut r = pressed.clone();
+        on_report(0x0DF2, &mut r, &mut e, true, 1);
+        assert_eq!(r, pressed, "then all of it is the game's");
+        PRESSED.store(0, Relaxed);
+        SHOWN.store(0, Relaxed);
+        SEEN.store(0, Relaxed);
+        crate::swipe::forget_fingers();
+    }
+
+    #[test]
+    fn a_swipes_buttons_are_put_in() {
+        for (id, len, at) in [(0x01u8, 64usize, 8usize), (0x31, 78, 9)] {
+            let mut empty = vec![0u8; len];
+            (empty[0], empty[at]) = (id, 8);
+            for add in [UP, DOWN, LEFT, RIGHT, A, B, X, Y, L1, R1, L3, R3, SHARE, OPTIONS, TOUCH, L2, R2, RIGHT | R1, L3 | R3, L2 | X, UP | RIGHT | A] {
+                let mut r = empty.clone();
+                put_in(&mut r, at, add);
+                assert_eq!(read_buttons(&r[at..]), add);
+                assert_eq!([r[at - 3], r[at - 2]], [add & L2, add & R2].map(|b| if b != 0 { 255 } else { 0 }), "how far they are");
+                assert!(r.iter().zip(&empty).enumerate().all(|(i, (a, b))| (at - 3..at + 3).contains(&i) || a == b));
+            }
+            // Beside what is held; up goes before down, and left before right.
+            for (held, add, both) in [(A | L1, R1, A | L1 | R1), (LEFT, UP, LEFT | UP), (DOWN, UP, UP), (RIGHT | DOWN, LEFT, LEFT | DOWN), (UP | RIGHT, RIGHT, UP | RIGHT)] {
+                let mut r = empty.clone();
+                put_in(&mut r, at, held);
+                put_in(&mut r, at, add);
+                assert_eq!(read_buttons(&r[at..]), both, "{held:#x} {add:#x}");
+            }
+        }
+    }
+
+    /// A whole swipe through the layer's reports: the finger is gone from them, the button in; the
+    /// mod's own menu sees nothing of it, the triggers see L1.
+    #[test]
+    fn a_swipe_goes_to_the_game_only() {
+        crate::swipe::forget_fingers();
+        crate::settings::reset();
+        crate::settings::read_for_tests("swipe_up = L1\r\n");
+        set(false, C);
+        PRESSED.store(0, Relaxed);
+        SHOWN.store(0, Relaxed);
+        let mut e = Edges::default();
+        let mut game = 0;
+        for t in 0..60i32 {
+            let y = 700 - t * 8;
+            let mut r = vec![0u8; 64];
+            (r[0], r[8], r[33], r[34], r[35], r[36], r[37]) = (1, 8, 1, 0xC0, 0x03 | (y << 4) as u8, (y >> 4) as u8, 0x80);
+            on_report(0x0DF2, &mut r, &mut e, true, 77);
+            assert_eq!(r[33], 0x81, "no finger there for the layer");
+            game |= read_buttons(&r[8..]);
+        }
+        assert_eq!((game, HELD.load(Relaxed), L1_HELD.load(Relaxed)), (L1, L1, true));
+        assert_eq!((PRESSED.load(Relaxed), e.last), (0, 0));
+        // Lifted: a moment later the button is up.
+        for _ in 0..40 {
+            let mut r = vec![0u8; 64];
+            (r[0], r[8], r[33], r[37]) = (1, 8, 0x81, 0x80);
+            on_report(0x0DF2, &mut r, &mut e, true, 77);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!((HELD.load(Relaxed), L1_HELD.load(Relaxed)), (0, false));
+        crate::swipe::forget_fingers();
+        crate::settings::reset();
+        SHOWN.store(0, Relaxed);
         SEEN.store(0, Relaxed);
     }
 
@@ -823,7 +971,7 @@ mod tests {
             r[at + 2] = 0;
             let before = r.clone();
             assert_eq!(read_buttons(&r[at..]), A | Y | RIGHT | DOWN | R1);
-            on_report(0x0DF2, &mut r, &mut Edges::default(), true);
+            on_report(0x0DF2, &mut r, &mut Edges::default(), true, 1);
             assert_eq!((r[at], r[at + 1]), (0x80 | 8, 0x02), "only the menu's buttons go");
             assert!(r.iter().zip(&before).enumerate().all(|(i, (a, b))| i == at || a == b));
         }
@@ -832,15 +980,15 @@ mod tests {
         r[0] = 1;
         r[8] = 0x40 | 6;
         let before = r.clone();
-        on_report(0x0CE6, &mut r, &mut Edges::default(), true);
+        on_report(0x0CE6, &mut r, &mut Edges::default(), true, 1);
         assert_eq!(r, before, "closed: the report is not touched");
         // A combination of other buttons is kept back too.
         set(false, (L1, TOUCH));
         let mut e = Edges::default();
         (r[8], r[9], r[10]) = (8, 0x01, 0);
-        on_report(0x0CE6, &mut r, &mut e, true);
+        on_report(0x0CE6, &mut r, &mut e, true, 1);
         (r[9], r[10]) = (0x01, 0x03);
-        on_report(0x0CE6, &mut r, &mut e, true);
+        on_report(0x0CE6, &mut r, &mut e, true, 1);
         assert_eq!((r[8], r[9], r[10]), (8, 0x01, 0x01));
         assert_eq!(buttons_at(0x0CE6, &[0x02; 64]), None);
         assert_eq!(buttons_at(0x0CE6, &[0x31, 0]), None);
@@ -849,7 +997,7 @@ mod tests {
         for (id, len, more) in [(0x01u8, 64usize, 0), (0x31, 78, 1)] {
             let mut r = vec![0u8; len];
             (r[0], r[42 + more], r[43 + more], r[48 + more]) = (id, 0x19, 0x20, 0x31);
-            on_report(0x0DF2, &mut r, &mut Edges::default(), true);
+            on_report(0x0DF2, &mut r, &mut Edges::default(), true, 1);
             assert_eq!((plays(5000), plays_raw()), (Some([(3, 2), (1, 1)]), 0x20_1931));
         }
     }

@@ -23,11 +23,15 @@ pub(crate) fn loading() -> bool {
     LOADING.load(Relaxed)
 }
 
-/// The K17 in hand fires now: a round within the last 250 ms, more than the gap between
-/// its rounds even when frames are slow; longer in slow motion.
+/// The weapon that fires on in this pull, by its own rounds (its hash, 0: none).
+static ON: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Whether the K17 in hand is firing now, or any other weapon that keeps firing. With a fire mode mod the
+/// title does not report this itself, and R2 would have no buzz at all. Criterion: a round within the last
+/// 250 ms, which is more than the gap between its rounds even at low frame rates; longer in slow motion.
 pub(crate) fn fires(hash: u32) -> bool {
-    hash == crate::trigger::K17
-        && unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() }.saturating_sub(FIRED_AT.load(Relaxed)) < 25_000 / u64::from(crate::pace::now().max(10))
+    (hash == crate::trigger::K17 || hash != 0 && ON.load(Relaxed) == hash)
+        && unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() }.saturating_sub(FIRED_AT.load(Relaxed)) < 25_000 / u64::from(crate::pace::gun().max(10))
 }
 const AMMO_TYPE: u64 = 0xCD94_608B_8015_2C74;
 const AMMO_BY_TYPE: u64 = 0xAA86_B93E_C62D_DFCE;
@@ -78,11 +82,22 @@ pub(crate) fn rate(hash: u32) -> Option<u8> {
     if own >> 8 == u64::from(hash) && own as u8 > 0 { Some(own as u8) } else { listed(hash) }
 }
 
+/// The weapon that has stopped although R2 is held (its hash, 0: none): another mod has it fire in
+/// bursts, or once per pull. The title takes it for firing on, and has R2 shake on.
+static STILL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub(crate) fn still(hash: u32) -> bool {
+    hash != 0 && STILL.load(Relaxed) == hash
+}
+
 /// So many gaps between rounds tell the pace; the last [`GAPS`] count.
 const ENOUGH: usize = 6;
 const GAPS: usize = 16;
-/// No gun fires twice within this (the game's ms): the flag still on sooner is the same round.
+/// No gun fires twice within this (the game's ms): the flag still on sooner is the same round. Unless
+/// it was seen off again sooner: a gun made faster by another mod fires in each of several frames.
 const LEAST: u32 = 25;
+/// No burst is longer than this many rounds.
+const BURST: u32 = 6;
 
 /// Counts the rounds of the weapon in hand. The game fires a round only on a frame, so fewer frames
 /// mean fewer rounds: in an in-game log at 32 frames per second, the Vatra fires 12 rounds per second
@@ -93,8 +108,9 @@ const LEAST: u32 = 25;
 #[derive(Default)]
 struct Meter {
     weapon: u32,
-    /// The flag a frame ago.
+    /// The flag a frame ago; and how soon after a round it was off again, in the very next frame.
     was: bool,
+    off: Option<u32>,
     /// When the last round went (the game's ms), R2 held down since.
     last: Option<u32>,
     gaps: [u32; GAPS],
@@ -105,27 +121,35 @@ struct Meter {
     /// What the gaps come to, and the pace that the buzz has.
     told: Option<f32>,
     rate: Option<u8>,
-    /// What the others came to.
-    known: Vec<(u32, u8)>,
+    /// Rounds in this pull, whether it has stopped with R2 held on, and after how many it did last.
+    rounds: u32,
+    still: bool,
+    burst: Option<u32>,
+    /// What the others came to: the pace, and the length of their bursts.
+    known: Vec<(u32, Option<u8>, Option<u32>)>,
 }
 
 impl Meter {
-    /// One frame. The rounds a second once they are known; `timer` is asked only as one goes.
+    /// One frame. The rounds a second once they are known; `timer` is asked only while it fires.
     fn step(&mut self, weapon: u32, shot: bool, held: bool, timer: impl FnOnce() -> u32) -> Option<u8> {
         if weapon != self.weapon {
             let mut known = std::mem::take(&mut self.known);
             known.retain(|k| k.0 != self.weapon);
-            known.extend(self.rate.map(|rate| (self.weapon, rate)));
-            let rate = known.iter().find(|k| k.0 == weapon).map(|k| k.1).or(listed(weapon));
-            *self = Self { weapon, rate, known, ..Self::default() };
+            known.push((self.weapon, self.rate, self.burst));
+            let (rate, burst) = known.iter().find(|k| k.0 == weapon).map_or((None, None), |k| (k.1, k.2));
+            *self = Self { weapon, rate: rate.or(listed(weapon)), burst, known, off: self.off, ..Self::default() };
         }
-        let now = (shot && held).then(timer);
-        let another = now.zip(self.last).is_some_and(|(now, last)| now.wrapping_sub(last) >= LEAST);
-        let round = shot && (!self.was || another);
+        let now = (held && (shot || self.rounds > 0 && !self.still)).then(timer);
+        let since = now.zip(self.last).map(|(now, last)| now.wrapping_sub(last));
+        let round = shot && (!self.was || since.is_some_and(|since| since >= self.off.unwrap_or(LEAST)));
         self.was = shot;
         self.since += 1;
+        if let Some(since) = since.filter(|_| !shot && self.since == 1) {
+            self.off = Some(since.min(self.off.unwrap_or(LEAST)));
+        }
+        self.stops(round, since);
         if !held {
-            self.last = None;
+            (self.last, self.rounds) = (None, 0);
             // The gaps are whole frames, so what they come to is never quite steady. The buzz
             // changes between two bursts only, and then not for a trifle.
             if let Some(told) = self.told.filter(|told| self.rate.is_some_and(|was| (told - f32::from(was)).abs() > 0.8)) {
@@ -133,7 +157,7 @@ impl Meter {
             }
         } else if let Some(at) = now.filter(|_| round) {
             // A longer one is a pause: the magazine was empty.
-            if let Some(gap) = self.last.map(|last| at.wrapping_sub(last)).filter(|gap| (20..=450).contains(gap)) {
+            if let Some(gap) = self.last.map(|last| at.wrapping_sub(last)).filter(|gap| (3..=450).contains(gap)) {
                 self.gaps[self.n % GAPS] = gap;
                 self.frames[self.n % GAPS] = self.since;
                 self.n += 1;
@@ -155,6 +179,29 @@ impl Meter {
         self.rate
     }
 
+    /// Whether the gun has stopped with R2 held on; `since`: the ms since its last round. The first time
+    /// that shows by a second round that does not come, and then the burst is as long as the one before.
+    fn stops(&mut self, round: bool, since: Option<u32>) {
+        if round {
+            (self.rounds, self.still) = (self.rounds + 1, false);
+            // It goes on where it stopped before.
+            self.burst = self.burst.filter(|&n| self.rounds <= n);
+        } else if let Some(since) = since.filter(|_| self.rounds > 0 && !self.still) {
+            let gap = 1000 / u32::from(self.rate.unwrap_or(10).max(1));
+            let over = since > 2 * gap && self.since >= 3;
+            // Well before the buzz comes round again.
+            self.still = over || self.burst == Some(self.rounds) && 5 * since >= 2 * gap;
+            if over && self.rounds <= BURST {
+                self.burst = Some(self.rounds);
+            }
+        }
+    }
+
+    /// It fires on: the second round of this pull has come, and it has not stopped.
+    fn on(&self) -> bool {
+        self.rounds >= 2 && !self.still
+    }
+
     /// Frames from one round to the next.
     fn apart(&self) -> f32 {
         let n = self.n.min(GAPS);
@@ -162,22 +209,59 @@ impl Meter {
     }
 }
 
+/// The gun's own time (ms): the game's, or where the gun is faster than that, a part of the frames'.
+#[derive(Default)]
+struct Clock {
+    now: f64,
+    /// The game's time and that of the frames, as last read (ms).
+    last: Option<[u32; 2]>,
+}
+
+impl Clock {
+    /// `ahead`: the gun's pace in percent, where it is faster than the game.
+    fn step(&mut self, times: [u32; 2], ahead: Option<u8>) -> u32 {
+        let was = self.last.replace(times).unwrap_or(times);
+        let [game, frames] = [0, 1].map(|i| f64::from(times[i].wrapping_sub(was[i]).min(1000)));
+        self.now += ahead.map_or(game, |pace| frames * f64::from(pace) / 100.0);
+        self.now as u64 as u32
+    }
+}
+
 /// The rounds of an automatic weapon, counted; `shot`: one goes this frame.
 fn count(api: &Api, weapon: u32, shot: bool) {
-    static METER: Mutex<(Option<Meter>, u32)> = Mutex::new((None, 0));
+    static METER: Mutex<(Option<Meter>, u32, Option<Clock>)> = Mutex::new((None, 0, None));
     let mut held = METER.lock().unwrap_or_else(|e| e.into_inner());
-    let (meter, lines) = &mut *held;
+    let (meter, lines, clock) = &mut *held;
+    let times = [crate::pace::TIMER, crate::pace::UNSCALED].map(|id| api.ask(id, &[])[0] as u32);
+    let now = clock.get_or_insert_default().step(times, crate::pace::ahead().then(crate::pace::gun));
     let meter = meter.get_or_insert_default();
-    let (gun, was) = (meter.weapon, meter.rate);
-    // Who drives shoots with the bumpers: R2 is the gas then.
-    let held = crate::pad::for_triggers().1[1] >= 40 && !crate::title::driving();
-    let rate = meter.step(weapon, shot, held, || api.ask(crate::pace::TIMER, &[])[0] as u32);
+    let (gun, was, burst) = (meter.weapon, meter.rate, meter.burst);
+    // Who drives shoots with the bumpers: R2 is the gas then. An empty magazine is no burst's end.
+    let held = crate::pad::for_triggers().1[1] >= 40 && !crate::title::driving() && !loading();
+    let rate = meter.step(weapon, shot, held, || now);
     RATE.store(u64::from(weapon) << 8 | u64::from(rate.unwrap_or(0)), Relaxed);
+    if meter.still {
+        FIRED_AT.store(0, Relaxed);
+    }
+    // Let go, and the title has seen it: the next pull shakes from its start.
+    meter.still &= held || crate::title::fires_on();
+    STILL.store(if meter.still { weapon } else { 0 }, Relaxed);
+    let on = held && meter.on();
+    if ON.swap(if on { weapon } else { 0 }, Relaxed) == 0 && on && *lines < 100 {
+        *lines += 1;
+        tracing::info!("weapon: {weapon:#010x} fires on; by the title R2 shakes: {}", crate::title::fires_on());
+    }
     if let Some(rate) = rate.filter(|_| gun == weapon && was != rate)
         && *lines < 100
     {
         *lines += 1;
         tracing::info!("weapon: {weapon:#010x} fires {rate} rounds a second, one every {:.1} frames{}", meter.apart(), was.map_or(String::new(), |r| format!(" (before: {r})")));
+    }
+    if let Some(rounds) = meter.burst.filter(|_| gun == weapon && burst != meter.burst)
+        && *lines < 100
+    {
+        *lines += 1;
+        tracing::info!("weapon: {weapon:#010x} stops after {rounds} with R2 held: no buzz after that");
     }
 }
 
@@ -195,7 +279,7 @@ pub(crate) fn poll(api: &Api, weapon: u32, gun: bool) {
         static SHOTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let [a, b] = api.ask(PLAYER_PED_ID, &[]);
         let shooting = (a != 0 || b != 0) && api.ask(IS_PED_SHOOTING, &[a, b])[0] & 0xFF != 0;
-        if automatic && api.has(crate::pace::TIMER) {
+        if automatic && api.has(crate::pace::TIMER) && api.has(crate::pace::UNSCALED) {
             count(api, weapon, shooting);
         }
         if shooting && !speargun {
@@ -278,14 +362,20 @@ mod tests {
         // Any gun at any frame rate, also where a round goes in each of several frames in a row;
         // and where the flag stays on for longer than its frame, if there are enough of those.
         for fps in [12.0, 15.0, 18.0, 20.0, 22.0, 25.0, 28.0, 32.0, 45.0, 60.0, 90.0, 144.0, 240.0] {
-            for gap in [53.0, 59.0, 63.2, 65.0, 75.0, 85.7, 95.0, 100.0, 120.0, 250.0] {
+            // The first ones are guns made up to three times as fast.
+            for gap in [21.0, 25.0, 33.0, 42.0, 53.0, 59.0, 63.2, 65.0, 75.0, 85.7, 95.0, 100.0, 120.0, 250.0] {
                 for (even, long) in [(false, false), (true, false), (false, true), (true, true)] {
-                    if long && fps < 45.0 {
+                    if long && (fps < 45.0 || gap < 50.0) {
                         continue;
                     }
-                    let (real, said, _) = gun(&mut Meter::default(), 1, gap, 1000.0 / fps, 1.0, 40, 0, even, long);
+                    let mut meter = Meter::default();
+                    if gap < 50.0 {
+                        // It was slower at first, as any gun is.
+                        gun(&mut meter, 1, 65.0, 1000.0 / fps, 1.0, 20, 0, even, long);
+                    }
+                    let (real, said, _) = gun(&mut meter, 1, gap, 1000.0 / fps, 1.0, 40, 0, even, long);
                     let said = f64::from(said.expect("told"));
-                    assert!((said - real).abs() < 1.6, "{fps} fps, a round each {gap} ms, even {even}, long {long}: {said} for {real:.1}");
+                    assert!((said - real).abs() < real.max(20.0) / 12.5, "{fps} fps, a round each {gap} ms, even {even}, long {long}: {said} for {real:.1}");
                 }
             }
         }
@@ -346,6 +436,102 @@ mod tests {
         }
         for i in 0..60u32 {
             assert_eq!(meter.step(1, i % 2 == 0, true, || i * 300), None);
+        }
+    }
+
+    /// The gun's own time follows game time, and frame time where it runs faster. Tested with the frame duration
+    /// from an in-game log, 40 ms per frame.
+    #[test]
+    fn the_guns_time_is_its_own() {
+        let mut clock = Clock::default();
+        let mut times = [5000, u32::MAX - 100];
+        let mut go = |game: u32, frame: u32, ahead: Option<u8>| {
+            times = [times[0] + game, times[1].wrapping_add(frame)];
+            clock.step(times, ahead)
+        };
+        assert_eq!(go(0, 0, None), 0);
+        assert_eq!((0..25).map(|_| go(40, 40, None)).last(), Some(1000));
+        // The character's slow motion, first not known as such.
+        assert_eq!((0..5).map(|_| go(6, 40, None)).last(), Some(1030));
+        assert_eq!((0..25).map(|_| go(6, 40, Some(36))).last(), Some(1390));
+        // A long pause does not count towards the gun's time.
+        assert_eq!(go(90_000, 90_000, None), 2390);
+    }
+
+    /// R2 pulled `pulls` times and held on for a while each time; another mod lets `burst` rounds go
+    /// per pull (`None`: as many as come). How long after the last round of each pull the gun was
+    /// seen to have stopped (ms), and how often it was while it still fired.
+    fn pulls(meter: &mut Meter, gap: f64, fps: f64, burst: Option<u32>, pulls: u32) -> (Vec<f64>, usize) {
+        let (mut now, mut n, mut stopped, mut wrong) = (1000.0, pulls * 7919 + fps as u32, Vec::new(), 0);
+        for _ in 0..pulls {
+            let (from, mut last, mut gone, mut seen) = (now, -1e9, 0, None);
+            while now - from < 1500.0 {
+                n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                now += 1000.0 / fps * (0.9 + f64::from(n >> 16 & 0xFF) / 1275.0);
+                let shot = now - last >= gap && burst.is_none_or(|b| gone < b);
+                if shot {
+                    // It was seen as stopped, and here is another round.
+                    wrong += usize::from(seen.take().is_some());
+                    (last, gone) = (now - (now - last - gap).min(1000.0 / fps), gone + 1);
+                }
+                let fired = if shot { now } else { last };
+                meter.step(1, shot, true, || now as u32);
+                if meter.still && seen.is_none() {
+                    seen = Some(now - fired);
+                }
+            }
+            stopped.extend(seen);
+            for _ in 0..5 {
+                now += 1000.0 / fps;
+                meter.step(1, false, false, || unreachable!());
+            }
+        }
+        (stopped, wrong)
+    }
+
+    /// SELECTOR's bursts and single rounds: R2 shakes no longer than the gun fires. That it stops is
+    /// seen late only in the first pull; in the next ones before the buzz would come round again.
+    #[test]
+    fn it_is_seen_that_a_gun_has_stopped() {
+        for fps in [20.0, 25.0, 30.0, 45.0, 60.0, 90.0, 144.0, 240.0] {
+            for gap in [42.0, 53.0, 63.2, 75.0, 100.0, 120.0] {
+                let mut meter = Meter { weapon: 1, rate: Some((1000.0 / gap) as u8), ..Meter::default() };
+                // As the gun is made: it never stops.
+                assert_eq!(pulls(&mut meter, gap, fps, None, 6), (vec![], 0), "{gap} ms at {fps} fps");
+                for burst in [3, 1, 2, 5] {
+                    let frame = 1250.0 / fps;
+                    let (late, wrong) = pulls(&mut meter, gap, fps, Some(burst), 6);
+                    assert!(late.len() == 6 && wrong <= 1, "{burst} of {gap} ms at {fps} fps: {late:?}, {wrong}");
+                    assert!(late[0] <= (2.4 * gap).max(2.0 * frame) + 2.0 * frame, "{burst} of {gap} ms at {fps} fps: {late:?}");
+                    assert!(late[1..].iter().all(|l| *l <= 0.5 * gap + 2.0 * frame), "{burst} of {gap} ms at {fps} fps: {late:?}");
+                }
+                // Switched back: once it looks as if it had stopped, then no more.
+                assert!(pulls(&mut meter, gap, fps, None, 6).1 <= 1);
+            }
+        }
+    }
+
+    /// R2 shakes by the rounds themselves: from the second on, and never for a single one.
+    #[test]
+    fn a_gun_fires_on_by_its_own_rounds() {
+        for (fps, gap) in [(28.0f32, 55u32), (60.0, 63), (144.0, 100)] {
+            for (mode, some) in [(None, true), (Some(3), true), (Some(1), false)] {
+                let mut meter = Meter::default();
+                let (mut on, mut fired, mut next) = (0, 0, 0);
+                for frame in 0..(2.0 * fps) as u32 {
+                    let now = 1000 + (frame as f32 * 1000.0 / fps) as u32;
+                    let shot = now >= 1000 + next && mode.is_none_or(|n| fired < n);
+                    if shot {
+                        (fired, next) = (fired + 1, now - 1000 + gap);
+                    }
+                    meter.step(7, shot, true, || now);
+                    on += u32::from(meter.on());
+                }
+                assert_eq!(on > 0, some, "{fps} {gap} {mode:?}");
+                assert!(mode.is_some() || on as f32 > 1.8 * fps, "{fps} {gap}: {on}");
+                meter.step(7, false, false, || 9000);
+                assert!(!meter.on(), "let go");
+            }
         }
     }
 

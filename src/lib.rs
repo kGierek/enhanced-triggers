@@ -6,27 +6,37 @@
 
 mod abs;
 mod ammo;
+mod berserk;
 mod case;
 mod chute;
 mod cost;
+mod cover;
 mod feel;
+mod fire;
 mod fishing;
+mod ground;
 mod gym;
 mod hands;
+mod haptics;
 mod hits;
 mod inputs;
 mod lang;
 mod light;
 mod loader;
+mod love;
 mod menu;
 mod out;
 mod models;
 mod pace;
 mod pad;
+mod rain;
 mod ride;
 mod settings;
+mod steps;
+mod swipe;
 mod telemetry;
 mod title;
+mod top;
 mod trigger;
 mod unload;
 mod update;
@@ -90,10 +100,12 @@ pub(crate) enum Problem {
 
 /// When the script last ran (ms; 0: not yet). The pause menu, the map in it, holds scripts.
 static RAN: AtomicU64 = AtomicU64::new(0);
+/// After this long without a frame of the script (ms) the game is paused.
+const PAUSE: u64 = 400;
 
 fn paused() -> bool {
     let ran = RAN.load(Relaxed);
-    ran != 0 && unsafe { GetTickCount64() }.wrapping_sub(ran) > 400
+    ran != 0 && unsafe { GetTickCount64() }.wrapping_sub(ran) > PAUSE
 }
 
 /// What the triggers are to go by now.
@@ -186,6 +198,7 @@ fn start(api: &vh::Api) {
             tracing::info!("reloaded: a new copy goes on with this log");
         }
         settings::load(dir.join(format!("{NAME}.ini")));
+        fire::lives_in(&dir);
     }
     let v = api.hook_version();
     tracing::info!("{NAME} {} on ViceHook {}.{}.{}", env!("CARGO_PKG_VERSION"), v >> 16 & 255, v >> 8 & 255, v & 255);
@@ -261,9 +274,13 @@ unsafe extern "C" fn script() {
             chute::poll(api, title::driving());
             if RUNS.load(Relaxed) {
                 hands::poll(api, weapon, title::driving());
+                haptics::poll();
+                rain::poll(api);
+                steps::poll(api, title::driving());
             }
             watch::poll(api);
             hits::poll(api);
+            swipe::poll(api);
             update::poll(api);
         }
         api.wait();

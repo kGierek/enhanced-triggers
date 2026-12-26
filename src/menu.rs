@@ -8,8 +8,10 @@ use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, GetForegroundWindow, GetWindowThreadProcessId};
 
+use crate::berserk::{self, Line};
 use crate::lang::{self, tr};
 use crate::settings::{self, CHOICES, Mark};
+use crate::swipe::Act;
 use crate::vh::Api;
 use crate::Problem;
 use crate::{inputs, pad, settings as s};
@@ -22,7 +24,7 @@ const ON_AGAIN: &str = "On again: {}";
 const NEEDS: &str = "Does nothing until this is on: {}";
 /// The same where one has to be set to something, by what that is.
 const NEEDS_AS: &str = "Does nothing until a row above is set to: {}";
-/// Of the light bar's order, as it is to be saved: the places that have the same effect.
+/// Of an order, as it is to be saved: the places that have the same.
 const TWICE: &str = "Not saved, the same effect: {}. Missing: {}. Enter or X again: put in what is missing.";
 const PUT_IN: &str = "Saved. What was missing is in: {}";
 const SAVED: &str = "Saved.";
@@ -31,6 +33,10 @@ const NOT_YET: &str = "Not saved yet.";
 const MISSING: &str = "Not saved yet. Missing: {}";
 /// Under the help of a choice marked as changed, while it is looked at.
 const NEW_DEFAULT: &str = "New default: {}";
+/// While a swipe waits for what it is to press.
+const PRESS_IT: &str = "Now press a button, several together, or a key. In {} s it stays as it was.";
+/// Under the help of a swipe whose buttons cannot be pressed with this launcher.
+const NOT_PRESSED: &str = "Your launcher reads the controller where this mod cannot press buttons.";
 
 const VK_BACK: u32 = 0x08;
 const VK_RETURN: u32 = 0x0D;
@@ -46,6 +52,8 @@ enum Page {
     /// One of [`PARTS`].
     Part(usize),
     Menu,
+    /// The options of the mod Berserk, as it lists them; there while it does.
+    Berserk,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -55,6 +63,8 @@ enum Row {
     Pad,
     Open(Page),
     Reset,
+    /// A line of Berserk's list.
+    Its(usize),
 }
 
 impl Page {
@@ -65,7 +75,8 @@ impl Page {
             Page::Part(17..=19) => Page::Part(1),
             Page::Part(23 | 24) => Page::Part(7),
             Page::Part(25) => Page::Part(24),
-            Page::Part(26) => Page::Main,
+            Page::Part(26..=28) => Page::Main,
+            Page::Part(29) => Page::Part(28),
             Page::Part(20..) => Page::Part(2),
             _ => Page::Main,
         }
@@ -74,11 +85,12 @@ impl Page {
 
 /// The main page: one choice that applies to everything, then the other pages. The light bar page comes
 /// directly after the weapons page, where it is visible without scrolling.
-const MAIN_ROWS: [Row; 11] =
-    [Row::Choice(s::STYLE), Row::Open(Page::Part(0)), Row::Open(Page::Part(7)), Row::Open(Page::Part(1)), Row::Open(Page::Part(2)), Row::Open(Page::Part(3)), Row::Open(Page::Part(4)), Row::Open(Page::Part(5)), Row::Open(Page::Part(6)), Row::Open(Page::Part(26)), Row::Open(Page::Menu)];
+const MAIN_ROWS: [Row; 13] =
+    [Row::Choice(s::STYLE), Row::Open(Page::Part(0)), Row::Open(Page::Part(7)), Row::Open(Page::Part(1)), Row::Open(Page::Part(2)), Row::Open(Page::Part(3)), Row::Open(Page::Part(4)), Row::Open(Page::Part(5)), Row::Open(Page::Part(6)), Row::Open(Page::Part(26)), Row::Open(Page::Part(27)), Row::Open(Page::Part(28)), Row::Open(Page::Menu)];
 /// A page each, by its name.
-const PARTS: [(&str, &[Row]); 27] = [
+const PARTS: [(&str, &[Row]); 30] = [
     ("Weapons", &[
+        Row::Choice(s::GUNS),
         Row::Choice(s::WEAPON_STRENGTH),
         Row::Choice(s::PULL),
         Row::Choice(s::FIRE),
@@ -89,16 +101,17 @@ const PARTS: [(&str, &[Row]); 27] = [
         Row::Choice(s::WHEEL),
     ]),
     // Three separate pages each: the gas, the brake, and the remaining options.
-    ("Cars", &[Row::Choice(s::CAR_STRENGTH), Row::Open(Page::Part(17)), Row::Open(Page::Part(18)), Row::Open(Page::Part(19))]),
+    ("Cars", &[Row::Choice(s::CARS), Row::Choice(s::CAR_STRENGTH), Row::Open(Page::Part(17)), Row::Open(Page::Part(18)), Row::Open(Page::Part(19))]),
     ("Motorcycles and bicycles", &[
+        Row::Choice(s::BIKES),
         Row::Choice(s::BIKE_STRENGTH),
         Row::Open(Page::Part(20)),
         Row::Open(Page::Part(21)),
         Row::Open(Page::Part(22)),
         Row::Choice(s::PEDALS),
     ]),
-    ("Boats", &[Row::Choice(s::BOAT_GAS), Row::Choice(s::BOAT_ENGINE), Row::Choice(s::KAYAK), Row::Choice(s::INFLATABLE)]),
-    ("Planes, helicopters, parachute", &[Row::Choice(s::AIR_START), Row::Choice(s::LEVERS), Row::Choice(s::PLANE_ENGINE), Row::Choice(s::HELI_UP), Row::Choice(s::HELI_DOWN), Row::Choice(s::CHUTE), Row::Choice(s::CHUTE_JOLT)]),
+    ("Boats", &[Row::Choice(s::BOATS), Row::Choice(s::BOAT_GAS), Row::Choice(s::BOAT_ENGINE), Row::Choice(s::KAYAK), Row::Choice(s::INFLATABLE)]),
+    ("Planes, helicopters, parachute", &[Row::Choice(s::AIRCRAFT), Row::Choice(s::AIR_START), Row::Choice(s::LEVERS), Row::Choice(s::PLANE_ENGINE), Row::Choice(s::HELI_UP), Row::Choice(s::HELI_DOWN), Row::Choice(s::CHUTE), Row::Choice(s::CHUTE_JOLT)]),
     ("Gym", &[Row::Choice(s::GYM_STRENGTH), Row::Choice(s::GYM), Row::Choice(s::GYM_BUZZ), Row::Choice(s::GYM_HIT), Row::Choice(s::GYM_LEGS), Row::Choice(s::KETTLEBELL)]),
     ("Fishing", &[Row::Choice(s::ROD), Row::Choice(s::BITE), Row::Choice(s::LINE_CUT)]),
     ("Light bar", &[
@@ -119,8 +132,8 @@ const PARTS: [(&str, &[Row]); 27] = [
     ]),
     // The light bar's pages (see [`Page::up`]).
     ("Full gas or brake", &[Row::Choice(s::PEDAL_LIGHT), Row::Choice(s::LIGHT_GAS), Row::Choice(s::LIGHT_BRAKE)]),
-    ("Engine speed", &[Row::Choice(s::RPM_LIGHT), Row::Choice(s::SHIFT_BLINK), Row::Choice(s::LIGHT_SHIFT), Row::Choice(s::LIGHT_LOW), Row::Choice(s::LOW_LEVEL), Row::Choice(s::LIGHT_MIDDLE), Row::Choice(s::LIGHT_HIGH)]),
-    ("Police chase", &[Row::Choice(s::POLICE_LIGHT), Row::Choice(s::SIREN), Row::Choice(s::POLICE_FIRST), Row::Choice(s::POLICE_SECOND), Row::Choice(s::STARS)]),
+    ("Engine speed", &[Row::Choice(s::RPM_LIGHT), Row::Choice(s::RPM_LEVEL), Row::Choice(s::SHIFT_BLINK), Row::Choice(s::LIGHT_SHIFT), Row::Choice(s::LIGHT_LOW), Row::Choice(s::LOW_LEVEL), Row::Choice(s::LIGHT_MIDDLE), Row::Choice(s::LIGHT_HIGH)]),
+    ("Police chase", &[Row::Choice(s::POLICE_LIGHT), Row::Choice(s::SIREN), Row::Choice(s::POLICE_FIRST), Row::Choice(s::POLICE_SECOND), Row::Choice(s::POLICE_LEVEL), Row::Choice(s::STARS)]),
     ("Health", &[Row::Choice(s::WEAK_LIGHT), Row::Choice(s::WEAK_COLOUR), Row::Choice(s::HEALED), Row::Choice(s::ADRENALINE), Row::Choice(s::JOINT), Row::Choice(s::COCAINE), Row::Choice(s::DEATH)]),
     ("Flashlight", &[Row::Choice(s::TORCH_LIGHT), Row::Choice(s::TORCH_COLOUR)]),
     ("Priority", &[Row::Choice(s::PLACE_1), Row::Choice(s::PLACE_2), Row::Choice(s::PLACE_3), Row::Choice(s::PLACE_4), Row::Choice(s::PLACE_5), Row::Choice(s::PLACE_6), Row::Choice(s::PLACE_7), Row::Choice(s::PLACE_8), Row::Choice(s::PLACE_9), Row::Choice(s::PLACE_10), Row::Choice(s::PLACE_11), Row::Choice(s::PLACE_12), Row::Choice(s::PLACE_13)]),
@@ -157,7 +170,7 @@ const PARTS: [(&str, &[Row]); 27] = [
     ("Brake", &[Row::Choice(s::BIKE_BRAKE), Row::Choice(s::BIKE_BRAKE_FROM), Row::Choice(s::BIKE_ABS)]),
     ("Engine and gears", &[Row::Choice(s::START_BIKE), Row::Choice(s::BIKE_GEAR_SHIFT), Row::Choice(s::BIKE_GEAR_BRAKE), Row::Choice(s::BIKE_REV_LIMIT)]),
     ("Character switch", &[Row::Choice(s::JASON), Row::Choice(s::LUCIA), Row::Choice(s::STAYS)]),
-    ("Flashes", &[Row::Choice(s::DOWNED), Row::Choice(s::KILLED), Row::Choice(s::LOVE_DOWN), Row::Choice(s::LOVE_UP), Row::Open(Page::Part(25)), Row::Choice(s::FLASH_LEVEL)]),
+    ("Flashes", &[Row::Choice(s::DOWNED), Row::Choice(s::KILLED), Row::Choice(s::LOVE_DOWN), Row::Choice(s::LOVE_UP), Row::Choice(s::LOVE_LEVEL), Row::Open(Page::Part(25)), Row::Choice(s::FLASH_LEVEL)]),
     ("Criminal profile", &[
         Row::Choice(s::UP_DOWN),
         Row::Choice(s::EACH_PROFILE),
@@ -169,7 +182,43 @@ const PARTS: [(&str, &[Row]); 27] = [
         Row::Choice(s::PSYCHO),
         Row::Choice(s::IRREDEEMABLE),
     ]),
-    ("Hold hands", &[Row::Choice(s::HANDS), Row::Choice(s::HANDS_BEAT)]),
+    ("Hold hands", &[Row::Choice(s::HANDS), Row::Choice(s::HANDS_BEAT), Row::Choice(s::HANDS_LIGHT), Row::Choice(s::HANDS_LEVEL)]),
+    ("Touchpad", &[Row::Choice(s::SWIPE_UP), Row::Choice(s::SWIPE_DOWN), Row::Choice(s::SWIPE_LEFT), Row::Choice(s::SWIPE_RIGHT), Row::Choice(s::SWIPE_FAR)]),
+    ("Haptic feedback", &[
+        Row::Choice(s::HAPTICS),
+        Row::Choice(s::HAPTICS_STRENGTH),
+        Row::Choice(s::HAPTICS_FEEL),
+        Row::Choice(s::HAPTICS_PRIORITY),
+        Row::Open(Page::Part(29)),
+        Row::Choice(s::HAPTICS_FOOTSTEPS),
+        Row::Choice(s::HAPTICS_JOG),
+        Row::Choice(s::HAPTICS_SPRINT),
+        Row::Choice(s::HAPTICS_CRUNCH),
+        Row::Choice(s::HAPTICS_JUMPS),
+        Row::Choice(s::HAPTICS_STEPS),
+        Row::Choice(s::HAPTICS_FALLS),
+        Row::Choice(s::HAPTICS_FIGHTS),
+        Row::Choice(s::HAPTICS_SHOTS),
+        Row::Choice(s::HAPTICS_HANDLING),
+        Row::Choice(s::HAPTICS_EXPLOSIONS),
+        Row::Choice(s::HAPTICS_ENGINES),
+        Row::Choice(s::HAPTICS_ROAD),
+        Row::Choice(s::HAPTICS_CRASHES),
+        Row::Choice(s::HAPTICS_DOORS),
+        Row::Choice(s::HAPTICS_WATER),
+        Row::Choice(s::HAPTICS_RAIN),
+        Row::Choice(s::HAPTICS_CLOSED),
+        Row::Choice(s::HAPTICS_OPEN),
+        Row::Choice(s::HAPTICS_SNOW),
+        Row::Choice(s::HAPTICS_WEATHER),
+        Row::Choice(s::HAPTICS_PARACHUTE),
+        Row::Choice(s::HAPTICS_HANDS),
+        Row::Choice(s::HAPTICS_PHONE),
+        Row::Choice(s::HAPTICS_MENUS),
+        Row::Choice(s::HAPTICS_OTHER),
+        Row::Choice(s::HAPTICS_RUMBLE),
+    ]),
+    ("Haptic priority", &[Row::Choice(s::FELT_1), Row::Choice(s::FELT_2), Row::Choice(s::FELT_3), Row::Choice(s::FELT_4), Row::Choice(s::FELT_5), Row::Choice(s::FELT_6), Row::Choice(s::FELT_7), Row::Choice(s::FELT_8), Row::Choice(s::FELT_9)]),
 ];
 const MENU_ROWS: [Row; 9] = [
     Row::Choice(s::LANGUAGE),
@@ -183,6 +232,11 @@ const MENU_ROWS: [Row; 9] = [
     Row::Reset,
 ];
 
+/// The last one of the main page, while that mod is there.
+const ITS_ROW: Row = Row::Open(Page::Berserk);
+/// Its list is asked for again so often while it is looked at: its keys and its ini change it too.
+const AGAIN: Duration = Duration::from_millis(500);
+
 const ROW: f32 = 0.030;
 /// A row's mark (new, changed): its size beside the row's, and the room before it,
 /// in the row's text size.
@@ -194,6 +248,8 @@ const MARK_LEAST: f32 = 0.0115;
 const READ: Duration = Duration::from_millis(1000);
 /// Delay between a change and saving it, since the menu may stay open while the player is driving.
 const KEPT: Duration = Duration::from_millis(2000);
+/// So long without a press, and a swipe stays as it was.
+const WAITS: Duration = Duration::from_millis(5000);
 /// Rows on screen at once; a longer list scrolls.
 const VISIBLE: usize = 8;
 /// Under the rows: a line that says there are more of them.
@@ -211,6 +267,19 @@ enum Do {
     Back,
     Default,
     Toggle,
+}
+
+/// A swipe waiting for the input to assign: one or several pad buttons pressed together, or a key.
+#[derive(Clone, Copy)]
+struct Listen {
+    /// The choice it is for.
+    i: usize,
+    since: Instant,
+    /// The press that began it is over.
+    ready: bool,
+    /// The buttons that were down together, and those that came last.
+    held: u32,
+    last: u32,
 }
 
 struct Menu {
@@ -232,8 +301,9 @@ struct Menu {
     lent: Option<(usize, settings::Off)>,
     /// Reset was pressed once: the next press does it.
     sure: bool,
-    /// The light bar's order as it is shown on its page and not saved yet; None: as it is.
+    /// The light bar's or the haptics' order as it is shown on its page and not saved yet; None: as it is.
     draft: Option<settings::Order>,
+    listen: Option<Listen>,
     /// A pad direction held: since when it repeats.
     repeat: Option<(u32, Instant)>,
     /// An arrow key held, as `repeat`; None once ViceHook tells its repeats itself.
@@ -246,6 +316,12 @@ struct Menu {
     /// Pages opened since the game started (the menu settings last): no mark on
     /// the main page any more.
     opened: [bool; PARTS.len() + 1],
+    /// Berserk's list and when it was asked for; whether its page is to be opened; what is to be chosen there. That mod is
+    /// asked in [`frame`] only.
+    its: Vec<Line>,
+    its_at: Option<Instant>,
+    its_wanted: bool,
+    its_asks: Vec<(String, String)>,
 }
 
 static MENU: Mutex<Menu> = Mutex::new(CLOSED);
@@ -263,11 +339,16 @@ const CLOSED: Menu = Menu {
     lent: None,
     sure: false,
     draft: None,
+    listen: None,
     repeat: None,
     key_repeat: None,
     on: None,
     noted: [false; CHOICES.len()],
     opened: [false; PARTS.len() + 1],
+    its: Vec::new(),
+    its_at: None,
+    its_wanted: false,
+    its_asks: Vec::new(),
 };
 
 /// Those of a page that are not folded away under their switch.
@@ -278,9 +359,10 @@ fn shown_rows(of: &'static [Row]) -> impl Iterator<Item = Row> {
 impl Menu {
     fn rows(&self) -> Vec<Row> {
         match self.page {
-            Page::Main => MAIN_ROWS.to_vec(),
+            Page::Main => MAIN_ROWS.into_iter().chain(crate::fire::lends().map(|_| ITS_ROW)).collect(),
             Page::Part(i) => shown_rows(PARTS[i].1).collect(),
             Page::Menu => MENU_ROWS.to_vec(),
+            Page::Berserk => (0..self.its.len()).map(Row::Its).collect(),
         }
     }
 
@@ -293,21 +375,53 @@ impl Menu {
         match page {
             Page::Part(i) => self.opened[i] = true,
             Page::Menu => self.opened[PARTS.len()] = true,
-            Page::Main => {}
+            Page::Main | Page::Berserk => {}
         }
         self.top = 0;
         // Still held from opening it: not a press on the new page's first row.
         (self.repeat, self.key_repeat) = (None, None);
         self.sel = match page {
             Page::Main => self.main_sel,
+            Page::Berserk => self.its.iter().position(|l| l.name().is_some()).unwrap_or(0),
             // Back on a page of pages: where it was left.
             _ => self.rows().iter().position(|&r| r == Row::Open(from)).unwrap_or(0),
         };
     }
 
+    /// Berserk page: applies the selections and refreshes the list. If absent or empty, returns to the main page.
+    fn its(&mut self, now: Instant) {
+        let asks = std::mem::take(&mut self.its_asks);
+        let chose = !asks.is_empty();
+        for (name, value) in asks {
+            let took = berserk::choose(&name, &value);
+            tracing::info!("berserk: {name} = {value}{}", if took { "" } else { ", which it does not take" });
+        }
+        let wanted = std::mem::take(&mut self.its_wanted) && self.open;
+        let here = self.open && self.page == Page::Berserk;
+        if !wanted && !(here && (chose || self.its_at.is_none_or(|at| now.saturating_duration_since(at) >= AGAIN))) {
+            return;
+        }
+        // One option may appear or disappear with another one: the selection stays on the current option.
+        let on = if here { self.its.get(self.sel).and_then(Line::name).map(str::to_owned) } else { None };
+        (self.its, self.its_at) = (berserk::list().unwrap_or_default(), Some(now));
+        if wanted {
+            tracing::info!("berserk: its page, {} lines", self.its.len());
+        }
+        match (self.its.is_empty(), here) {
+            (true, true) => self.go(Page::Main),
+            (true, false) => {}
+            (false, false) => self.go(Page::Berserk),
+            (false, true) => {
+                let of = |is: &dyn Fn(&Line) -> bool| self.its.iter().position(is);
+                self.sel = of(&|l| on.is_some() && l.name() == on.as_deref()).or_else(|| of(&|l| l.name().is_some())).unwrap_or(0);
+            }
+        }
+    }
+
     fn close(&mut self) {
         self.open = false;
         self.draft = None;
+        self.listen = None;
         (self.repeat, self.key_repeat) = (None, None);
         self.land(Instant::now());
         if std::mem::take(&mut self.dirty) {
@@ -339,15 +453,19 @@ impl Menu {
             return;
         }
         if let (Do::Left | Do::Right | Do::Ok | Do::Default, Row::Choice(i)) = (what, rows[self.sel])
-            && let Some(n) = settings::place(i)
+            && let Some(place) = settings::place(i)
         {
-            self.order(n, i, what, told);
+            self.order(place, i, what, told);
             self.touched();
             return;
         }
         match what {
-            Do::Up => self.sel = (self.sel + rows.len() - 1) % rows.len(),
-            Do::Down => self.sel = (self.sel + 1) % rows.len(),
+            Do::Up | Do::Down => {
+                let by = if what == Do::Up { rows.len() - 1 } else { 1 };
+                // Past the headings.
+                let next = (1..=rows.len()).map(|n| (self.sel + n * by) % rows.len()).find(|&i| !self.heads(rows[i]));
+                self.sel = next.unwrap_or(self.sel);
+            }
             Do::Back if self.page == Page::Main => self.close(),
             Do::Back => self.go(self.page.up()),
             Do::Default => {
@@ -368,6 +486,11 @@ impl Menu {
                 self.touched();
             }
             Do::Left | Do::Right | Do::Ok => match rows[self.sel] {
+                Row::Choice(i) if what == Do::Ok && settings::swipe_of(i).is_some() => {
+                    self.listen = Some(Listen { i, since: Instant::now(), ready: false, held: 0, last: 0 });
+                    (self.repeat, self.key_repeat) = (None, None);
+                    self.say(PRESS_IT, &[]);
+                }
                 Row::Choice(i) => {
                     let off = settings::step(i, by);
                     self.others(i, off, lent);
@@ -378,7 +501,17 @@ impl Menu {
                     if rows[self.sel] == Row::Key { inputs::step_key(by) } else { inputs::step_pad(by) }
                     self.dirty = true;
                 }
+                ITS_ROW if what != Do::Left => self.its_wanted = true,
                 Row::Open(page) if what != Do::Left => self.go(page),
+                Row::Its(i) => {
+                    let line = &mut self.its[i];
+                    let to = line.beside(what != Do::Left).map(str::to_owned);
+                    if let (Some(to), Line::Option { name, now, .. }) = (to, line) {
+                        now.clone_from(&to);
+                        self.its_asks.retain(|a| a.0 != *name);
+                        self.its_asks.push((name.clone(), to));
+                    }
+                }
                 Row::Reset if what == Do::Ok => {
                     if sure {
                         settings::reset();
@@ -396,12 +529,12 @@ impl Menu {
         self.land(Instant::now());
     }
 
-    /// The light bar order is edited as a whole: until confirmed, any effect can be in any place, any number of
-    /// times. Confirming saves it if each effect occurs once, otherwise the places with the same effect are
+    /// An order is edited as a whole: until confirmed, any item can be in any place, any number of
+    /// times. Confirming saves it if each item occurs once, otherwise the places with the same item are
     /// reported; leaving without confirming keeps the previous order. Confirming again directly after that report
-    /// (`told`) fills in the missing effects. `n`: the selected place, which is choice `i`.
-    fn order(&mut self, n: usize, i: usize, what: Do, told: bool) {
-        let used = settings::order();
+    /// (`told`) fills in the missing items. `n`: the selected place of the order `list`, which is choice `i`.
+    fn order(&mut self, (list, n): (usize, usize), i: usize, what: Do, told: bool) {
+        let used = settings::order(list);
         let mut order = self.draft.unwrap_or(used);
         let of = CHOICES[i].choices.len() as u8;
         match what {
@@ -409,13 +542,13 @@ impl Menu {
             Do::Right => order[n] = (order[n] + 1) % of,
             Do::Default => order[n] = CHOICES[i].default,
             _ => {
-                let twice = settings::twice(&order);
+                let twice = settings::twice(list, &order);
                 if !twice.is_empty() && told {
                     let his = order;
                     order = settings::complete(&his, &used);
-                    settings::set_order(order);
+                    settings::set_order(list, order);
                     settings::save();
-                    let put: Vec<usize> = PARTS[13].1.iter().filter_map(|r| if let Row::Choice(i) = r { Some(*i) } else { None }).filter(|&i| settings::place(i).is_some_and(|n| his[n] != order[n])).collect();
+                    let put: Vec<usize> = self.rows().iter().filter_map(|r| if let Row::Choice(i) = r { Some(*i) } else { None }).filter(|&i| settings::place(i).is_some_and(|(_, n)| his[n] != order[n])).collect();
                     self.say(PUT_IN, &put[..put.len().min(4)]);
                     self.draft = None;
                     return;
@@ -426,13 +559,13 @@ impl Menu {
                     return;
                 }
                 if order != used {
-                    settings::set_order(order);
+                    settings::set_order(list, order);
                     settings::save();
                 }
                 self.say(SAVED, &[]);
             }
         }
-        self.draft = (order != settings::order()).then_some(order);
+        self.draft = (order != settings::order(list)).then_some(order);
     }
 
     fn say(&mut self, what: &'static str, of: &[usize]) {
@@ -458,6 +591,39 @@ impl Menu {
             return true;
         }
         false
+    }
+
+    /// The pad while a swipe waits: `held` are the buttons down now or pressed since the last frame.
+    /// All of them up again: those are it.
+    fn hear(&mut self, held: u32, now: Instant) {
+        let Some(l) = &mut self.listen else { return };
+        if !l.ready {
+            l.ready = held == 0;
+            return;
+        }
+        let new = held & !l.held;
+        if new != 0 {
+            (l.held, l.last) = (l.held | new, new);
+        }
+        if held != 0 {
+            return;
+        }
+        if l.held != 0 {
+            let name = crate::swipe::name_of(l.held, l.last);
+            self.heard(&name);
+        } else if now.saturating_duration_since(l.since) >= WAITS {
+            self.heard("");
+        }
+    }
+
+    /// What the waiting swipe is to do, by its name; nothing known: as it was.
+    fn heard(&mut self, name: &str) {
+        let Some(l) = self.listen.take() else { return };
+        self.say("", &[]);
+        if settings::set_swipe(l.i, name) {
+            self.dirty = true;
+            self.touched();
+        }
     }
 
     /// Where the selection is now. A marked choice keeps its mark while it is selected;
@@ -501,6 +667,11 @@ impl Menu {
         marks.min_by_key(|&m| m != Mark::New)
     }
 
+    /// A heading in Berserk's list.
+    fn heads(&self, row: Row) -> bool {
+        matches!(row, Row::Its(i) if self.its.get(i).is_some_and(|l| l.name().is_none()))
+    }
+
     /// The pad: presses, and a held direction repeating.
     fn pad(&mut self, pressed: u32, held: u32, now: Instant) {
         if pressed & pad::TOGGLE != 0 {
@@ -536,8 +707,10 @@ impl Menu {
 
     /// A held direction once more: round the list's end only on a new press.
     fn again(&mut self, what: Do) {
-        let last = self.rows().len() - 1;
-        if !((what == Do::Up && self.sel == 0) || (what == Do::Down && self.sel >= last)) {
+        let rows = self.rows();
+        let last = rows.len() - 1;
+        let first = rows.iter().position(|&r| !self.heads(r)).unwrap_or(0);
+        if !((what == Do::Up && self.sel <= first) || (what == Do::Down && self.sel >= last)) {
             self.act(what);
         }
     }
@@ -567,11 +740,14 @@ impl Menu {
             Row::Choice(i) => {
                 let c = &CHOICES[i];
                 let used = settings::value(i);
-                if let (Some(n), Some(order)) = (settings::place(i), self.draft) {
+                if let (Some((_, n)), Some(order)) = (settings::place(i), self.draft) {
                     let v = order[n];
                     return all(c.label, marked(shown(i, v), v != c.default), c.help, v != c.default || v != used);
                 }
                 let v = used;
+                if self.listen.is_some_and(|l| l.i == i) {
+                    return all(c.label, "\u{2026}".to_owned(), c.help, true);
+                }
                 if settings::needs(i).is_some() {
                     // What it comes to, whatever is kept for later. A colour stays what it is:
                     // off is one of them.
@@ -593,8 +769,16 @@ impl Menu {
             Row::Open(Page::Menu) => all("Menu settings", ">".into(), "Colours, language, size, position, keys, updates, reset.", false),
             Row::Reset => all("Reset everything", "Enter".into(), "All settings of this mod back to their defaults.", false),
             Row::Open(Page::Part(13)) => all(PARTS[13].0, ">".into(), "Which effect the bar shows when several are active.", false),
+            Row::Open(Page::Part(29)) => all(PARTS[29].0, ">".into(), "What gives way to what when several are felt at once.", false),
             Row::Open(Page::Part(i)) => all(PARTS[i].0, ">".into(), "Opens this page. Every effect can be switched off.", false),
+            ITS_ROW => all("Berserk", ">".into(), "The options of the mod Berserk.", false),
             Row::Open(Page::Main) => Default::default(),
+            // In its own words.
+            Row::Its(i) => match self.its.get(i) {
+                Some(Line::Heading(title)) => (title.clone(), String::new(), String::new(), false),
+                Some(line @ Line::Option { title, help, .. }) => (title.clone(), line.shown().to_owned(), help.clone(), false),
+                None => Default::default(),
+            },
         }
     }
 }
@@ -623,9 +807,33 @@ fn waits(i: usize) -> Option<String> {
     })
 }
 
+/// Why the swipe that choice `i` is about would do nothing here, as it is set.
+fn in_vain(i: usize) -> Option<&'static str> {
+    match settings::swipe(settings::swipe_of(i)?) {
+        act if act.is_berserks() && !crate::fire::runs() => Some(crate::swipe::NO_BERSERK),
+        Act::Pad { .. } if crate::out::pad().0 != 0 && !pad::layer_reads(2000) => Some(NOT_PRESSED),
+        _ => None,
+    }
+}
+
+/// How the haptics are doing: under the help of their switch, while it is on.
+fn doing(i: usize) -> Option<&'static str> {
+    if i != s::HAPTICS || !settings::haptics() {
+        return None;
+    }
+    #[cfg(test)]
+    return *tests::NOTE.lock().unwrap();
+    #[cfg(not(test))]
+    crate::haptics::note()
+}
+
 /// Choice `v` of choice `i`, in the menu's language.
 fn shown(i: usize, v: u8) -> String {
     let c = &CHOICES[i];
+    // The ini's own, as it is written there.
+    if let Some(dir) = settings::swipe_of(i).filter(|_| usize::from(v) == c.choices.len() - 1) {
+        return crate::swipe::own_name(dir);
+    }
     // "Strong" is another word of a buzz than of a strength in some languages.
     match c.choices[usize::from(v)] {
         _ if i == s::LANGUAGE => lang::name(v),
@@ -660,6 +868,13 @@ pub(crate) fn key(key: u32, down: bool, up: bool) {
         return;
     }
     let mut menu = MENU.lock().unwrap_or_else(|e| e.into_inner());
+    if menu.listen.is_some() {
+        // Some ViceHooks tell the pad's buttons as keys too; those are heard as the pad's.
+        if !down && !matches!(key, 0..=6 | 0xC3..=0xDA) {
+            menu.heard(&format!("key {}", inputs::key_name(key)));
+        }
+        return;
+    }
     if key == inputs::key().1 {
         if !down {
             menu.act(Do::Toggle);
@@ -697,10 +912,12 @@ pub(crate) fn close_for_pause() {
         // Saved by the script's next frame: not on this thread, which sends the reports.
         menu.open = false;
         menu.draft = None;
+        menu.listen = None;
         (menu.repeat, menu.key_repeat) = (None, None);
         // Now: the pause is no time a mark was read in.
         menu.land(Instant::now());
         pad::set(false, inputs::pad().1);
+        pad::keep_all(false);
         tracing::info!("menu: closed, the game is paused");
     }
 }
@@ -734,10 +951,18 @@ pub(crate) fn frame(api: &Api) {
     }
     pad::set(menu.open, inputs::pad().1);
     let (pressed, held) = pad::poll(api);
-    menu.pad(pressed, held, Instant::now());
+    if menu.listen.is_some() {
+        // The menu's own combination is one like any other here.
+        let combo = if pressed & pad::TOGGLE != 0 { inputs::pad().1.1 } else { 0 };
+        menu.hear(held | pressed & !pad::TOGGLE | combo, Instant::now());
+    } else {
+        menu.pad(pressed, held, Instant::now());
+    }
+    menu.its(Instant::now());
     // SAFETY: a plain query.
     menu.held_key(Instant::now(), |key| unsafe { GetAsyncKeyState(key as i32) } < 0);
     pad::set(menu.open, inputs::pad().1);
+    pad::keep_all(menu.listen.is_some());
     if menu.open {
         api.block(&[VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_BACK, VK_DELETE].map(|k| k as i32));
         draw(&mut menu, api);
@@ -849,9 +1074,10 @@ impl Pen<'_> {
     }
 }
 
-/// The effects that are not in any place of the order being edited, as many as there is room for.
+/// The items that are not in any place of the order being edited, as many as there is room for.
 fn missing(menu: &Menu) -> String {
-    let all = menu.draft.map(|d| settings::missing(&d)).unwrap_or_default();
+    let list = menu.rows().iter().find_map(|r| if let Row::Choice(i) = r { settings::place(*i) } else { None });
+    let all = menu.draft.zip(list).map(|(d, (list, _))| settings::missing(list, &d)).unwrap_or_default();
     let more = if all.len() > 3 { ", \u{2026}" } else { "" };
     all.iter().take(3).map(|e| tr(e)).collect::<Vec<_>>().join(", ") + more
 }
@@ -881,7 +1107,9 @@ fn draw(menu: &mut Menu, api: &Api) {
     menu.sel = menu.sel.min(rows.len() - 1);
     menu.land(Instant::now());
     let visible = rows.len().min(VISIBLE);
-    menu.top = menu.top.clamp(menu.sel.saturating_sub(visible - 1), menu.sel).min(rows.len().saturating_sub(visible));
+    // With its heading, where it is the first under it.
+    let from = if menu.sel > 0 && menu.heads(rows[menu.sel - 1]) { menu.sel - 1 } else { menu.sel };
+    menu.top = menu.top.clamp(menu.sel.saturating_sub(visible - 1), from).min(rows.len().saturating_sub(visible));
     let a = aspect();
     // Never bigger than the window.
     let k = settings::menu_size().min((1.0 - 2.0 * EDGE) / H).min((a - 2.0 * EDGE) / W);
@@ -909,6 +1137,7 @@ fn draw(menu: &mut Menu, api: &Api) {
             _ => lang::heading(PARTS[i].0),
         },
         Page::Menu => lang::heading("Menu settings"),
+        Page::Berserk => "BERSERK".to_owned(),
     };
     // A line too long in some language is written a little smaller.
     let fit = |text: &str, size: f32, room: f32| size.min(room / lang::width(text).max(1.0));
@@ -937,6 +1166,7 @@ fn draw(menu: &mut Menu, api: &Api) {
         let (label, value, _, changed) = menu.label(row);
         let idle = matches!(row, Row::Choice(i) if settings::needs(i).is_some());
         let ink = match (idle, sel) {
+            _ if menu.heads(row) => accent,
             (true, false) => faint,
             (true, true) => dim,
             (false, true) => WHITE,
@@ -971,9 +1201,9 @@ fn draw(menu: &mut Menu, api: &Api) {
             pen.text(mark_word(m), P + inset + label_w * size + MARK_GAP * size, ty + (size - small) * 0.7, small, accent, 0);
         }
         if !value.is_empty() {
-            let value = if sel && !idle && matches!(row, Row::Choice(_) | Row::Key | Row::Pad) { format!("< {value} >") } else { value };
+            let value = if sel && !idle && matches!(row, Row::Choice(_) | Row::Key | Row::Pad | Row::Its(_)) { format!("< {value} >") } else { value };
             // In another place of the order too: to be put right.
-            let again = matches!(row, Row::Choice(i) if menu.draft.is_some_and(|d| settings::place(i).is_some_and(|n| settings::again(&d, n))));
+            let again = matches!(row, Row::Choice(i) if menu.draft.is_some_and(|d| settings::place(i).is_some_and(|(_, n)| settings::again(&d, n))));
             pen.text(&value, W - P, ty, size, if again { WARN } else if changed { solid(theme.changed) } else { ink }, 2);
         }
         at += ROW;
@@ -984,7 +1214,8 @@ fn draw(menu: &mut Menu, api: &Api) {
         pen.rect(W - 0.006, HEAD, 0.005, whole, theme.to << 8 | 0x50);
         pen.rect(W - 0.006, HEAD + whole * menu.top as f32 / all, 0.005, whole * shown / all, solid(theme.to));
         // Said in words too: a scroll bar alone is easily missed.
-        let below = rows.len() - menu.top - visible;
+        let options = |rows: &[Row]| rows.iter().filter(|&&r| !menu.heads(r)).count();
+        let below = options(&rows[menu.top + visible..]);
         let more = if below > 0 { format!("\u{25BC} {}: {below}", tr("More options below")) } else { format!("\u{25B2} {}", tr("More options above")) };
         // Beside it, in the marks' colour: how many of those are new.
         let hidden = if below > 0 { &rows[menu.top + visible..] } else { &rows[..menu.top] };
@@ -999,6 +1230,7 @@ fn draw(menu: &mut Menu, api: &Api) {
     }
     let foot = HEAD + BODY;
     let named = |text: &str, of: &[usize]| lang::fill(text, &[&of.iter().map(|&i| tr(CHOICES[i].label)).collect::<Vec<_>>().join(", ")]);
+    let left = menu.listen.map_or(0, |l| WAITS.saturating_sub(l.since.elapsed()).as_millis().div_ceil(1000));
     let why = match rows[menu.sel] {
         Row::Choice(i) => waits(i),
         _ => None,
@@ -1007,6 +1239,7 @@ fn draw(menu: &mut Menu, api: &Api) {
         _ if menu.said.is_empty() => (menu.label(rows[menu.sel]).2, base_ink),
         // Pressed all the same.
         Some(why) if menu.said == NEEDS => (why.clone(), WARN),
+        _ if menu.said == PRESS_IT => (lang::fill(PRESS_IT, &[&left.to_string()]), WARN),
         _ if menu.said == TWICE => {
             let places: Vec<_> = menu.said_of.iter().map(|&i| tr(CHOICES[i].label)).collect();
             (lang::fill(TWICE, &[&places.join(", "), &missing(menu)]), WARN)
@@ -1024,6 +1257,7 @@ fn draw(menu: &mut Menu, api: &Api) {
             None if (menu.noted[i] || settings::mark(i).is_some()) && settings::marked(i) == Some(Mark::Changed) => {
                 Some(lang::fill(NEW_DEFAULT, &[&shown(i, CHOICES[i].default)]))
             }
+            None => in_vain(i).or_else(|| doing(i)).map(|why| tr(why).to_owned()),
             why => why,
         },
         _ => None,
@@ -1062,18 +1296,102 @@ fn draw(menu: &mut Menu, api: &Api) {
     let main = menu.page == Page::Main;
     let act = match rows[menu.sel] {
         Row::Choice(i) if settings::place(i).is_some() => "save",
-        Row::Choice(_) | Row::Key | Row::Pad => "change",
+        Row::Choice(i) if settings::swipe_of(i).is_some() => "any button",
+        Row::Choice(_) | Row::Key | Row::Pad | Row::Its(_) => "change",
         _ => "choose",
     };
     let leave = if main { "close" } else { "back" };
     let key = if main { close_with() } else { "Backspace".to_owned() };
-    let keys = format!("Enter / X: {}    Del / {}: {}    {key} / O: {}", tr(act), tr("Square"), tr("default"), tr(leave));
+    // That mod does not say what its defaults are.
+    let del = if menu.page == Page::Berserk { String::new() } else { format!("Del / {}: {}    ", tr("Square"), tr("default")) };
+    let keys = format!("Enter / X: {}    {del}{key} / O: {}", tr(act), tr(leave));
     pen.text(&keys, P, foot + 0.057, fit(&keys, 0.015, LINE), dim, 0);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Berserk's options are the last page, while that mod is there and says what it has.
+    #[test]
+    fn berserk_has_a_page_while_it_is_there() {
+        use crate::berserk::tests::{ASKED, HAS, choose_it, options};
+        use crate::fire::tests::lent;
+        settings::reset();
+        let api = crate::vh::fake::api();
+        let here = |ago| lent(Some((options as *const () as usize, choose_it as *const () as usize, ago)));
+        let shot = |m: &mut Menu, name: &str| {
+            crate::vh::fake::DRAWN.lock().unwrap().clear();
+            draw(m, &api);
+            let all = crate::vh::fake::DRAWN.lock().unwrap().join("\n");
+            let _ = std::fs::write(format!("shot_berserk_{name}.txt"), &all);
+            all
+        };
+        lent(None);
+        let t0 = Instant::now();
+        let mut m = Menu { open: true, ..CLOSED };
+        assert_eq!(m.rows(), MAIN_ROWS);
+        *HAS.lock().unwrap() = ["on", "1", "7%"];
+        ASKED.lock().unwrap().clear();
+        here(0);
+        assert_eq!((m.rows().len(), m.rows().last()), (14, Some(&ITS_ROW)));
+        // Up from the first row is the last one. It opens with the script's next look, on the first option.
+        m.act(Do::Up);
+        assert!(shot(&mut m, "main").contains(" Berserk\n"));
+        m.act(Do::Ok);
+        assert_eq!(m.page, Page::Main);
+        m.its(t0);
+        assert_eq!((m.page, m.sel, m.rows().len()), (Page::Berserk, 1, 5));
+        let all = shot(&mut m, "page");
+        assert!(["BERSERK", "Modes", "< On (default) >", "Kills make your guns faster.", " 7%"].iter().all(|t| all.contains(t)) && !all.contains("Del /"), "{all}");
+        // Headings are passed by, both ways and round the end.
+        m.act(Do::Up);
+        assert_eq!(m.sel, 4);
+        m.act(Do::Up);
+        assert_eq!(m.sel, 2);
+        // The fire rate is chosen: that mod is asked once for two quick presses, and berserk is off then.
+        m.act(Do::Right);
+        m.act(Do::Right);
+        m.act(Do::Left);
+        assert!(ASKED.lock().unwrap().is_empty() && m.its[2].shown() == "x3 = chaos");
+        m.its(t0);
+        assert_eq!(*ASKED.lock().unwrap(), [("Rate".to_owned(), "3".to_owned())]);
+        assert_eq!((m.its[1].shown(), m.its[2].shown(), m.sel), ("Off", "x3 = chaos", 2));
+        // What it does not take is as it was.
+        m.act(Do::Down);
+        m.act(Do::Left);
+        m.its(t0);
+        assert_eq!((ASKED.lock().unwrap().last().unwrap().1.as_str(), m.its[4].shown()), ("bad", "7%"));
+        // Its key changed something: seen a moment later. Delete does nothing here.
+        HAS.lock().unwrap()[0] = "on";
+        m.its(t0 + Duration::from_millis(100));
+        assert_eq!(m.its[1].shown(), "Off");
+        m.act(Do::Default);
+        m.its(t0 + Duration::from_millis(700));
+        assert_eq!((m.its[1].shown(), m.sel, m.said, m.dirty), ("On (default)", 4, "", false));
+        shot(&mut m, "end");
+        // Back, and in again; it leaves the game: the page and its row are gone.
+        m.act(Do::Back);
+        assert_eq!((m.page, m.sel), (Page::Main, 13));
+        m.act(Do::Ok);
+        m.its(t0 + Duration::from_millis(800));
+        assert_eq!(m.page, Page::Berserk);
+        here(2100);
+        m.act(Do::Right);
+        m.its(t0 + Duration::from_millis(900));
+        assert_eq!((m.page, ASKED.lock().unwrap().len()), (Page::Main, 2));
+        shot(&mut m, "gone");
+        assert_eq!((m.rows().len(), m.sel), (13, 12));
+        // Closed before it opened: it does not open by itself.
+        here(0);
+        m.sel = 13;
+        m.act(Do::Ok);
+        m.act(Do::Toggle);
+        m.its(t0 + Duration::from_millis(1000));
+        assert_eq!((m.page, m.open), (Page::Main, false));
+        lent(None);
+        ASKED.lock().unwrap().clear();
+    }
 
     /// Options under a switch are shown only while it is on, and their selected values are kept;
     /// only one of these two switches can be on.
@@ -1130,7 +1448,7 @@ mod tests {
         press(&[0x72]);
         assert!(shot().contains("ENHANCED TRIGGERS") && shot().contains("< enhanced (default) >"));
         for lang in 0..lang::CODES.len() {
-            for (page, rows) in [(Page::Main, 11), (Page::Part(26), 2), (Page::Part(0), 8), (Page::Part(1), 4), (Page::Part(2), 5), (Page::Part(3), 4), (Page::Part(4), 7), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 14), (Page::Part(23), 3), (Page::Part(24), 6), (Page::Part(25), 4), (Page::Part(8), 3), (Page::Part(9), 7), (Page::Part(10), 5), (Page::Part(11), 7), (Page::Part(12), 2), (Page::Part(13), 13), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Part(17), 7), (Page::Part(18), 4), (Page::Part(19), 11), (Page::Part(20), 4), (Page::Part(21), 3), (Page::Part(22), 4), (Page::Menu, 9)] {
+            for (page, rows) in [(Page::Main, 13), (Page::Part(26), 4), (Page::Part(27), 5), (Page::Part(28), 32), (Page::Part(29), 9), (Page::Part(0), 9), (Page::Part(1), 5), (Page::Part(2), 6), (Page::Part(3), 5), (Page::Part(4), 8), (Page::Part(5), 6), (Page::Part(6), 3), (Page::Part(7), 14), (Page::Part(23), 3), (Page::Part(24), 7), (Page::Part(25), 4), (Page::Part(8), 3), (Page::Part(9), 8), (Page::Part(10), 6), (Page::Part(11), 7), (Page::Part(12), 2), (Page::Part(13), 13), (Page::Part(14), 2), (Page::Part(15), 6), (Page::Part(16), 4), (Page::Part(17), 7), (Page::Part(18), 4), (Page::Part(19), 11), (Page::Part(20), 4), (Page::Part(21), 3), (Page::Part(22), 4), (Page::Menu, 9)] {
                 for sel in 0..rows {
                     { let mut m = MENU.lock().unwrap(); m.page = page; m.sel = sel; assert_eq!(m.rows().len(), rows); }
                     let all = shot();
@@ -1138,7 +1456,8 @@ mod tests {
                 }
             }
             settings::CHOICES.iter().flat_map(|c| c.choices).for_each(|c| { tr(c); });
-            for said in [NOT_TOGETHER, ON_AGAIN, NEEDS, NEEDS_AS, TWICE, PUT_IN, SAVED, NOT_YET, MISSING, "save", "Back to the default.", "Everything is as on the first start.", "Press again to reset all settings of this mod."] {
+            NOTES.iter().for_each(|n| { tr(n); });
+            for said in [NOT_TOGETHER, ON_AGAIN, NEEDS, NEEDS_AS, TWICE, PUT_IN, SAVED, NOT_YET, MISSING, PRESS_IT, NOT_PRESSED, crate::swipe::NO_BERSERK, "any button", "save", "Back to the default.", "Everything is as on the first start.", "Press again to reset all settings of this mod."] {
                 tr(said);
             }
             lang::fill(crate::update::NOTICE, &["1.0.0", "0.1.0"]);
@@ -1160,7 +1479,7 @@ mod tests {
         press(&[VK_DELETE]);
         assert_eq!(settings::options(), crate::trigger::Options::default());
         // The cars' and the motorcycles' own pages, and back by the way they were opened.
-        for (main, page, inner) in [(3, 1, [(1, 17), (2, 18), (3, 19)]), (4, 2, [(1, 20), (2, 21), (3, 22)])] {
+        for (main, page, inner) in [(3, 1, [(2, 17), (3, 18), (4, 19)]), (4, 2, [(2, 20), (3, 21), (4, 22)])] {
             { let mut m = MENU.lock().unwrap(); m.page = Page::Main; m.sel = main; }
             press(&[VK_RETURN]);
             for (sel, part) in inner {
@@ -1218,6 +1537,97 @@ mod tests {
         assert!((0..CHOICES.len()).all(|i| settings::on_the_bar(i) == (bar.contains(&i) && i != s::LIGHT_BAR)));
         press(&[VK_BACK]);
         assert_eq!(shot(), "");
+    }
+
+    /// A swipe is assigned whatever is pressed, on the pad or the keyboard.
+    #[test]
+    fn a_swipe_takes_what_is_pressed() {
+        use crate::pad::{A, DOWN, L3, LEFT, R1, R3, RIGHT, UP, X};
+        use crate::swipe::Dir;
+        let api = crate::vh::fake::api();
+        settings::reset();
+        crate::swipe::forget_own();
+        settings::to_default(s::LANGUAGE);
+        let shot = |m: &mut Menu, name: &str| {
+            crate::vh::fake::DRAWN.lock().unwrap().clear();
+            draw(m, &api);
+            let all = crate::vh::fake::DRAWN.lock().unwrap().join("\n");
+            let _ = std::fs::write(format!("shot_swipe_{name}.txt"), &all);
+            all
+        };
+        let mut m = Menu { open: true, page: Page::Part(27), ..CLOSED };
+        let t0 = Instant::now();
+        let ms = |ms| t0 + Duration::from_millis(ms);
+        let of = |i: usize| settings::swipe_name(settings::swipe_of(i).unwrap());
+        // Cross begins it, and is not it; then right is held and R1 pressed.
+        m.pad(A, A, ms(0));
+        assert_eq!((m.said, m.listen.is_some()), (PRESS_IT, true));
+        let all = shot(&mut m, "waits");
+        assert!(all.contains("Now press a button") && all.contains("\u{2026}") && all.contains("X: any button"), "{all}");
+        for (at, held) in [(20, A), (40, 0), (60, 0), (80, RIGHT), (100, RIGHT), (120, RIGHT | R1), (140, RIGHT), (160, 0)] {
+            assert!(m.listen.is_some(), "{at}");
+            m.hear(held, ms(at));
+        }
+        assert_eq!((of(s::SWIPE_UP).as_str(), m.said, m.listen.is_none(), m.dirty), ("switch character", "", true, true));
+        // What the menu does not offer is there by its name, and stays in the round.
+        m.act(Do::Down);
+        m.act(Do::Ok);
+        for held in [0, R1, R1 | X, X, 0] {
+            m.hear(held, ms(200));
+        }
+        assert_eq!(of(s::SWIPE_DOWN), "R1 + Square");
+        assert!(shot(&mut m, "own").contains("< R1 + Square >"));
+        m.act(Do::Right);
+        assert_eq!(of(s::SWIPE_DOWN), "off");
+        m.act(Do::Left);
+        assert_eq!(settings::swipe(Dir::Down), Act::Pad { hold: R1, press: X });
+        // At once; and one alone that the menu itself uses.
+        m.act(Do::Ok);
+        [0, L3 | R3, 0].iter().for_each(|&held| m.hear(held, ms(300)));
+        assert_eq!(of(s::SWIPE_DOWN), "Focus");
+        m.act(Do::Ok);
+        [0, UP, 0].iter().for_each(|&held| m.hear(held, ms(300)));
+        assert_eq!(of(s::SWIPE_DOWN), "D-pad up");
+        // Too many of them, or nothing for five seconds: as it was.
+        m.act(Do::Ok);
+        [0, LEFT, LEFT | DOWN, 0x3FFF, 0].iter().for_each(|&held| m.hear(held, ms(300)));
+        assert_eq!((of(s::SWIPE_DOWN).as_str(), m.listen.is_none()), ("D-pad up", true));
+        m.act(Do::Ok);
+        m.hear(0, ms(100));
+        m.hear(0, ms(4900));
+        assert!(m.listen.is_some());
+        m.hear(0, ms(6000));
+        assert_eq!((of(s::SWIPE_DOWN).as_str(), m.listen.is_none(), m.said), ("D-pad up", true, ""));
+        // Closed meanwhile: over.
+        m.act(Do::Ok);
+        m.close();
+        assert!(m.listen.is_none());
+        // Through the menu itself: a key, the menu's own too, told once; not a pad's button as a key.
+        { let mut m = MENU.lock().unwrap(); (m.open, m.page, m.sel, m.said) = (true, Page::Part(27), 2, ""); }
+        let press = |k: u32| { key(k, false, false); key(k, true, false); key(k, true, true) };
+        press(VK_RETURN);
+        press(0xC3);
+        assert!(MENU.lock().unwrap().listen.is_some());
+        press(0x42);
+        assert_eq!((of(s::SWIPE_LEFT).as_str(), settings::swipe(Dir::Left)), ("key B", Act::Key(0x42)));
+        press(VK_RETURN);
+        press(0x72);
+        assert_eq!(of(s::SWIPE_LEFT), "key F3");
+        { let m = MENU.lock().unwrap(); assert!(m.open && m.listen.is_none()); }
+        press(VK_DELETE);
+        assert_eq!(of(s::SWIPE_LEFT), "off");
+        // Berserk, which is not there: it is not offered, and where it was chosen before, that is said.
+        crate::fire::tests::lent(None);
+        key(VK_RIGHT, false, false);
+        key(VK_RIGHT, true, true);
+        assert_eq!(of(s::SWIPE_LEFT), "switch character");
+        assert!(settings::set_swipe(s::SWIPE_LEFT, "Berserk: on/off"));
+        assert_eq!(settings::swipe(Dir::Left), Act::Berserk);
+        { let mut m = MENU.lock().unwrap(); assert!(shot(&mut m, "nobody").contains(crate::swipe::NO_BERSERK)); }
+        settings::reset();
+        crate::swipe::forget_own();
+        let mut m = MENU.lock().unwrap();
+        (m.open, m.page, m.sel, m.on, m.said, m.dirty) = (false, Page::Main, 0, None, "", false);
     }
 
     #[test]
@@ -1344,6 +1754,13 @@ mod tests {
             let (drawn, changed) = look(part, i);
             assert!(!drawn.contains("Does nothing until") && changed, "{}: {drawn}", CHOICES[i].key);
         };
+        // Guns as they are without the mod: the rest of their page waits.
+        settings::step(s::GUNS, -1);
+        for i in [s::WEAPON_STRENGTH, s::PULL, s::FIRE, s::EMPTY, s::AIM, s::GRENADE, s::STICKY, s::WHEEL] {
+            waits_for(0, i, "Does nothing until a row above is set to: enhanced");
+        }
+        settings::to_default(s::GUNS);
+        works(0, s::PULL);
         // By default: the pedals' blink off, no boat's nor aircraft's light, no default colour.
         for i in [s::LIGHT_GAS, s::LIGHT_BRAKE] {
             waits_for(8, i, "Does nothing until this is on: Full gas or brake: light bar blinks");
@@ -1465,7 +1882,7 @@ mod tests {
         settings::reset();
         settings::step(s::LANGUAGE, 1);
         let mut m = Menu { open: true, page: Page::Part(13), ..CLOSED };
-        let first = settings::order();
+        let first = settings::order(s::BY_LIGHT);
         assert_eq!(first, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
         let but = |of: &[(usize, u8)]| {
             let mut order = first;
@@ -1476,7 +1893,7 @@ mod tests {
         assert!(all.contains("Enter / X: save") && !all.contains(NOT_YET), "{all}");
         // Any effect in any place, by any number of steps; cycling back to the existing value leaves nothing to save.
         (0..4).for_each(|_| m.act(Do::Right));
-        assert_eq!((m.draft, m.said, settings::order()), (Some(but(&[(0, 4)])), "", first));
+        assert_eq!((m.draft, m.said, settings::order(s::BY_LIGHT)), (Some(but(&[(0, 4)])), "", first));
         (0..9).for_each(|_| m.act(Do::Right));
         assert_eq!(m.draft, None);
         (0..9).for_each(|_| m.act(Do::Left));
@@ -1491,7 +1908,7 @@ mod tests {
         // Two of the same, twice: said where the first are, not saved, and still there to be put right.
         m.act(Do::Ok);
         assert_eq!((m.said, &m.said_of[..]), (TWICE, &[s::PLACE_1, s::PLACE_5][..]));
-        assert_eq!((m.draft, settings::order()), (Some(but(&[(0, 4), (1, 12)])), first));
+        assert_eq!((m.draft, settings::order(s::BY_LIGHT)), (Some(but(&[(0, 4), (1, 12)])), first));
         let all = shot(&mut m, "twice");
         assert!(all.contains("1st place, 5th place") && all.contains("dying"), "{all}");
         m.act(Do::Default);
@@ -1501,7 +1918,7 @@ mod tests {
         (0..4).for_each(|_| m.act(Do::Left));
         m.act(Do::Ok);
         let saved = but(&[(0, 4), (4, 0)]);
-        assert_eq!((m.sel, m.said, m.draft, settings::order()), (4, SAVED, None, saved));
+        assert_eq!((m.sel, m.said, m.draft, settings::order(s::BY_LIGHT)), (4, SAVED, None, saved));
         assert!(shot(&mut m, "saved").contains(SAVED));
         // Left, or the menu closed: as it was.
         for (what, page) in [(Do::Back, Page::Part(7)), (Do::Toggle, Page::Part(13))] {
@@ -1509,7 +1926,7 @@ mod tests {
             m.act(Do::Right);
             assert!(m.draft.is_some());
             m.act(what);
-            assert_eq!((m.page, m.draft, settings::order()), (page, None, saved));
+            assert_eq!((m.page, m.draft, settings::order(s::BY_LIGHT)), (page, None, saved));
         }
         // All of them the same: as many places named as there is room for.
         settings::reset();
@@ -1530,8 +1947,23 @@ mod tests {
         m.act(Do::Ok);
         assert_eq!((m.said, m.draft), (TWICE, Some(three)), "said anew first");
         m.act(Do::Ok);
-        assert_eq!((m.said, m.draft, settings::order()), (PUT_IN, None, but(&[(10, 11), (11, 10)])));
+        assert_eq!((m.said, m.draft, settings::order(s::BY_LIGHT)), (PUT_IN, None, but(&[(10, 11), (11, 10)])));
         assert!(shot(&mut m, "put_in").contains("11th place, 13th place"));
+        // The haptics' order the same way, on a page of its own; it waits for them to be on.
+        let felt = settings::order(s::BY_FEEL);
+        (m.page, m.sel) = (Page::Part(29), 0);
+        m.act(Do::Right);
+        assert_eq!((m.said, &m.said_of[..], m.draft), (NEEDS, &[s::HAPTICS][..], None));
+        settings::step(s::HAPTICS, 1);
+        m.act(Do::Left);
+        let all = shot(&mut m, "of_the_haptics");
+        assert!(all.contains("HAPTIC FEEDBACK: HAPTIC PRIORITY") && all.contains("Missing: explosions and crashes") && all.matches("rain and snow").count() == 1, "{all}");
+        m.act(Do::Ok);
+        assert_eq!((m.said, &m.said_of[..]), (TWICE, &[s::FELT_1, s::FELT_9][..]));
+        m.act(Do::Ok);
+        assert_eq!((m.said, m.draft, &m.said_of[..], settings::haptics_order()), (PUT_IN, None, &[s::FELT_9][..], Some([8, 1, 2, 3, 4, 5, 6, 7, 0])));
+        m.act(Do::Back);
+        assert_eq!((m.page, settings::order(s::BY_FEEL) != felt, settings::order(s::BY_LIGHT)), (Page::Part(28), true, but(&[(10, 11), (11, 10)])));
         settings::reset();
     }
 
@@ -1569,18 +2001,18 @@ mod tests {
         press(&[0x72]);
         // A first start: nothing is marked.
         afresh(None);
-        assert_eq!(marks(&MAIN_ROWS), [None; 11]);
+        assert_eq!(marks(&MAIN_ROWS), [None; 13]);
         let all = shot();
         assert!(!all.contains(" NEW") && !all.contains(" CHANGED"), "{all}");
         // From 0.2.4: the pages with something new, and the new and changed options.
         afresh(Some("throttle = off\r\n"));
-        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, new, new, changed, None, new, new]);
-        assert_eq!(marks(PARTS[3].1), [changed, changed, new, new]);
+        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, new, new, changed, None, new, new, new, new]);
+        assert_eq!(marks(PARTS[3].1), [new, changed, changed, new, new]);
         assert_eq!(marks(&MENU_ROWS).into_iter().flatten().collect::<Vec<_>>(), [Mark::Changed, Mark::New], "its place, and the update check");
         assert_eq!(shot().matches(" 0 NEW\n").count(), 6, "Weapons, Light bar, Cars, Motorcycles, Boats, Planes and the parachute");
-        assert!(shot().contains("More options below: 3") && shot().contains("New options below: 2"), "holding hands and the menu settings");
-        at(Page::Main, 10, 3);
-        assert!(shot().contains("More options above") && shot().contains("New options above: 2"), "the weapons and the light bar");
+        assert!(shot().contains("More options below: 5") && shot().contains("New options below: 4"), "holding hands, the touchpad, the haptics and the menu settings");
+        at(Page::Main, 12, 5);
+        assert!(shot().contains("More options above") && shot().contains("New options above: 4"), "the weapons, the light bar, the cars and the motorcycles");
         at(Page::Main, 0, 0);
         at(Page::Part(1), 0, 0);
         let all = shot();
@@ -1590,26 +2022,28 @@ mod tests {
         at(Page::Main, 5, 0);
         press(&[VK_RETURN]);
         assert_eq!(MENU.lock().unwrap().page, Page::Part(3));
+        // Past the page's switch, to the first changed one.
+        press(&[VK_DOWN]);
         let all = shot();
-        assert!(all.contains("New default: light, from half") && all.lines().filter(|l| l.ends_with(" NEW")).count() == 2, "{all}");
+        assert!(all.contains("New default: light, from half") && all.lines().filter(|l| l.ends_with(" NEW")).count() == 3, "{all}");
         assert!(all.lines().any(|l| l.ends_with(" CHANGED")), "{all}");
-        assert_eq!(marks(PARTS[3].1), [changed, changed, new, new]);
+        assert_eq!(marks(PARTS[3].1), [new, changed, changed, new, new]);
         press(&[VK_DOWN, VK_DOWN]);
-        assert_eq!(marks(PARTS[3].1), [changed, changed, new, new], "only passed by");
+        assert_eq!(marks(PARTS[3].1), [new, changed, changed, new, new], "only passed by");
         press(&[VK_UP, VK_UP]);
         read();
         press(&[VK_DOWN]);
-        assert_eq!(marks(PARTS[3].1), [None, changed, new, new], "looked at and left");
+        assert_eq!(marks(PARTS[3].1), [new, None, changed, new, new], "looked at and left");
         read();
         press(&[VK_DOWN]);
         assert!(shot().lines().any(|l| l.ends_with(" NEW")), "selected: still there to be read");
         read();
         assert!(!shot().contains("New default"), "not on a new option");
         press(&[VK_UP, VK_UP]);
-        assert_eq!(marks(PARTS[3].1), [None, None, None, new]);
+        assert_eq!(marks(PARTS[3].1), [new, None, None, None, new]);
         assert!(shot().contains("New default: light, from half"), "still, as long as the game runs");
         press(&[VK_BACK]);
-        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, None, new, changed, None, new, new]);
+        assert_eq!(marks(&MAIN_ROWS), [None, new, new, new, new, None, new, changed, None, new, new, new, new]);
         // Saved and loaded again: what was seen stays seen.
         assert!(MENU.lock().unwrap().dirty);
         settings::as_if_saved_and_loaded();
@@ -1634,10 +2068,10 @@ mod tests {
         press(&[0x72]);
         // Another start: the page with something left is marked again.
         afresh(Some(&format!("version = {}\r\nunseen = throttle\r\n", env!("CARGO_PKG_VERSION"))));
-        assert_eq!(marks(&MAIN_ROWS), [None, None, None, changed, None, None, None, None, None, None, None]);
+        assert_eq!(marks(&MAIN_ROWS), [None, None, None, changed, None, None, None, None, None, None, None, None, None]);
         // Every language, for the shots: the marks, and the new default's line.
         for lang in 0..lang::CODES.len() {
-            for (page, sel, top) in [(Page::Main, 0, 0), (Page::Main, 10, 3), (Page::Part(1), 0, 0), (Page::Part(19), 3, 0), (Page::Part(2), 0, 0), (Page::Menu, 0, 0), (Page::Part(17), row_of(17, s::GAS), 0), (Page::Part(3), 0, 0)] {
+            for (page, sel, top) in [(Page::Main, 0, 0), (Page::Main, 12, 5), (Page::Part(28), 0, 0), (Page::Part(1), 0, 0), (Page::Part(19), 3, 0), (Page::Part(2), 0, 0), (Page::Menu, 0, 0), (Page::Part(17), row_of(17, s::GAS), 0), (Page::Part(3), 0, 0)] {
                 afresh(Some("throttle = off\r\n"));
                 at(page, sel, top);
                 let all = shot();
@@ -1653,5 +2087,56 @@ mod tests {
         afresh(None);
         press(&[VK_BACK]);
         assert_eq!(shot(), "");
+    }
+
+    /// What the haptics may say of themselves (haptics.rs).
+    const NOTES: [&str; 5] = [
+        "Playing.",
+        "No sound output of the controller found. It needs the USB cable.",
+        "Your launcher plays the haptics itself: this mod stays silent.",
+        "The controller has two channels in Windows: set it to four (quadraphonic).",
+        "The controller's volume in Windows is low: turn it up for stronger haptics.",
+    ];
+    /// What they say in these tests.
+    pub(super) static NOTE: Mutex<Option<&str>> = Mutex::new(None);
+
+    #[test]
+    fn the_haptics_switch_tells_how_they_are_doing() {
+        let api = crate::vh::fake::api();
+        // What is drawn, also for the pictures.
+        let shot = |m: &mut Menu, name: &str| {
+            crate::vh::fake::DRAWN.lock().unwrap().clear();
+            draw(m, &api);
+            let all = crate::vh::fake::DRAWN.lock().unwrap().join("\n");
+            let _ = std::fs::write(format!("shot_haptics_{name}.txt"), &all);
+            all
+        };
+        settings::reset();
+        let mut m = Menu { open: true, page: Page::Part(28), ..CLOSED };
+        // Off, as at first: nothing is told, and there is no strength to choose.
+        *NOTE.lock().unwrap() = Some(NOTES[0]);
+        let all = shot(&mut m, "off");
+        assert!(all.contains("HAPTIC FEEDBACK") && all.contains("< launcher's (default) >") && !all.contains(NOTES[0]), "{all}");
+        m.act(Do::Down);
+        m.act(Do::Right);
+        assert_eq!((m.said, &m.said_of[..], settings::haptics_strength()), (NEEDS, &[s::HAPTICS][..], 1.0));
+        shot(&mut m, "needs");
+        // On: all of the line, and not too small to be read.
+        m.act(Do::Up);
+        m.act(Do::Ok);
+        for (n, note) in NOTES.into_iter().enumerate() {
+            *NOTE.lock().unwrap() = Some(note);
+            let all = shot(&mut m, &n.to_string());
+            let size = all.lines().find_map(|l| l.strip_suffix(note)).and_then(|l| l.split(' ').nth(4)).and_then(|s| s.parse::<f32>().ok());
+            assert!(size.is_some_and(|size| size > MARK_LEAST), "{note}: {size:?}");
+        }
+        // On the switch only.
+        m.act(Do::Down);
+        m.act(Do::Right);
+        let all = shot(&mut m, "strength");
+        assert!(all.contains("< 105% >") && !all.contains(NOTES[4]), "{all}");
+        assert_eq!((settings::haptics(), settings::haptics_strength()), (true, 1.05));
+        *NOTE.lock().unwrap() = None;
+        settings::reset();
     }
 }

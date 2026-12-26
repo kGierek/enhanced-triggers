@@ -36,6 +36,10 @@ const SLOW: u64 = 1000;
 /// been holding hands (0: they are not).
 static BESIDE: AtomicU64 = AtomicU64::new(0);
 static SINCE: AtomicU64 = AtomicU64::new(0);
+/// When they last let go.
+static ENDED: AtomicU64 = AtomicU64::new(0);
+/// Since when they held them the last time, also after that.
+static LAST: AtomicU64 = AtomicU64::new(0);
 
 fn ticks() -> u64 {
     // SAFETY: only reads the clock.
@@ -51,8 +55,35 @@ fn step(was: bool, on_foot: bool, hands_free: bool, apart: f32, pulled_for: Opti
 }
 
 /// A heart: two short beats, then a rest.
-fn beats(ms: u64) -> bool {
+pub(crate) fn beats(ms: u64) -> bool {
     matches!(ms % 1000, 0..=99 | 280..=379)
+}
+
+/// For how long they have held hands (ms); None: they do not. The light bar's heart goes by it,
+/// in time with R2's.
+pub(crate) fn held() -> Option<u64> {
+    let (at, seen, since) = (ticks(), BESIDE.load(Relaxed), SINCE.load(Relaxed));
+    (seen != 0 && at.saturating_sub(seen) < FRESH && since != 0).then(|| at.saturating_sub(since))
+}
+
+/// The hold (its start time) in which the hands can meet now: they meet about a second after the pull, and
+/// still do when R2 is released just before that (observed in an in-game recording).
+pub(crate) fn meet() -> Option<u64> {
+    let hold = LAST.load(Relaxed);
+    (hold != 0 && (held().is_some() || ticks().saturating_sub(ENDED.load(Relaxed)) < 300)).then_some(hold)
+}
+
+/// They hold hands since then, or not at all.
+#[cfg(test)]
+pub(crate) fn holds(since: Option<u64>) {
+    let since = since.unwrap_or(0);
+    [&LAST, &SINCE].iter().for_each(|s| s.store(since, Relaxed));
+    BESIDE.store(if since != 0 { ticks() } else { 0 }, Relaxed);
+}
+
+/// Whether they hold hands, or did a moment ago: what the title has for letting go comes up to a second late.
+pub(crate) fn lately() -> bool {
+    held().is_some() || ticks().saturating_sub(ENDED.load(Relaxed)) < 1500
 }
 
 /// Whether R2 is their hands now, and whether the heart beats just then. With L1 held (the
@@ -80,6 +111,9 @@ pub(crate) fn poll(api: &Api, weapon: u32, driving: bool) {
     // They no longer do, and why.
     let over = |why: &str| {
         let was = SINCE.swap(0, Relaxed);
+        if was != 0 {
+            ENDED.store(at, Relaxed);
+        }
         if was != 0 && said() {
             tracing::info!("hands: let go after {:.1} s: {why}", at.saturating_sub(was) as f32 / 1000.0);
         }
@@ -88,7 +122,7 @@ pub(crate) fn poll(api: &Api, weapon: u32, driving: bool) {
         BESIDE.store(0, Relaxed);
         over(why);
     };
-    if crate::settings::value(crate::settings::HANDS) == 0 && crate::settings::value(crate::settings::HANDS_BEAT) == 0 {
+    if crate::settings::value(crate::settings::HANDS) == 0 && crate::settings::value(crate::settings::HANDS_BEAT) == 0 && !crate::settings::hands_light() && !crate::haptics::plays() {
         return none("off");
     }
     if driving || weapon != 0 {
@@ -124,8 +158,11 @@ pub(crate) fn poll(api: &Api, weapon: u32, driving: bool) {
     }
     if !hold {
         over(if !pulled { "R2 let go" } else if !on_foot { "not on foot" } else if hands_free { "his hands are free" } else { "too far apart" });
-    } else if SINCE.compare_exchange(0, at, Relaxed, Relaxed).is_ok() && said() {
-        tracing::info!("hands: held, {apart:.1} m apart, {} ms after the pull", at.saturating_sub(from));
+    } else if SINCE.compare_exchange(0, at, Relaxed, Relaxed).is_ok() {
+        LAST.store(at, Relaxed);
+        if said() {
+            tracing::info!("hands: held, {apart:.1} m apart, {} ms after the pull", at.saturating_sub(from));
+        }
     }
 }
 

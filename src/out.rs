@@ -91,6 +91,45 @@ fn put_leds(r: &mut [u8], c: usize, leds: u8, level: bool) {
     }
 }
 
+/// The flags of the ordinary rumble in a report: the first ones, and the newer firmware's.
+const RUMBLE: [u8; 2] = [0x03, 0x04];
+
+/// Whether report `r` has the pad play its ordinary rumble: then it plays no haptics.
+fn rumbles(r: &[u8], c: usize) -> bool {
+    r[c] & RUMBLE[0] != 0 || r.get(c + 38).is_some_and(|f| f & RUMBLE[1] != 0)
+}
+
+/// The strengths report `r` gives the heavy left motor and the light right one, 0 to 1.
+fn motors(r: &[u8], c: usize) -> [f32; 2] {
+    let newer = r.get(c + 38).is_some_and(|f| f & RUMBLE[1] != 0);
+    if !newer && r[c] & 0x01 == 0 {
+        return [0.0; 2];
+    }
+    [r[c + 3], r[c + 2]].map(|m| f32::from(m) / 255.0)
+}
+
+/// Takes the ordinary rumble out of report `r`.
+fn hush(r: &mut [u8], c: usize) {
+    r[c] &= !RUMBLE[0];
+    (r[c + 2], r[c + 3]) = (0, 0);
+    if let Some(flags) = r.get_mut(c + 38) {
+        *flags &= !RUMBLE[1];
+    }
+    seal(r, c);
+}
+
+/// A report's flag for how loud the pad's own speaker is, where that stands, and as loud as it goes
+/// (below 0x3D it is silent).
+const SPEAKER: u8 = 0x20;
+const LOUD: usize = 5;
+const LOUDEST: u8 = 0x64;
+
+fn put_speaker(r: &mut [u8], c: usize, loud: u8) {
+    r[c] |= SPEAKER;
+    r[c + LOUD] = loud;
+    seal(r, c);
+}
+
 /// Another colour in a report that sets one; nothing else of it changes.
 fn put_light(r: &mut [u8], c: usize, rgb: [u8; 3]) {
     r[c + 44..c + 47].copy_from_slice(&rgb);
@@ -133,6 +172,10 @@ struct By {
     plays: Option<[u8; 2]>,
     /// The player lights show the stars: none, all off (a player's number looks like one).
     starry: bool,
+    /// The haptics play (haptics.rs), the rumble with them: none of it is asked of the pad.
+    haptics: bool,
+    /// The pad's speaker is to be silent: its sound output is open for the haptics.
+    shut: bool,
 }
 
 /// What the pad has to say of an effect it was sent: its kind; None: not one of ours.
@@ -173,7 +216,7 @@ impl By {
         let (flown, craft) = light::craft(&now, engine, crate::ride::speed_share(), crate::settings::craft_light(&now));
         let rev = light::rev(&now, engine, crate::settings::rpm_light()).or(flown);
         let seen = crate::watch::now();
-        By { at, now, want, level: crate::settings::pedal_light(), owner: owner(), fresh: crate::pad::pulls_fresh(500), rev, look: crate::settings::light_look(), craft, seen, water: crate::settings::water_light(&now, seen.water), plays: crate::pad::plays(100).map(|p| p.map(|(kind, _)| kind)), starry: crate::settings::stars() }
+        By { at, now, want, level: crate::settings::pedal_light(), owner: owner(), fresh: crate::pad::pulls_fresh(500), rev, look: crate::settings::light_look(), craft, seen, water: crate::settings::water_light(&now, seen.water), plays: crate::pad::plays(100).map(|p| p.map(|(kind, _)| kind)), starry: crate::settings::stars(), haptics: crate::haptics::plays(), shut: crate::haptics::shuts() }
     }
 }
 
@@ -250,6 +293,13 @@ struct Out {
     mine: Option<Instant>,
     /// The end's own report went to the pad.
     bye: bool,
+    /// The pad may play the ordinary rumble: its last report asked for it, or is not known.
+    rumbling: bool,
+    /// The launcher's rumble was taken out of what the pad got: it is due once the haptics end.
+    hushed: bool,
+    /// The pad's speaker is shut by us; how loud the launcher last had it (None: it never said).
+    shut: bool,
+    speaker: Option<u8>,
 }
 
 impl Out {
@@ -296,6 +346,10 @@ impl Out {
             turns: light::Turns::NEW,
             mine: None,
             bye: false,
+            rumbling: true,
+            hushed: false,
+            shut: false,
+            speaker: None,
         }
     }
 }
@@ -416,6 +470,10 @@ impl Out {
         self.silent = false;
         self.last.clear();
         self.last.extend_from_slice(r);
+        crate::haptics::motors(motors(r, c));
+        if r[c] & SPEAKER != 0 {
+            self.speaker = Some(r[c + LOUD]);
+        }
         let want = self.wanted(by.want);
         let to = std::array::from_fn(|i| match want[i] {
             Some(b) => Some(b),
@@ -456,6 +514,30 @@ impl Out {
                 put_leds(r, c, leds, self.dims);
             }
         }
+        self.haptics_in(r, c, by);
+    }
+
+    /// What the haptics need of a report `r` that goes to the pad now: no ordinary rumble while they
+    /// play, and the speaker shut where it has to be.
+    fn haptics_in(&mut self, r: &mut [u8], c: usize, by: &By) {
+        self.hushed = by.haptics && rumbles(r, c);
+        if self.hushed {
+            hush(r, c);
+        }
+        self.rumbling = rumbles(r, c);
+        if by.shut && (!self.shut || r[c] & SPEAKER != 0) {
+            put_speaker(r, c, 0);
+        } else if self.shut && !by.shut && r[c] & SPEAKER == 0 {
+            put_speaker(r, c, self.speaker.unwrap_or(LOUDEST));
+        }
+        self.shut = by.shut;
+    }
+
+    /// Whether the pad has to be told: no rumble any more, as the haptics play now, or the launcher's
+    /// again, as they have ended; and the speaker likewise.
+    fn haptics_due(&self, by: &By) -> bool {
+        let Some(c) = common(&self.last) else { return false };
+        by.shut != self.shut || if by.haptics { self.rumbling } else { self.hushed && motors(&self.last, c) != [0.0; 2] }
     }
 
     /// The player lights as `by` has them; None: the layer's own.
@@ -569,6 +651,8 @@ impl Out {
         let first = |of: &[light::Effect]| if alerts { of.iter().find_map(|e| light::Alert::of(*e, by.seen)) } else { None };
         let (before, after) = order.split_at(drive.unwrap_or(order.len()));
         let (before, after) = (first(before), first(after));
+        // Their hands are the last: whatever else the bar has to show comes before them.
+        let after = after.or(by.seen.hands.filter(|_| alerts).map(|_| light::Alert::Hands));
         if let Some(a) = before {
             return Some(self.alarm(by, a));
         }
@@ -618,6 +702,12 @@ impl Out {
                 return self.chosen.or(self.theirs).unwrap_or([0; 3]);
             }
             was => {
+                if let light::Alert::Flash(_, flash, long) = a {
+                    static SAID: AtomicU32 = AtomicU32::new(0);
+                    if SAID.fetch_add(1, Relaxed) < 200 {
+                        tracing::info!("light bar: shows {flash:?}{}", if long { ", three times" } else { "" });
+                    }
+                }
                 // One lightning after another, or one flash: what was there before them comes back.
                 if !matches!((was, a), (Some((light::Alert::Bolt(..), ..)), light::Alert::Bolt(..)) | (Some((light::Alert::Flash(..), ..)), light::Alert::Flash(..))) {
                     self.under = self.chosen.or(self.theirs);
@@ -633,7 +723,12 @@ impl Out {
             self.changed = Some(by.at);
         }
         self.alert = Some((a, since, second));
-        a.colour(&by.look, second, by.at.saturating_duration_since(since), self.under.unwrap_or([0; 3]))
+        // In time with the heart in R2, not with when the bar came to it.
+        let since = match by.seen.hands {
+            Some(ms) if a == light::Alert::Hands => Duration::from_millis(ms),
+            _ => by.at.saturating_duration_since(since),
+        };
+        a.colour(&by.look, second, since, self.under.unwrap_or([0; 3]))
     }
 
     /// In a boat and in the air: the throttle's colours over what the bar shows without it, or
@@ -838,13 +933,14 @@ impl Out {
         let triggers = (0..2).any(|i| self.has[i].unwrap_or(FREE) != to[i]);
         let starry = self.starry(by);
         let leds = self.leds_due(starry).filter(|_| common(&self.last).is_some_and(|c| self.last.len() >= c + 47));
-        if !triggers && light.is_none() && leds.is_none() {
+        let haptics = self.haptics_due(by);
+        if !triggers && light.is_none() && leds.is_none() && !haptics {
             self.late = None;
             return None;
         }
         // The layer is given a moment: it mostly has the same news to tell. Not
         // while a car starts: its second click has to be there in time.
-        let hurry = by.now.starting.is_some() || self.word.gone;
+        let hurry = by.now.starting.is_some() || self.word.gone || haptics;
         if !hurry && by.at.saturating_duration_since(*self.late.get_or_insert(by.at)) < Duration::from_millis(10) {
             return None;
         }
@@ -876,6 +972,8 @@ impl Out {
                 seal(&mut r, c);
             }
         }
+        let c = common(&r).unwrap_or(1);
+        self.haptics_in(&mut r, c, by);
         Some(r)
     }
 
@@ -931,11 +1029,19 @@ impl Out {
             return None;
         }
         let light = self.light_due(None);
-        if self.has.iter().any(|h| h.is_some_and(|b| b != FREE)) {
+        let r = if self.has.iter().any(|h| h.is_some_and(|b| b != FREE)) {
             Some(self.with_leds(self.again([FREE; 2], false, light)))
         } else {
             self.lights_back()
+        };
+        // Where Windows still has the pad open, its speaker stays shut.
+        if !self.shut || crate::haptics::shuts() {
+            return r;
         }
+        let mut r = r.unwrap_or_else(|| self.light_only(None, false));
+        let c = common(&r).unwrap_or(1);
+        put_speaker(&mut r, c, self.speaker.unwrap_or(LOUDEST));
+        Some(r)
     }
 
     /// The layer's own colour and player lights, where the pad has ours; None: it has not.
@@ -958,7 +1064,7 @@ impl Out {
         self.has = self.has.map(|h| h.map(|_| FREE));
         (self.shown, self.redo) = (self.theirs.or(self.shown), false);
         (self.blink, self.alert, self.waits) = (None, None, false);
-        self.leds = None;
+        (self.leds, self.shut) = (None, false);
     }
 
     /// The program ends, with the lock held: the report to end with, once (None: it had
@@ -1003,7 +1109,7 @@ impl Out {
                 self.own = own as usize;
             }
         }
-        (self.layer, self.pid) = (h as usize, pid);
+        (self.layer, self.pid, self.rumbling, self.shut) = (h as usize, pid, true, false);
         tracing::info!("pad: {} over {}", name(pid), if bluetooth { "Bluetooth" } else { "USB" });
     }
 
@@ -1333,6 +1439,11 @@ pub(crate) fn name(pid: u16) -> &'static str {
     if pid == 0x0DF2 { "DualSense Edge" } else { "DualSense" }
 }
 
+/// Whether the pad's speaker is shut by us: in a report that is on its way.
+pub(crate) fn shut() -> bool {
+    lock().shut
+}
+
 /// Product of the pad in use (0: none yet) and whether it is on Bluetooth.
 pub(crate) fn pad() -> (u16, bool) {
     let out = lock();
@@ -1391,6 +1502,7 @@ fn run() {
             find();
         }
         std::thread::sleep(Duration::from_millis(5));
+        crate::swipe::keys();
         crate::fishing::listen();
         if crate::paused() {
             crate::menu::close_for_pause();
@@ -1483,6 +1595,7 @@ fn run() {
             }
         }
     }
+    crate::swipe::keys_up();
     if event.is_null() {
         return;
     }
@@ -1523,6 +1636,7 @@ static TERMINATE: AtomicUsize = AtomicUsize::new(0);
 unsafe extern "system" fn terminate(process: HANDLE, code: u32) -> i32 {
     let _inside = crate::unload::Inside::enter();
     if process as isize == -1 {
+        crate::haptics::end();
         end();
     }
     unsafe { std::mem::transmute::<usize, TerminateFn>(TERMINATE.load(Acquire))(process, code) }
@@ -1727,7 +1841,7 @@ mod tests {
     /// own triggers: `ms` after `T0`.
     fn full(ms: u64) -> By {
         let now = feel::Now { in_vehicle: true, rolls: crate::ride::Rolls::Forward, pulls: [0, 255], ..feel::Now::default() };
-        By { at: t0() + Duration::from_millis(ms), now, want: [None; 2], level: 2, owner: None, fresh: true, rev: None, look: light::Look::default(), craft: None, seen: Default::default(), water: None, plays: None, starry: false }
+        By { at: t0() + Duration::from_millis(ms), now, want: [None; 2], level: 2, owner: None, fresh: true, rev: None, look: light::Look::default(), craft: None, seen: Default::default(), water: None, plays: None, starry: false, haptics: false, shut: false }
     }
 
     fn let_go(by: By) -> By {
@@ -2228,6 +2342,39 @@ mod tests {
         assert!(sent(&mut out, 0, 1000, |ms| By { look, owner: Some("DualSense+"), ..let_go(full(ms)) }).is_empty());
     }
 
+    /// Their hearts beat on the bar while they hold hands: only where nothing else is shown, and
+    /// in time with the one in R2 also when the bar comes back to them.
+    #[test]
+    fn two_hearts_beat_where_nothing_else_is_shown() {
+        use crate::watch::Seen;
+        let _one = serial();
+        let (pink, cyan, base, torch) = (light::PALETTE[11], light::PALETTE[6], [0, 0, 255], light::PALETTE[12]);
+        let look = light::Look { base: Some(base), ..light::Look::default() };
+        for (id, len, c) in SIZES {
+            let mut out = lit_pad(id, len, c);
+            // What the bar shows at each time.
+            let mut shown: Vec<(u64, [u8; 3])> = Vec::new();
+            let mut on = |from: u64, to: u64, by: &dyn Fn(u64) -> By| shown.extend(sent(&mut out, from, to, by).iter().map(|(ms, r)| (*ms, light_of(r, c).unwrap())));
+            let idle = |ms| By { look, ..let_go(full(ms)) };
+            let held = |ms: u64| By { seen: Seen { hands: ms.checked_sub(1000), ..Seen::default() }, ..idle(ms) };
+            on(0, 1000, &idle);
+            on(1000, 4000, &held);
+            // The flashlight comes before them.
+            on(4000, 5350, &|ms| By { seen: Seen { torch: true, ..held(ms).seen }, ..held(ms) });
+            on(5350, 8000, &held);
+            on(8000, 9000, &idle);
+            let at = |ms| shown.iter().rev().find(|s| s.0 <= ms).unwrap().1;
+            for s in [1000, 2000, 3000, 6000, 7000] {
+                assert_eq!((at(s + 20), at(s + 300), at(s + 900)), (pink, cyan, [0; 3]), "{len}, second {s}");
+            }
+            assert_eq!((at(990), at(5000), at(8900)), (base, torch, base), "{len}");
+            // Not over a pause menu.
+            let mut out = lit_pad(id, len, c);
+            let paused = |ms| By { now: feel::Now { paused: true, ..held(ms).now }, ..held(ms) };
+            assert!(sent(&mut out, 1000, 3000, paused).iter().all(|(_, r)| light_of(r, c).is_none_or(|rgb| rgb == base)), "{len}");
+        }
+    }
+
     /// The wanted stars on the player lights, apart from the bar; the layer's come back.
     #[test]
     fn the_stars_are_on_the_player_lights() {
@@ -2498,6 +2645,9 @@ mod tests {
                 flash: std::array::from_fn(|_| some(dice(16))), death: some(dice(16)), who: [some(dice(16)), some(dice(16))], joint: some(dice(16)), cocaine: white,
                 shift_level: 1 + dice(2) as u8, bright, order, ..light::Look::default()
             };
+            // Each as bright as the bar, or less.
+            let mut less = |rgb: [u8; 3]| light::dim(rgb, [100, 100, 50, 20][dice(4) as usize]);
+            let look = light::Look { police: look.police.map(&mut less), revs: look.revs.map(&mut less), shift: less(look.shift), flash: look.flash.map(&mut less), hearts: look.hearts.map(&mut less), ..look };
             let craft = [None, None, Some(Craft::Throttle), Some(Craft::Beacon)][dice(4) as usize];
             let revs = craft.is_none() && dice(2) == 0;
             let mut out = lit_pad(2, 64, 1);
@@ -2509,6 +2659,7 @@ mod tests {
             let (mut police, mut torch, mut weak, mut adrenaline, mut water, mut pulls, mut t, mut healed_at) = (Police::None, false, false, false, None, [0u8; 2], 0.2f32, 0u64);
             let (mut bolt_at, mut bolt_no, mut storm_at) = (0u64, 0u8, 0u64);
             let (mut cocaine, mut smoked_at, mut who, mut who_at) = (false, 0u64, false, 0u64);
+            let mut held: Option<u64> = None;
             let light = |rgb| light::Turns::light(rgb)[0];
             let mut lights = vec![(0u64, light([0, 0, 64]))];
             for ms in (2000..32_000).step_by(5) {
@@ -2537,7 +2688,11 @@ mod tests {
                 if ms - bolt_at >= 500 && dice(150) == 0 {
                     (bolt_at, bolt_no, storm_at) = (ms, bolt_no.wrapping_add(1), ms);
                 }
+                if dice(300) == 0 {
+                    held = if held.is_none() { Some(ms) } else { None };
+                }
                 let seen = Seen {
+                    hands: held.map(|from| ms - from),
                     police, torch, weak, adrenaline, healed: healed_at > 0 && ms - healed_at < 1500, storm: storm_at > 0 && ms - storm_at < 3000,
                     bolt: (bolt_at > 0 && ms - bolt_at < 720).then_some((bolt_no, bolt_no % 2 == 0)),
                     flash: flashes.at(ms), who: (who_at > 0).then(|| light::who_over(ms - who_at)).flatten().map(|over| (who, over)),
@@ -2958,6 +3113,98 @@ mod tests {
         }
     }
 
+    /// While the haptics play, neither the launcher's reports nor ours ask the pad for its ordinary
+    /// rumble (the pad would mute them); once they end the launcher's is back on the pad, once.
+    #[test]
+    fn no_rumble_is_asked_for_while_the_haptics_play() {
+        let _one = serial();
+        for (id, len, c) in SIZES {
+            for newer in [false, true] {
+                let asks = |heavy: u8, light: u8| {
+                    let mut r = blank(id == 0x31, len);
+                    (r[c], r[c + 2], r[c + 3]) = (if newer { 0x02 } else { 0x03 }, light, heavy);
+                    r[c + 38] = if newer { 0x04 } else { 0 };
+                    seal(&mut r, c);
+                    r
+                };
+                let quiet = |r: &[u8]| {
+                    assert_eq!((r[c] & 3, r[c + 38] & 4, r[c + 2], r[c + 3]), (0, 0, 0, 0), "{len} {newer}");
+                    assert!(c == 1 || r[74..78] == crc32(&[&[0xA2], &r[..74]]).to_le_bytes());
+                };
+                let by = |ms, haptics| By { haptics, ..let_go(full(ms)) };
+                let mut out = with(blank(id == 0x31, len));
+                // Without them: as it is, and nothing of ours.
+                let mut r = asks(200, 100);
+                out.take(&mut r, c, &by(0, false));
+                assert_eq!((r, out.due(&by(5, false)), out.due(&by(50, false))), (asks(200, 100), None, None), "{len} {newer}");
+                // They begin: the pad is told at once, and once.
+                quiet(&out.due(&by(60, true)).unwrap());
+                assert_eq!((out.due(&by(65, true)), out.due(&by(100, true))), (None, None));
+                let mut r = asks(50, 0);
+                out.take(&mut r, c, &by(110, true));
+                quiet(&r);
+                assert_eq!((crate::haptics::asked(), out.due(&by(115, true))), ([50.0 / 255.0, 0.0], None));
+                // One of ours for the triggers.
+                let pull = |ms, haptics| By { want: [Some([0x21; 11]), None], ..by(ms, haptics) };
+                assert_eq!(out.due(&pull(120, true)), None, "the launcher is given a moment");
+                let r = out.due(&pull(140, true)).unwrap();
+                quiet(&r);
+                assert_eq!(triggers(&r, c)[0], Some([0x21; 11]));
+                // They end: its rumble again, once.
+                let r = out.due(&pull(150, false)).unwrap();
+                assert_eq!((motors(&r, c), rumbles(&r, c)), ([50.0 / 255.0, 0.0], true), "{len} {newer}");
+                assert_eq!((out.due(&pull(155, false)), out.due(&pull(200, false))), (None, None));
+                // Nothing to bring back.
+                out.take(&mut asks(0, 0), c, &pull(210, true));
+                assert_eq!((crate::haptics::asked(), out.due(&pull(215, false)), out.due(&pull(260, false))), ([0.0; 2], None, None));
+            }
+        }
+        // A pad just found: whether it rumbles is not known, so it is told.
+        let mut out = with(blank(false, 64));
+        let by = |ms| By { haptics: true, ..let_go(full(ms)) };
+        assert!(out.due(&by(0)).is_some_and(|r| !rumbles(&r, 1)) && out.due(&by(50)).is_none());
+        crate::haptics::motors([0.0; 2]);
+    }
+
+    /// Where the haptics need the pad's whole sound output open, its speaker is shut by a report,
+    /// whatever the launcher says of it; then it is as loud again as the launcher had it, or as it goes.
+    #[test]
+    fn the_speaker_is_shut_while_the_output_is_open() {
+        let _one = serial();
+        for (id, len, c) in SIZES {
+            for theirs in [None, Some(0x50)] {
+                let by = |ms, shut| By { shut, ..let_go(full(ms)) };
+                let speaker = |r: &[u8]| (r[c] & SPEAKER != 0).then_some(r[c + LOUD]);
+                let says = |loud: Option<u8>| {
+                    let mut r = blank(id == 0x31, len);
+                    if let Some(loud) = loud {
+                        put_speaker(&mut r, c, loud);
+                    }
+                    r
+                };
+                let mut out = with(blank(id == 0x31, len));
+                let mut r = says(theirs);
+                out.take(&mut r, c, &by(0, false));
+                assert_eq!((r, out.due(&by(50, false))), (says(theirs), None), "{len}: nothing of ours without them");
+                let r = out.due(&by(60, true)).unwrap();
+                assert_eq!((speaker(&r), &r[c + 1..c + LOUD]), (Some(0), &[0u8; 4][..]));
+                assert!(c == 1 || r[74..78] == crc32(&[&[0xA2], &r[..74]]).to_le_bytes());
+                assert_eq!((out.shut, out.due(&by(65, true)), out.due(&by(100, true))), (true, None, None), "once");
+                // The launcher's own, with and without a word on it.
+                for (says_so, gets) in [(None, None), (theirs, theirs.map(|_| 0))] {
+                    let mut r = says(says_so);
+                    out.take(&mut r, c, &by(110, true));
+                    assert_eq!((speaker(&r), out.due(&by(115, true))), (gets, None), "{len}");
+                }
+                // The mod leaves just then, or they end.
+                let back = theirs.unwrap_or(LOUDEST);
+                assert_eq!(speaker(&out.farewell().unwrap()), Some(back));
+                assert_eq!(out.due(&by(120, false)).map(|r| speaker(&r)), Some(Some(back)), "{len}");
+                assert_eq!((out.due(&by(125, false)), out.due(&by(200, false)), out.farewell()), (None, None, None));
+            }
+        }
+    }
+
     /// The end: ENDED is set with the report made, and nothing of ours comes after it.
     #[test]
     fn the_end_puts_the_colour_back_and_ends_everything() {
@@ -3108,6 +3355,39 @@ mod tests {
             if c == 3 {
                 assert_eq!(r[74..78], crc32(&[&[0xA2], &r[..74]]).to_le_bytes());
             }
+        }
+    }
+
+    /// Guns left to the layer: out of the car, with one in hand, the pad gets what the layer has
+    /// set for it, by itself where the layer has nothing new to say, and its reports go through as
+    /// they are.
+    #[test]
+    fn a_gun_has_what_the_layer_set_for_it() {
+        use crate::trigger::{Options, Style, Trigger, encode, group};
+        let _one = serial();
+        let set_there = [encode(Trigger::Feedback { position: 2, strength: 2 }), encode(Trigger::Weapon { start: 3, end: 5, strength: 1 })];
+        let o = Options { guns: false, ..Options::default() };
+        let titles = |l2, r2| [Some(l2), Some(r2)];
+        let gun = feel::Now { group: group::RIFLE, titles: titles(Trigger::MultiFeedback([1, 1, 1, 1, 1, 1, 1, 2, 2, 1]), Trigger::Weapon { start: 2, end: 6, strength: 3 }), ..feel::Now::default() };
+        let car = feel::Now { in_vehicle: true, titles: titles(Trigger::MultiFeedback([0, 0, 0, 0, 0, 0, 0, 2, 1, 1]), Trigger::Off), ..gun };
+        for (id, len, c) in SIZES {
+            let by = |ms, now: feel::Now, o| By { now, want: feel::wanted(&now, Style::Enhanced, o), ..full(ms) };
+            let mut out = lit_pad(id, len, c);
+            let theirs = || { let mut r = lit(id, len, c); set(&mut r, c, set_there.map(Some)); r };
+            let mut r = theirs();
+            out.take(&mut r, c, &by(0, car, o));
+            let pedals = triggers(&r, c);
+            assert!((0..2).all(|i| pedals[i].is_some_and(|b| b != set_there[i])), "{len}: the car's stay the mod's");
+            let back = (10..100).find_map(|ms| out.due(&by(ms, gun, o))).expect("sent by itself");
+            assert_eq!(triggers(&back, c), set_there.map(Some), "{len}");
+            assert!((100..200).all(|ms| out.due(&by(ms, gun, o)).is_none()), "{len}: once");
+            let mut r = theirs();
+            out.take(&mut r, c, &by(200, gun, o));
+            assert_eq!(triggers(&r, c), set_there.map(Some), "{len}: goes through");
+            // With the mod's own they are its own.
+            let mut r = theirs();
+            out.take(&mut r, c, &by(300, gun, Options::default()));
+            assert!((0..2).all(|i| triggers(&r, c)[i] != Some(set_there[i])), "{len}");
         }
     }
 

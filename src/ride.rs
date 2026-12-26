@@ -10,7 +10,7 @@ use crate::ammo::PLAYER_PED_ID;
 use crate::models::{AIRBOATS, BICYCLES, BOATS, DRONES, HEAVY, HELICOPTERS, INFLATABLES, JETSKIS, KAYAKS, MOTORCYCLES, PLANES, SWITCHED, VEHICLES};
 use crate::vh::Api;
 
-const VEHICLE_USING: u64 = 0xE5D1_5782_9F6B_52FE;
+pub(crate) const VEHICLE_USING: u64 = 0xE5D1_5782_9F6B_52FE;
 const ENTITY_MODEL: u64 = 0x6DEF_2C9A_2589_560C;
 /// IS_VEHICLE_SIREN_ON (vehicle) -> bool, by its name in ViceHook's and VISE's lists.
 const SIREN_ON: u64 = 0x2BD8_340A_7E06_12F6;
@@ -332,6 +332,17 @@ impl Cough {
     }
 }
 
+/// Tests: as if it went so fast.
+#[cfg(test)]
+pub(crate) fn as_if_at(speed: f32) {
+    SPEED_NOW.store(speed.to_bits(), Relaxed);
+}
+
+/// Speed of the player's vehicle (m/s); None: unknown.
+pub(crate) fn speed() -> Option<f32> {
+    Some(f32::from_bits(SPEED_NOW.load(Relaxed)).abs()).filter(|s| s.is_finite())
+}
+
 /// How fast it goes against its top speed (0 to 1), as the title has both.
 pub(crate) fn speed_share() -> Option<f32> {
     let [speed, top] = [SPEED_NOW.load(Relaxed), TOP.load(Relaxed)].map(f32::from_bits);
@@ -522,6 +533,11 @@ fn of_model(id: u64) -> Option<Kind> {
     } else {
         has(&VEHICLES).then_some(Kind::Other)
     }
+}
+
+/// The same for any vehicle: used for one the player is a passenger in, for precipitation on the player.
+pub(crate) fn kind_of(api: &Api, [a, b]: [u64; 2]) -> Option<Kind> {
+    if api.has(ENTITY_MODEL) { of_model(api.ask(ENTITY_MODEL, &[a, b])[0]) } else { None }
 }
 
 /// The speed along the vehicle, as long as it makes sense as that.

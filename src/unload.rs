@@ -73,6 +73,7 @@ pub(crate) unsafe extern "C" fn on_unload() {
     crate::left();
     crate::menu::leave();
     crate::out::leave();
+    crate::haptics::leave();
     crate::update::leave();
     // SAFETY: only what this module changed, each checked before it is put back.
     if !unsafe { crate::loader::undo() } {
@@ -99,6 +100,7 @@ pub(crate) unsafe extern "C" fn on_unload() {
 /// has been entered for a while.
 unsafe extern "system" fn janitor(module: *mut c_void) -> u32 {
     crate::out::join();
+    crate::haptics::join();
     if !crate::update::join(Duration::from_secs(25)) {
         tracing::warn!("reload: the update check still runs; this copy stays loaded");
         return 0;
