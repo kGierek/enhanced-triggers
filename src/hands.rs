@@ -1,5 +1,6 @@
-//! Jason and Lucia holding hands: R2 is held down for as long as they do. The title gives the trigger
-//! no effect there, and does not report the state either: it is inferred from the player's actions.
+//! Jason and Lucia holding hands, which they do for as long as R2 is held. The title has no trigger effect for this and
+//! does not report the state. It is inferred from the tasks of the player's ped, the distance between the two
+//! characters and R2.
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 
@@ -10,35 +11,35 @@ use crate::vh::Api;
 
 /// GET_IS_TASK_ACTIVE (ped, task) -> bool.
 const TASK_ACTIVE: u64 = 0x3855_BEAA_4F89_FCCE;
-/// PLAYER::_GET_PARTNER_PED () -> ped, by its name in VISE's list.
+/// PLAYER::_GET_PARTNER_PED () -> ped (name from VISE's list).
 const PARTNER: u64 = 0xDA47_D31E_9BE2_9968;
 /// GET_ENTITY_COORDS (entity, bool) -> vector.
 const COORDS: u64 = 0x6C66_0BB2_5792_A0F9;
-/// On foot; and the activity of the player's hands: absent while the player held the other character's
-/// hand (three times in an in-game log), and present again on release.
+/// Tasks of the player's ped: on foot; and the one of free hands. The latter is not active while the player holds the
+/// other character's hand, and is active again after the release (measured).
 const ON_FOOT: u64 = 16;
 const HANDS_FREE: u64 = 19;
-/// Maximum distance between the two characters (m); once they are beside each other, the second value
-/// applies: they walk about 2 m apart, where the state toggled on and off (in-game log).
+/// Maximum distance between the two characters (m). The second value applies once they are beside each other: they walk
+/// about 2 m apart, so a single limit would switch the state on and off repeatedly.
 const NEAR: [f32; 2] = [2.0, 3.0];
-/// R2 further down than this (of 255).
+/// R2 counts as pulled above this position (0 to 255).
 const HELD: u8 = 20;
 const EVERY: u64 = 50;
-/// The last observation stays valid for this long (ms): for about 0.35 s in the middle of a walk the
-/// game did not report the other character (in-game log), and the script is suspended in the pause menu.
+/// How long the last result stays valid (ms). While they walk, the game may not report the other character for about
+/// 0.35 s (measured), and in the pause menu the script is suspended.
 const FRESH: u64 = 500;
 
-/// Out of [`HANDS_FREE`] a moment after the pull at the latest (ms): longer, and R2 does
+/// [`HANDS_FREE`] ends at most this long after R2 is pulled (ms). If it is still active after that, R2 is used for
 /// something else.
 const SLOW: u64 = 1000;
 
-/// When the player was last seen beside the other character with empty hands; since when the two have
+/// When the player was last beside the other character with empty hands (0: not at present); and since when they have
 /// been holding hands (0: they are not).
 static BESIDE: AtomicU64 = AtomicU64::new(0);
 static SINCE: AtomicU64 = AtomicU64::new(0);
-/// When they last let go.
+/// When they last stopped holding hands.
 static ENDED: AtomicU64 = AtomicU64::new(0);
-/// Since when they held them the last time, also after that.
+/// Start of the last hold; kept after its end.
 static LAST: AtomicU64 = AtomicU64::new(0);
 
 fn ticks() -> u64 {
@@ -46,34 +47,46 @@ fn ticks() -> u64 {
     unsafe { GetTickCount64() }
 }
 
-/// Whether R2 is used for holding hands: beside each other from before the pull on, so that the effect
-/// is in place when R2 is pulled (there, R2 always takes the other's hand); and whether they hold hands.
+/// Whether R2 is used for holding hands, and whether they are holding hands. The former is already the case when they
+/// are beside each other before R2 is pulled, so that the effect is in place in time: in this situation, R2 always
+/// takes the other's hand. `was`: the previous state; `apart`: distance (m); `pulled_for`: for how long R2 has been
+/// pulled (ms).
 fn step(was: bool, on_foot: bool, hands_free: bool, apart: f32, pulled_for: Option<u64>) -> (bool, bool) {
     let beside = on_foot && apart <= NEAR[usize::from(was)];
     let other = hands_free && pulled_for.is_some_and(|ms| ms > SLOW);
     (beside && !other, beside && !hands_free && pulled_for.is_some())
 }
 
-/// A heart: two short beats, then a rest.
+/// Heartbeat: two short beats, then a pause.
 pub(crate) fn beats(ms: u64) -> bool {
     matches!(ms % 1000, 0..=99 | 280..=379)
 }
 
-/// For how long they have held hands (ms); None: they do not. The light bar's heart goes by it,
-/// in time with R2's.
+/// For how long they have been holding hands (ms). None: they are not.
 pub(crate) fn held() -> Option<u64> {
     let (at, seen, since) = (ticks(), BESIDE.load(Relaxed), SINCE.load(Relaxed));
     (seen != 0 && at.saturating_sub(seen) < FRESH && since != 0).then(|| at.saturating_sub(since))
 }
 
-/// The hold (its start time) in which the hands can meet now: they meet about a second after the pull, and
-/// still do when R2 is released just before that (observed in an in-game recording).
+/// Time in which the hearts of the light bar fade out after they have let go (ms).
+const FADES: u64 = 800;
+
+/// For the hearts of the light bar: the time since they took each other's hand (ms), so that they coincide with the heart in
+/// R2, and the progress of their fade-out in tenths. None: neither.
+pub(crate) fn hearts() -> Option<(u64, u8)> {
+    let (at, from, ended) = (ticks(), LAST.load(Relaxed), ENDED.load(Relaxed));
+    let ago = at.saturating_sub(ended);
+    held().map(|ms| (ms, 0)).or_else(|| (from != 0 && ended > from && ago < FADES).then(|| (at.saturating_sub(from), (10 * ago / FADES) as u8)))
+}
+
+/// The hold, given by its start time, in which the hands can meet now. They meet about a second after R2 is pulled,
+/// even if R2 is released shortly before that (measured).
 pub(crate) fn meet() -> Option<u64> {
     let hold = LAST.load(Relaxed);
     (hold != 0 && (held().is_some() || ticks().saturating_sub(ENDED.load(Relaxed)) < 300)).then_some(hold)
 }
 
-/// They hold hands since then, or not at all.
+/// Tests only: they have been holding hands since then, or are not holding hands.
 #[cfg(test)]
 pub(crate) fn holds(since: Option<u64>) {
     let since = since.unwrap_or(0);
@@ -81,13 +94,14 @@ pub(crate) fn holds(since: Option<u64>) {
     BESIDE.store(if since != 0 { ticks() } else { 0 }, Relaxed);
 }
 
-/// Whether they hold hands, or did a moment ago: what the title has for letting go comes up to a second late.
+/// Whether they are holding hands, or were shortly before: the title's sound for the release begins up to a second
+/// later.
 pub(crate) fn lately() -> bool {
     held().is_some() || ticks().saturating_sub(ENDED.load(Relaxed)) < 1500
 }
 
-/// Whether R2 is their hands now, and whether the heart beats just then. With L1 held (the
-/// weapon wheel, or her own prompts) only once they hold them.
+/// Whether R2 is used for holding hands now, and whether the heartbeat is active at this moment. While L1 is held
+/// (weapon wheel, prompts for the other character), only if they are holding hands already.
 pub(crate) fn now(wheel: bool, pulls: [u8; 2]) -> (bool, bool) {
     felt(ticks(), BESIDE.load(Relaxed), SINCE.load(Relaxed), wheel, pulls[1])
 }
@@ -98,7 +112,7 @@ fn felt(at: u64, seen: u64, since: u64, wheel: bool, r2: u8) -> (bool, bool) {
     (hold || beside && !wheel, hold && beats(at.saturating_sub(since)))
 }
 
-/// From the script, each frame.
+/// Called by the script each frame.
 pub(crate) fn poll(api: &Api, weapon: u32, driving: bool) {
     static ASKED: AtomicU64 = AtomicU64::new(0);
     static PULLED: AtomicU64 = AtomicU64::new(0);
@@ -108,7 +122,7 @@ pub(crate) fn poll(api: &Api, weapon: u32, driving: bool) {
     let pulled = crate::pad::for_triggers().1[1] > HELD;
     let from = if !pulled { 0 } else { match PULLED.load(Relaxed) { 0 => at, from => from } };
     PULLED.store(from, Relaxed);
-    // They no longer do, and why.
+    // Ends the hold. `why`: reason, for the log.
     let over = |why: &str| {
         let was = SINCE.swap(0, Relaxed);
         if was != 0 {
@@ -126,9 +140,9 @@ pub(crate) fn poll(api: &Api, weapon: u32, driving: bool) {
         return none("off");
     }
     if driving || weapon != 0 {
-        return none(if driving { "in a vehicle" } else { "a weapon in his hand" });
+        return none(if driving { "in a vehicle" } else { "a weapon in the hand" });
     }
-    // Not told for a moment is no news; for longer it is over.
+    // Missing values end the state only after [`FRESH`].
     let untold = |why: &str| {
         if at.saturating_sub(BESIDE.load(Relaxed)) >= FRESH {
             none(why);
@@ -138,15 +152,15 @@ pub(crate) fn poll(api: &Api, weapon: u32, driving: bool) {
         return;
     }
     ASKED.store(at, Relaxed);
-    // Whom the game takes away or brings just then is not asked for.
+    // Characters that the game removes or creates while it loads must not be queried.
     if crate::watch::loading(api) {
         return untold("the game loads");
     }
     let (me, other) = (api.ask(PLAYER_PED_ID, &[]), api.ask(PARTNER, &[]));
     if me == [0; 2] || other == [0; 2] || other == me {
-        return untold("the other is not told");
+        return untold("the other ped is not reported");
     }
-    // A vector is x and y in the first cell, z in the second.
+    // A vector consists of x and y in the first cell and z in the second.
     let of = |e: [u64; 2]| { let c = api.ask(COORDS, &[e[0], e[1], 1]); [c[0] as u32, (c[0] >> 32) as u32, c[1] as u32].map(f32::from_bits) };
     let (a, b) = (of(me), of(other));
     let apart = (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt();
@@ -157,7 +171,7 @@ pub(crate) fn poll(api: &Api, weapon: u32, driving: bool) {
         tracing::info!("hands: {} the other, {apart:.1} m apart, on foot {on_foot}, hands free {hands_free}", if beside { "beside" } else { "not beside" });
     }
     if !hold {
-        over(if !pulled { "R2 let go" } else if !on_foot { "not on foot" } else if hands_free { "his hands are free" } else { "too far apart" });
+        over(if !pulled { "R2 let go" } else if !on_foot { "not on foot" } else if hands_free { "the hands are free" } else { "too far apart" });
     } else if SINCE.compare_exchange(0, at, Relaxed, Relaxed).is_ok() {
         LAST.store(at, Relaxed);
         if said() {
@@ -173,7 +187,7 @@ mod tests {
     #[test]
     fn beside_each_other_r2_is_their_hands() {
         assert_eq!(step(false, true, true, 0.8, None), (true, false), "there before the pull");
-        assert_eq!(step(false, true, true, 0.8, Some(200)), (true, false), "he slows down first");
+        assert_eq!(step(false, true, true, 0.8, Some(200)), (true, false), "the player slows down first");
         assert_eq!(step(false, true, false, 0.8, Some(400)), (true, true));
         assert_eq!(step(false, true, true, 0.8, Some(1500)), (false, false), "something else");
         assert_eq!(step(false, true, false, 6.0, Some(400)), (false, false));
@@ -189,12 +203,12 @@ mod tests {
     #[test]
     fn it_is_felt_as_long_as_it_was_just_seen() {
         let at = 100_000;
-        assert_eq!(felt(at, 0, 0, false, 255), (false, false), "nobody beside him");
+        assert_eq!(felt(at, 0, 0, false, 255), (false, false), "no ped beside the player");
         assert_eq!(felt(at, at - 40, 0, false, 0), (true, false), "waits for the pull");
         assert_eq!(felt(at, at - 40, 0, true, 0), (false, false), "the weapon wheel is free");
         assert_eq!(felt(at, at - 40, at - 50, true, 255), (true, true), "held, L1 or not");
         assert_eq!(felt(at, at - 40, at - 150, false, 255), (true, false), "between the beats");
-        assert_eq!(felt(at, at - 400, at - 5000, false, 255), (true, true), "not told for a moment");
+        assert_eq!(felt(at, at - 400, at - 5000, false, 255), (true, true), "not reported for a moment");
         assert_eq!(felt(at, at - 500, at - 5000, false, 255), (false, false));
         assert_eq!(felt(at, at - 40, at - 50, false, 10), (true, false), "just let go");
     }

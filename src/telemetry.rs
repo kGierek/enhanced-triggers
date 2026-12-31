@@ -1,13 +1,10 @@
-//! The engine's own numbers, as the title's components hold them: the
-//! revolutions, the redline and the gear. The chain is Kerosene's (MIT; see
-//! THIRD-PARTY.txt) for build 1.0.2.1, as YFTX04's YF04 fork (GPL-3.0) put it
-//! in this mod: its component lookups, their bytes checked here before anything
-//! is called, and their offsets.
+//! The engine's values as held by the title's components: revolutions, redline and gear. The chain of pointers is that
+//! of Kerosene (MIT; see THIRD-PARTY.txt) for build 1.0.2.1, as ported to this mod by YFTX04 in the YF04 fork
+//! (GPL-3.0): its component lookups, whose bytes are checked here before anything is called, and its offsets.
 //!
-//! Only reads, from the title's vehicle part on its thread, and every number is
-//! checked before it is believed.
+//! This module only reads, on the title's thread as part of its vehicle update, and checks each value for plausibility.
 //!
-//! The revolutions make the rev limiter's buzz ([`at_limiter`]).
+//! The revolutions control the beats of the engine at high revs (revs.rs).
 
 use std::ffi::c_void;
 use std::sync::Mutex;
@@ -16,26 +13,27 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering:
 use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
-/// The title's component lookups, and the entity's own: the same accessor.
-pub(crate) const CHECK: usize = 0x0575_280;
+/// The title's component lookups, both with the same code. They return 0 for anything that is not a vehicle.
 const ENGINE: usize = 0x505_72A0;
 const GEARBOX: usize = 0x505_6860;
-/// What each of them starts with.
-pub(crate) const ACCESSOR: [u8; 16] = [0x89, 0xC8, 0x25, 0, 0, 0x3E, 0, 0x3D, 0, 0, 4, 0, 0x75, 0x3A, 0x81, 0xE1];
-/// Radians a second to revolutions a minute.
+/// The first bytes of each lookup, and where the instructions in them end.
+const ACCESSOR: [u8; 16] = [0x89, 0xC8, 0x25, 0, 0, 0x3E, 0, 0x3D, 0, 0, 4, 0, 0x75, 0x3A, 0x81, 0xE1];
+const ENDS: [usize; 4] = [2, 7, 12, 14];
+/// Conversion from radians per second to revolutions per minute.
 const RPM_PER_RAD: f32 = 9.549_296_586;
 
-/// The engine, where its numbers are read.
+/// The engine's values.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Engine {
     pub rpm: f32,
     pub redline: f32,
     pub idle: f32,
-    /// -1 reversing, 1 and up forwards.
+    /// -1: reverse; from 1 on: forward gears; 0: none of them, or not known.
     pub gear: i32,
-    /// The last one forwards.
+    /// The highest forward gear; 0: not known.
     pub top: i32,
-    /// It is on, by the title's own flag: an electric one stands still, too.
+    /// Whether the engine is on, from the title's own flag. The revolutions do not show it: an electric motor that is
+    /// on may stand still.
     pub on: bool,
 }
 
@@ -47,21 +45,20 @@ static IDLE: AtomicU32 = AtomicU32::new(0);
 static GEAR: AtomicI32 = AtomicI32::new(0);
 static TOP: AtomicI32 = AtomicI32::new(0);
 static ON: AtomicBool = AtomicBool::new(false);
-/// The entity whose numbers were last logged (0: none).
+/// The entity whose values were logged last (0: none).
 static LAST_ECS: AtomicU32 = AtomicU32::new(0);
-/// Reads that failed in a row: a moment's miss is no news.
+/// Number of failed reads in a row. Single ones are not reported.
 static FAILS: AtomicU32 = AtomicU32::new(0);
-/// Said once, for the log.
+/// Whether the failure has been reported in the log, which is done only once.
 static TOLD: AtomicBool = AtomicBool::new(false);
-/// How long a resolved vehicle chain is reused before it is checked again.
+/// How long the resolved pointers of a vehicle are used before they are resolved again (ms).
 const CHAIN_MS: u64 = 1_000;
 
-/// The resolved pointers for the vehicle in use: the component lookups and
-/// the engine's redline/idle change rarely, so they are re-resolved once a
-/// second (or at once when the vehicle changes) instead of every frame.
+/// The resolved pointers for the current vehicle. The components, the redline and the idle speed rarely change, so they
+/// are read again once a second, or immediately if the vehicle changes, instead of in every frame.
 struct Chain {
     vehicle: usize,
-    /// The engine's component, for [`Engine::on`].
+    /// The component that contains the engine, for [`Engine::on`].
     drive: usize,
     engine: usize,
     redline: f32,
@@ -69,9 +66,9 @@ struct Chain {
     at: u64,
 }
 
-/// The gearbox fields that do not change with each gear: its block, the
-/// number of gears, the first forward slot and the reverse slot. The current
-/// slot at `+0xC4` is read every frame for the gear-change feedback.
+/// The fields of the gearbox that do not depend on the current gear: its address, the number of gears, the first
+/// forward slot and the reverse slot. The current slot at `+0xC4` is read in every frame, for the feedback of gear
+/// changes.
 #[derive(Clone, Copy)]
 struct GearBox {
     box0: usize,
@@ -103,7 +100,7 @@ impl GearBox {
 
 static CHAIN: Mutex<Option<Chain>> = Mutex::new(None);
 
-/// The engine's numbers now, where they are read.
+/// The engine's current values. None: not known.
 pub(crate) fn engine() -> Option<Engine> {
     KNOWN.load(Relaxed).then(|| Engine {
         rpm: f32::from_bits(RPM.load(Relaxed)),
@@ -115,12 +112,14 @@ pub(crate) fn engine() -> Option<Engine> {
     })
 }
 
-/// Checks the title's own bytes, once: without them nothing here is called.
-/// The vehicle check is shorter than the two lookups: that is how far
-/// Kerosene compares it.
+/// Whether one of the title's lookups of this kind is at `at`, hooked by a layer or not.
+pub(crate) fn looks_up(at: usize) -> bool {
+    crate::loader::starts(at, &ACCESSOR, &ENDS)
+}
+
+/// Checks the title's code at both lookups. If it differs, nothing in this module is called.
 pub(crate) fn install(base: usize) -> bool {
-    let held = read::<[u8; 13]>(base + CHECK).is_some_and(|b| b.as_slice() == &ACCESSOR[..13])
-        && [ENGINE, GEARBOX].iter().all(|&rva| read::<[u8; 16]>(base + rva) == Some(ACCESSOR));
+    let held = [ENGINE, GEARBOX].iter().all(|&rva| looks_up(base + rva));
     if held {
         BASE.store(base, Relaxed);
     }
@@ -133,7 +132,7 @@ fn say(why: &str) {
     }
 }
 
-/// A vehicle that cannot be read: tried again next frame, said once it stays so.
+/// Called when the values of a vehicle cannot be read. Reported from the 20th failure in a row on.
 fn fail(why: &str) {
     KNOWN.store(false, Relaxed);
     LAST_ECS.store(0, Relaxed);
@@ -142,21 +141,30 @@ fn fail(why: &str) {
     }
 }
 
-/// A vehicle's engine, from its own entity: `vehicle` is the title's pointer.
-/// The component chain is re-resolved once a second or when the vehicle
-/// changes; every frame only the engine's revolutions are read.
+/// The engine and the gearbox (0: none) of a vehicle, from the title's own lookups. None: it has no engine, or is not a
+/// vehicle.
+///
+/// The lookup for retractable wheels (0x575280) is not suitable for excluding what is not a vehicle: it finds something
+/// in every plane that has them, so those planes would have no engine.
+fn parts(look: impl Fn(usize) -> usize) -> Option<(usize, usize)> {
+    let drive = look(ENGINE);
+    valid(drive).then(|| (drive, look(GEARBOX)))
+}
+
+/// Reads the engine of `vehicle`, the address of the title's entity. The pointers are resolved once a second or when
+/// the vehicle changes; in every frame only the revolutions, the gear and whether the engine is on are read.
 pub(crate) fn poll(vehicle: usize) {
     let base = BASE.load(Relaxed);
     if base == 0 {
         return;
     }
     let now = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() };
-    // A vehicle that could not be read is tried again once a second, not every frame.
+    // A vehicle whose values could not be read is tried again after [`CHAIN_MS`], not in every frame.
     static FAILED: Mutex<(usize, u64)> = Mutex::new((0, 0));
     {
         let failed = FAILED.lock().unwrap_or_else(|e| e.into_inner());
         if failed.0 == vehicle && now.saturating_sub(failed.1) < CHAIN_MS {
-            // Not another vehicle's numbers meanwhile.
+            // The values of the previous vehicle are no longer valid.
             KNOWN.store(false, Relaxed);
             return;
         }
@@ -175,26 +183,19 @@ pub(crate) fn poll(vehicle: usize) {
             note("no entity");
             return;
         };
-        // The title's own check: a handle of another kind is no vehicle.
-        if component(base, CHECK, ecs) != 0 {
-            drop(slot);
-            note("no vehicle in it");
-            return;
-        }
-        let (drive, trans) = (component(base, ENGINE, ecs), component(base, GEARBOX, ecs));
-        if !valid(drive) {
+        let Some((drive, trans)) = parts(|rva| component(base, rva, ecs)) else {
             drop(slot);
             note("no engine");
             return;
-        }
-        // The engine's component holds the engine itself at +0xF0; its numbers are there.
+        };
+        // The component points to the engine itself at +0xF0, which contains the values.
         let Some(engine) = read::<usize>(drive + 0xF0).filter(|&p| valid(p)) else {
             drop(slot);
             note("no engine in it");
             return;
         };
-        // The gearbox may not be read (a layout of its own): the revolutions still are,
-        // but the rev limiter then stays quiet, as the gear might be the top one.
+        // A gearbox with another layout cannot be read. The revolutions are used nevertheless, but the rev limiter has
+        // no effect then, as the current gear could be the top gear.
         let gears = valid(trans).then_some(trans + 0x10);
         let air = matches!(crate::ride::kind(), Some(crate::ride::Kind::Plane | crate::ride::Kind::Helicopter));
         let Some((rpm, redline, idle, gear, top)) = read_engine(engine, gears, air) else {
@@ -225,6 +226,7 @@ pub(crate) fn poll(vehicle: usize) {
     };
     let engine = chain.engine;
     ON.store(is_on(chain.drive), Relaxed);
+    crate::nitrous::frame(read(chain.drive + crate::nitrous::FIELDS));
     let redline = chain.redline;
     let gearbox = chain.gearbox;
     let rpm = read::<f32>(engine + 0x34)
@@ -249,12 +251,12 @@ pub(crate) fn poll(vehicle: usize) {
     }
 }
 
-/// What GET_IS_VEHICLE_ENGINE_RUNNING answers by (VISE's vehicle-physics-controls-1.0.2.1.md).
+/// The flag that GET_IS_VEHICLE_ENGINE_RUNNING returns (VISE's vehicle-physics-controls-1.0.2.1.md).
 fn is_on(drive: usize) -> bool {
     read::<u8>(drive + 0x10).is_some_and(|flags| flags & 4 != 0)
 }
 
-/// What stands where the engine's numbers should: once a vehicle, for the log.
+/// For the log, once per vehicle: the values that were read if they are not plausible.
 fn tell_raw(ecs: u32, engine: usize) {
     static TOLD: Mutex<(u32, u32)> = Mutex::new((0, 0));
     let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
@@ -263,19 +265,20 @@ fn tell_raw(ecs: u32, engine: usize) {
     }
     *told = (ecs, told.1 + 1);
     let raw = [0x34, 0x70, 0x74].map(|at| read::<f32>(engine + at).unwrap_or(f32::NAN));
-    tracing::info!("engine: not believed: {raw:?} radians a second (now, redline, idle)");
+    tracing::info!("engine: implausible values are ignored: {raw:?} rad/s (now, redline, idle)");
 }
 
-/// Out of a vehicle: nothing of it carries over.
+/// Discards all values: the player is not driving.
 pub(crate) fn clear() {
+    crate::nitrous::clear();
     KNOWN.store(false, Relaxed);
     LAST_ECS.store(0, Relaxed);
     *CHAIN.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-/// (RPM, redline, idle, gear, top gear); the gearbox is optional, the engine
-/// numbers are not. Every number that is read has to make sense; `air`: a rotor turns far
-/// slower than a car's engine, a turbine faster.
+/// Reads revolutions, redline, idle speed (rpm), gear and top gear. The gearbox is optional. None: one of the engine's
+/// values is not plausible. `air`: an aircraft, with a wider range of values, as a rotor turns far more slowly than a
+/// car's engine and a turbine faster.
 fn read_engine(engine: usize, gears: Option<usize>, air: bool) -> Option<(f32, f32, f32, i32, i32)> {
     let rpm = read::<f32>(engine + 0x34)? * RPM_PER_RAD;
     let redline = read::<f32>(engine + 0x70)? * RPM_PER_RAD;
@@ -289,7 +292,7 @@ fn read_engine(engine: usize, gears: Option<usize>, air: bool) -> Option<(f32, f
     Some((rpm, redline, idle, gear, top))
 }
 
-/// The current gear and the top one, where the gearbox has the car's layout.
+/// The current gear and the top gear, if the gearbox has the layout of a car's.
 fn read_gears(box0: usize) -> Option<(i32, i32)> {
     let gb = GearBox::read(box0)?;
     let gear = gb.current()?;
@@ -297,8 +300,7 @@ fn read_gears(box0: usize) -> Option<(i32, i32)> {
 }
 
 pub(crate) fn component(base: usize, rva: usize, ecs: u32) -> usize {
-    // SAFETY: the title's own accessor, whose bytes install checked; a handle
-    // of another kind is answered with 0 by it.
+    // SAFETY: the title's own function, whose bytes [`install`] has checked; it returns 0 for a handle of another kind.
     unsafe { std::mem::transmute::<usize, unsafe extern "C" fn(u32) -> usize>(base + rva)(ecs) }
 }
 
@@ -306,102 +308,68 @@ pub(crate) fn valid(at: usize) -> bool {
     at >= 0x1_0000 && at < 0x8000_0000_0000 && at & 7 == 0
 }
 
-/// The title's own memory, read without a fault if it is not there.
+/// Reads the title's memory. None: not readable.
 pub(crate) fn read<T: Copy>(at: usize) -> Option<T> {
     if at < 0x1_0000 {
         return None;
     }
     let mut out = std::mem::MaybeUninit::<T>::uninit();
     let mut got = 0;
-    // SAFETY: a buffer of T's own size, this process's memory.
+    // SAFETY: a buffer of the size of T, and this process's own memory.
     let ok = unsafe { ReadProcessMemory(GetCurrentProcess(), at as *const c_void, out.as_mut_ptr().cast(), size_of::<T>(), &mut got) };
     (ok != 0 && got == size_of::<T>()).then(|| unsafe { out.assume_init() })
 }
 
-/// The rev limiter: the engine held at its redline with the gas pedal pressed. From an in-game
-/// log: wheelspin, a hill and top speed hold 97-100% of the redline for seconds, with 1-3% of
-/// noise; an automatic gear change only reaches 95-98% momentarily. Therefore the effect starts
-/// after 300 ms at 97% and ends below 94% or when the gas pedal is released.
-#[derive(Default)]
-struct Limiter {
-    since: Option<u64>,
-    on: bool,
+/// The engine speed, the throttle and the gear for revs.rs and roar.rs, and whether L2 is the throttle, as it is in
+/// reverse. `pulls`: positions of L2 and R2. None: the engine speed is not known, or it is an electric motor, which has no
+/// strokes.
+pub(crate) fn turns(pulls: [u8; 2], bike: bool) -> (Option<crate::revs::Look>, bool) {
+    engine().map_or((None, false), |e| look(&e, pulls, bike, crate::pedals::model(), crate::ride::speed()))
 }
 
-impl Limiter {
-    fn step(&mut self, ms: u64, share: Option<f32>, gas: bool) -> bool {
-        match share {
-            Some(share) if gas && share >= 0.94 => {
-                if share >= 0.97 {
-                    let since = *self.since.get_or_insert(ms);
-                    self.on |= ms.saturating_sub(since) >= 300;
-                } else if !self.on {
-                    self.since = None;
-                }
-            }
-            _ => *self = Limiter::default(),
-        }
-        self.on
-    }
-}
-
-static LIMITER: Mutex<Limiter> = Mutex::new(Limiter { since: None, on: false });
-
-/// (The engine is held at its redline, the gas is L2): `pulls` are L2's and R2's.
-/// Reversing, L2 is the gas.
-pub(crate) fn at_limiter(pulls: [u8; 2]) -> (bool, bool) {
-    let engine = engine();
-    let back = engine.is_some_and(|e| e.gear == -1);
-    // In the top gear this is top speed, held for as long as the player drives: no vibration
-    // there, to avoid a prolonged effect. Wheelspin and hills keep it. If the gear is not read
-    // (layout of another gearbox), it could be the top gear: no vibration.
-    let top = engine.is_some_and(|e| e.gear != -1 && !(e.top > 0 && (1..e.top).contains(&e.gear)));
-    let gas = pulls[usize::from(!back)] >= 200 && !top;
-    let share = engine.filter(|e| e.redline > 0.0).map(|e| e.rpm / e.redline);
-    let mut limiter = LIMITER.lock().unwrap_or_else(|e| e.into_inner());
-    // Taken under the lock: several threads ask, and an older time must not come later.
-    let ms = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() };
-    let was = limiter.on;
-    let on = limiter.step(ms, share, gas);
-    if on != was {
-        static SAID: AtomicU32 = AtomicU32::new(0);
-        if SAID.fetch_add(1, Relaxed) < 200 {
-            let e = engine.unwrap_or(Engine { rpm: 0.0, redline: 0.0, idle: 0.0, gear: 0, top: 0, on: false });
-            tracing::info!("engine: {} the rev limiter, {:.0} rpm of {:.0}, gear {}", if on { "at" } else { "off" }, e.rpm, e.redline, e.gear);
-        }
-    }
-    (on, back)
+/// `model`: number of the vehicle's model; `goes`: its speed (m/s).
+fn look(e: &Engine, pulls: [u8; 2], bike: bool, model: u64, goes: Option<f32>) -> (Option<crate::revs::Look>, bool) {
+    let back = e.gear == -1;
+    let look = (e.redline > 0.0 && !crate::pedals::electric(e)).then(|| crate::revs::Look {
+        share: e.rpm / e.redline,
+        pull: pulls[usize::from(!back)],
+        gear: e.gear,
+        gears: e.top,
+        only: e.top == 1,
+        top: e.top > 1 && e.gear == e.top,
+        bike,
+        goes: goes.unwrap_or(f32::NAN),
+        // A tuned engine or gearbox changes its gears at other speeds.
+        vehicle: model.rotate_left(24) ^ u64::from(e.redline.round() as u32) << 8 ^ e.top as u64,
+    });
+    (look, back)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Values from an in-game log: 97% held starts it after 300 ms, the peak of a gear change
-    /// does not, noise above 94% keeps it, below 94% or releasing the gas pedal ends it.
-    #[test]
-    fn the_limiter_is_held_not_touched() {
-        let mut l = Limiter::default();
-        let run = |l: &mut Limiter, at: u64, share: f32, gas: bool| l.step(at, Some(share), gas);
-        // A gear change: 94, 98, 87.
-        assert!(!run(&mut l, 0, 0.94, true) && !run(&mut l, 100, 0.98, true) && !run(&mut l, 200, 0.87, true));
-        // Spinning wheels: 98-100% held.
-        assert!(!run(&mut l, 1000, 0.98, true) && !run(&mut l, 1200, 0.99, true) && run(&mut l, 1300, 1.0, true));
-        assert!(run(&mut l, 1400, 0.95, true), "noise keeps it");
-        assert!(!run(&mut l, 1500, 0.93, true), "under 94% it ends");
-        assert!(!run(&mut l, 1600, 0.98, true) && run(&mut l, 1900, 0.99, true));
-        assert!(!run(&mut l, 2000, 0.99, false), "the gas let go");
-        assert!(!l.step(2100, None, true), "nothing read");
-        // Between 94% and 97% it does not begin.
-        let mut m = Limiter::default();
-        assert!(!run(&mut m, 0, 0.96, true) && !run(&mut m, 500, 0.96, true));
-    }
-
+    /// The function that these bytes belong to masks the type out of the handle (0x3E0000); if it is not that of a
+    /// vehicle (0x40000), it jumps to its end, where it returns 0.
     #[test]
     fn the_accessors_bytes_are_the_ones_checked() {
-        // The vehicle check compares the first 13; the two lookups all 16.
-        assert_eq!(ACCESSOR[..13], [0x89, 0xC8, 0x25, 0, 0, 0x3E, 0, 0x3D, 0, 0, 4, 0, 0x75]);
-        assert_eq!(ACCESSOR[13..], [0x3A, 0x81, 0xE1]);
+        assert_eq!(ACCESSOR, [0x89, 0xC8, 0x25, 0, 0, 0x3E, 0, 0x3D, 0, 0, 4, 0, 0x75, 0x3A, 0x81, 0xE1]);
+    }
+
+    /// The title's lookup for retractable wheels (0x575280) finds something in the Dodo, which must not exclude its
+    /// engine.
+    #[test]
+    fn a_plane_that_folds_its_wheels_has_an_engine() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let title = |rva: usize| {
+            asked.borrow_mut().push(rva);
+            [(ENGINE, 0x1_0000), (GEARBOX, 0x2_0000)].iter().find(|a| a.0 == rva).map_or(0x3_0000, |a| a.1)
+        };
+        assert_eq!(parts(title), Some((0x1_0000, 0x2_0000)));
+        assert_eq!(*asked.borrow(), [ENGINE, GEARBOX], "nothing else is asked");
+        // Without a gearbox; and without an engine, or not a vehicle.
+        assert_eq!(parts(|rva| if rva == ENGINE { 0x1_0000 } else { 0 }), Some((0x1_0000, 0)));
+        assert_eq!(parts(|_| 0), None);
     }
 
     #[test]
@@ -411,15 +379,15 @@ mod tests {
         assert!(read::<u32>(0).is_none() && read::<u32>(usize::MAX - 8).is_none());
     }
 
-    /// The fields read where Kerosene finds them: radians a second made rpm,
-    /// the gear counted from the first forward one, reverse as -1.
+    /// The fields are read at Kerosene's offsets: radians per second are converted to rpm; gears are counted from the
+    /// first forward one, and reverse is -1.
     #[test]
     fn the_engine_fields_are_read_where_they_lie() {
         let engine = vec![0u64; 32];
         let gears = vec![0u64; 64];
         let e = engine.as_ptr() as *mut u8;
         let b = gears.as_ptr() as *mut u8;
-        // SAFETY: plain writes into the buffers above, at aligned offsets inside them.
+        // SAFETY: writes to the buffers above, at aligned offsets within them.
         unsafe {
             (e.add(0x34) as *mut f32).write(5000.0 / RPM_PER_RAD);
             (e.add(0x70) as *mut f32).write(7000.0 / RPM_PER_RAD);
@@ -432,9 +400,8 @@ mod tests {
         let (rpm, redline, idle, gear, top) = read_engine(engine.as_ptr() as usize, Some(gears.as_ptr() as usize), false).unwrap();
         assert!((rpm - 5000.0).abs() < 0.1 && (redline - 7000.0).abs() < 0.1 && (idle - 800.0).abs() < 0.1);
         assert_eq!((gear, top), (3, 6));
-        // Reverse is the reversing gear, whatever its index; no reverse lets a
-        // slot zero be first.
-        // SAFETY: as above.
+        // The slot of the reverse gear results in -1, whatever its index; here it is slot 0, which above, without a
+        // reverse gear, is the first forward one. SAFETY: as above.
         unsafe {
             (b.add(0xE4) as *mut i32).write(0);
             (b.add(0xE8) as *mut i32).write(1);
@@ -442,16 +409,14 @@ mod tests {
         }
         let (_, _, _, gear, top) = read_engine(engine.as_ptr() as usize, Some(gears.as_ptr() as usize), false).unwrap();
         assert_eq!((gear, top), (-1, 5));
-        // Without the car's gearbox (a motorcycle, or a gear out of the box)
-        // the engine's own numbers are still read.
-        // SAFETY: as above.
+        // If the gearbox has another layout, as that of a motorcycle, or the gear is out of range, the engine's values
+        // are still read. SAFETY: as above.
         unsafe { (b.add(0xC4) as *mut i32).write(6) };
         let (rpm, _, _, gear, top) = read_engine(engine.as_ptr() as usize, Some(gears.as_ptr() as usize), false).unwrap();
         assert!((rpm - 5000.0).abs() < 0.1 && (gear, top) == (0, 0));
         let (rpm, _, _, gear, top) = read_engine(engine.as_ptr() as usize, None, false).unwrap();
         assert!((rpm - 5000.0).abs() < 0.1 && (gear, top) == (0, 0));
-        // An impossible speed is still no reading.
-        // SAFETY: as above.
+        // Implausible revolutions: no values. SAFETY: as above.
         unsafe { (e.add(0x34) as *mut f32).write(-1.0) };
         assert!(read_engine(engine.as_ptr() as usize, None, false).is_none());
     }

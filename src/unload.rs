@@ -1,9 +1,8 @@
-//! Leaving a running game for a newer copy. ViceHook's reload (Insert, or HotReload when
-//! an .asi changes) calls `on_unload` first, since ViceHook 0.10.0. What the mod changed
-//! in the title and the layer is put back, so that the new copy starts as on a fresh
-//! start, and once no thread runs here any more the module goes. Where something cannot
-//! be put back (another mod hooked the same place after this one) this copy stays loaded
-//! for good and lets everything pass.
+//! Removes the mod from a running game, so that a newer copy can take its place. ViceHook's reload (Insert, or
+//! HotReload when an .asi file changes) calls [`on_unload`] first, since ViceHook 0.10.0. The changes that the mod has
+//! made to the title and the layer are reverted, so that the new copy finds the same conditions as at a normal start.
+//! The module is unloaded once none of its code is running any more. If a change cannot be reverted because another mod
+//! has hooked the same place later, this copy stays loaded permanently, and its hooks only pass the calls on.
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::*};
@@ -15,9 +14,9 @@ use windows_sys::Win32::System::LibraryLoader::{
 };
 use windows_sys::Win32::System::Threading::CreateThread;
 
-/// The mod has left: every hook passes straight on.
+/// The mod is inactive: every hook only passes its call on.
 static GONE: AtomicBool = AtomicBool::new(false);
-/// Threads in the hooks now, and how often one was entered.
+/// Number of threads inside a hook at the moment, and number of times that a hook has been entered.
 static INSIDE: AtomicUsize = AtomicUsize::new(0);
 static ENTERED: AtomicUsize = AtomicUsize::new(0);
 
@@ -25,7 +24,7 @@ pub(crate) fn gone() -> bool {
     GONE.load(Acquire)
 }
 
-/// Held while a hook runs: the module does not go while one does.
+/// Held while a hook is running: the module is not unloaded during that time.
 pub(crate) struct Inside(());
 
 impl Inside {
@@ -44,10 +43,10 @@ impl Drop for Inside {
     }
 }
 
-/// The reference `hold` took, which `janitor` gives back.
+/// The reference to the module taken by [`hold`]; [`janitor`] releases it.
 static HELD: AtomicUsize = AtomicUsize::new(0);
 
-/// Keeps this module loaded whoever frees it, until `janitor` lets it go.
+/// Keeps this module loaded, even if other references to it are released, until [`janitor`] releases this one.
 pub(crate) fn hold() {
     let mut module = std::ptr::null_mut();
     // SAFETY: an address in this module.
@@ -56,7 +55,7 @@ pub(crate) fn hold() {
     }
 }
 
-/// Keeps this module loaded for good.
+/// Keeps this module loaded permanently.
 fn pin() {
     let mut module = std::ptr::null_mut();
     let flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN;
@@ -64,25 +63,26 @@ fn pin() {
     unsafe { GetModuleHandleExW(flags, pin as *const () as *const u16, &mut module) };
 }
 
-/// ViceHook's unload handler: on the script thread, just before the reload unloads the
-/// module. It must not wait.
+/// ViceHook's unload handler: called on the script thread, just before the reload unloads the module. It must not
+/// block.
 pub(crate) unsafe extern "C" fn on_unload() {
     if GONE.swap(true, AcqRel) {
         return;
     }
     crate::left();
+    crate::early::leave();
     crate::menu::leave();
     crate::out::leave();
     crate::haptics::leave();
     crate::update::leave();
-    // SAFETY: only what this module changed, each checked before it is put back.
+    // SAFETY: reverts only changes made by this module, each of which is checked first.
     if !unsafe { crate::loader::undo() } {
-        tracing::warn!("reload: another mod hooked a place after this one; this copy stays loaded and lets everything pass");
+        tracing::warn!("reload: another mod hooked a place after this one; this copy stays loaded and passes all calls on");
         pin();
         return;
     }
     let module = HELD.load(Acquire);
-    // SAFETY: a thread of our own, given the reference `hold` took.
+    // SAFETY: a thread of this module, which receives the reference taken by `hold`.
     let thread = match module {
         0 => std::ptr::null_mut(),
         _ => unsafe { CreateThread(std::ptr::null(), 0, Some(janitor), module as *const c_void, 0, std::ptr::null_mut()) },
@@ -91,16 +91,19 @@ pub(crate) unsafe extern "C" fn on_unload() {
         pin();
         return;
     }
-    // SAFETY: our own handle; the thread runs on without it.
+    // SAFETY: the handle has just been created here; the thread continues without it.
     unsafe { CloseHandle(thread) };
     tracing::info!("reload: the hooks are out");
 }
 
-/// Lets the module go once nothing runs in it: the sending thread has ended and no hook
-/// has been entered for a while.
+/// Unloads the module once none of its code is running: the sending thread, the haptics and the update check have
+/// ended, and no hook has been entered for 100 ms. If the update check does not end within 25 s, or if hooks are still
+/// being entered after 10 s, the module stays loaded.
 unsafe extern "system" fn janitor(module: *mut c_void) -> u32 {
+    crate::early::join();
     crate::out::join();
     crate::haptics::join();
+    crate::art::join();
     if !crate::update::join(Duration::from_secs(25)) {
         tracing::warn!("reload: the update check still runs; this copy stays loaded");
         return 0;
@@ -121,7 +124,8 @@ unsafe extern "system" fn janitor(module: *mut c_void) -> u32 {
         std::thread::sleep(Duration::from_millis(2));
     }
     crate::out::close();
-    tracing::info!("reload: this copy goes");
-    // SAFETY: the reference `hold` took; nothing of this module runs after it.
+    tracing::info!("reload: this copy is unloaded");
+    crate::log_ends();
+    // SAFETY: the reference taken by `hold`; no code of this module runs after this call.
     unsafe { FreeLibraryAndExitThread(module as HMODULE, 0) }
 }

@@ -1,6 +1,6 @@
-//! Whether a newer version is out: once per start, a thread of its own asks GitHub for
-//! the latest release (one HTTPS request through WinHTTP, nothing downloaded), and the
-//! script shows a short notice once the player is in the game. Off with `check_updates`.
+//! Check for a newer version. Once per start of the game, a separate thread queries GitHub for the latest release (one
+//! HTTPS request through WinHTTP; nothing is downloaded), and the script shows a short notice once the player is in the
+//! game. The option `check_updates` switches the check off.
 
 use std::ffi::c_void;
 use std::sync::Mutex;
@@ -19,14 +19,14 @@ use windows_sys::w;
 use crate::vh::Api;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// "pid version": this game has been told about this version already (a reload).
+/// Environment variable with "pid version": this version has already been checked in this process, before a reload.
 const MARKER: &str = "ENHANCED_TRIGGERS_UPDATE";
-/// The notice, in the menu's language: the newer version, then the installed one. The related mods
-/// use the same wording.
-pub(crate) const NOTICE: &str = "Enhanced Triggers {} is out. You have {}.";
-/// More of an answer than this is not read.
+/// The notice, translated into the menu's language. It contains the newer version, then the installed one. The related
+/// mods use the same wording.
+pub(crate) const NOTICE: &str = "Enhanced DualSense {} is out. You have {}.";
+/// Maximum number of bytes that are read of the response.
 const MOST: usize = 512 * 1024;
-/// Each of WinHTTP's steps: resolving, connecting, sending, receiving (ms).
+/// Time limit for each step of WinHTTP: resolving, connecting, sending, receiving (ms).
 const TIMEOUT: i32 = 5000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,28 +34,28 @@ enum Outcome {
     /// The newer version, as "1.2.3".
     Newer(String),
     Current,
-    /// Why not: "offline or unavailable", "HTTP 403", ...
+    /// The check was not possible; the reason: "offline or unavailable", "HTTP 403", ...
     Skipped(String),
 }
 
-/// What the thread found, for the script.
+/// Result of the thread, for the script.
 static OUTCOME: Mutex<Option<Outcome>> = Mutex::new(None);
 static THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 static STOP: AtomicBool = AtomicBool::new(false);
 
 fn marker() -> String {
-    // SAFETY: a plain query.
+    // SAFETY: only queries the id of the process.
     format!("{} {VERSION}", unsafe { windows_sys::Win32::System::Threading::GetCurrentProcessId() })
 }
 
-/// From `start`, once.
+/// Called once when the mod starts.
 pub(crate) fn start() {
     if !crate::settings::check_updates() {
         tracing::info!("update check: off");
         return;
     }
     if std::env::var(MARKER).is_ok_and(|v| v == marker()) {
-        // Asked in this game already (a reload of the same version).
+        // Already checked in this process, before a reload of the same version.
         return;
     }
     match std::thread::Builder::new().name("et-update".into()).spawn(run) {
@@ -86,31 +86,31 @@ fn run() {
     *OUTCOME.lock().unwrap_or_else(|e| e.into_inner()) = Some(outcome);
 }
 
-/// `text` as a C string of UTF-16.
+/// `text` in UTF-16, terminated by 0.
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
-/// A WinHTTP handle of this thread's own, closed when dropped.
+/// A WinHTTP handle that belongs to this thread and is closed when dropped.
 struct Own(*mut c_void);
 
 impl Drop for Own {
     fn drop(&mut self) {
-        // SAFETY: our own handle, closed once.
+        // SAFETY: a handle owned by this value, closed only once.
         unsafe { WinHttpCloseHandle(self.0) };
     }
 }
 
 const OFFLINE: &str = "offline or unavailable";
 
-/// The latest release, as GitHub tells it.
+/// GitHub's response on the latest release.
 fn fetch() -> Result<Vec<u8>, String> {
     let offline = || OFFLINE.to_owned();
     let agent = wide(&format!("EnhancedTriggers/{VERSION} (+https://github.com/kGierek/enhanced-triggers)"));
-    // SAFETY: WinHTTP's functions, each with what it asks for; every handle is closed
-    // once (`Own`).
+    // SAFETY: the functions of WinHTTP receive the parameters that they require; each handle is closed only once
+    // ([`Own`]).
     unsafe {
-        // Windows' own proxy settings; before Windows 8.1, WinHTTP's.
+        // The proxy settings of Windows; before Windows 8.1, those of WinHTTP.
         let mut session = WinHttpOpen(agent.as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, std::ptr::null(), std::ptr::null(), 0);
         if session.is_null() {
             session = WinHttpOpen(agent.as_ptr(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, std::ptr::null(), std::ptr::null(), 0);
@@ -168,7 +168,7 @@ fn fetch() -> Result<Vec<u8>, String> {
     }
 }
 
-/// The first `"tag_name": "..."` in the answer, without its quotes.
+/// The value of the first `"tag_name"` in the response, without its quotes.
 fn tag_name(body: &[u8]) -> Option<&str> {
     const KEY: &[u8] = b"\"tag_name\"";
     let at = body.windows(KEY.len()).position(|w| w == KEY)? + KEY.len();
@@ -177,7 +177,7 @@ fn tag_name(body: &[u8]) -> Option<&str> {
     std::str::from_utf8(&rest[..end]).ok()
 }
 
-/// "1.2.3", "v1.2" or "1": the numbers, missing ones 0. Nothing after them ("-rc1").
+/// The numbers in "1.2.3", "v1.2" or "1"; missing ones are 0. None: anything else follows them, such as "-rc1".
 pub(crate) fn parse(tag: &str) -> Option<[u32; 3]> {
     let tag = tag.strip_prefix(['v', 'V']).unwrap_or(tag);
     let mut out = [0; 3];
@@ -192,27 +192,27 @@ pub(crate) fn parse(tag: &str) -> Option<[u32; 3]> {
     parts.next().is_none().then_some(out)
 }
 
-/// Delay from when the game has a player until the notice is shown, its display time, and the fade-out time
+/// Delay between the first frame with a player and the notice, display time of the notice, and duration of its fade-out
 /// at the end (ms). The same in all related mods.
 const AFTER: u64 = 8_000;
 const SHOWN: u64 = 6_500;
 const FADES: u64 = 400;
-/// Its position: ViceHook's own notifications start at 0.86 and extend upwards, and each of the related mods
-/// has its own line: 0 Fire Rate Fix, 1 this mod, 2 Dynamic Weather & Seasons.
+/// Position of the notice. ViceHook's own notifications start at 0.86 and extend upwards; each of the related mods has
+/// a line of its own: 0 Fire Rate Fix, 1 this mod, 2 Dynamic Weather & Seasons.
 const LINE: f32 = 1.0;
 const Y: f32 = 0.86 - 0.046 * LINE;
 
-/// When the notice is shown: once.
+/// Timing of the notice, which is shown only once.
 #[derive(Default)]
 struct Turn {
-    /// The game had a player for the first time; the notice began (ms).
+    /// When the game had a player for the first time, and when the notice appeared (ms).
     player: Option<u64>,
     begun: Option<u64>,
 }
 
 impl Turn {
-    /// From each frame: for how long it is still shown (ms), None where it is not. `player`: there
-    /// is one; `news`: there is something to tell, and the game is in front.
+    /// Called each frame. Returns for how much longer the notice is shown (ms); None: it is not shown. `player`:
+    /// whether the game has a player; `news`: whether there is a notice, and the game's window is in front.
     fn step(&mut self, ms: u64, player: bool, news: bool) -> Option<u64> {
         if player {
             self.player.get_or_insert(ms);
@@ -224,13 +224,13 @@ impl Turn {
     }
 }
 
-/// The colours of its ground, its bar and its text (RRGGBBAA) with `left` ms to go: ViceHook's own.
+/// Colours of the background, the bar and the text (RRGGBBAA) with `left` ms to go: those of ViceHook's notifications.
 fn colours(left: u64) -> [u32; 3] {
     let fade = (left as f32 / FADES as f32).min(1.0);
     [0x0E11_18E8, 0xFF3E_9AFF, 0xF2F2_F7FFu32].map(|c| c & 0xFFFF_FF00 | ((c & 0xFF) as f32 * fade) as u32)
 }
 
-/// As ViceHook draws a notification of its own, whose time cannot be chosen.
+/// Draws the notice like a notification of ViceHook. A real one is not suitable, as its display time cannot be chosen.
 fn draw(api: &Api, text: &str, left: u64) {
     let [ground, bar, words] = colours(left);
     api.rect(0.015, Y, 0.30, 0.040, ground);
@@ -247,15 +247,15 @@ struct Pending {
 static PENDING: Mutex<Pending> = Mutex::new(Pending { turn: Turn { player: None, begun: None }, notice: None });
 
 fn mark() {
-    // SAFETY: the process's own environment, as any program sets it; from the script.
+    // SAFETY: sets a variable in the environment of this process; called only from the script.
     unsafe { std::env::set_var(MARKER, marker()) };
 }
 
-/// From the script, each frame.
+/// Called by the script each frame.
 pub(crate) fn poll(api: &Api) {
     let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
     let Pending { turn, notice } = &mut *pending;
-    // SAFETY: a plain query.
+    // SAFETY: only reads the clock.
     let ms = unsafe { GetTickCount64() };
     let outcome = match OUTCOME.try_lock() {
         Ok(mut o) => o.take(),
@@ -272,7 +272,7 @@ pub(crate) fn poll(api: &Api) {
             mark();
         }
         Some(Outcome::Skipped(why)) => {
-            // Not marked: a reload of the same copy may ask again, once online.
+            // Not marked as checked: after a reload the check is repeated, as there may be a connection by then.
             api.log(&format!("{}: update check skipped ({why})", crate::NAME));
         }
         None => {}
@@ -295,20 +295,20 @@ pub(crate) fn poll(api: &Api) {
     }
 }
 
-/// The mod leaves the game (a reload), on the script thread: the request is given up at
-/// its next step, without waiting. Its handles stay the thread's: WinHTTP forbids closing
-/// one while a call on it runs.
+/// Called on the script's thread when the mod is unloaded. The request is aborted at its next step, and this function
+/// does not wait for it. The handles are left to the thread, as WinHTTP does not permit closing one while a call with
+/// it is in progress.
 pub(crate) fn leave() {
     STOP.store(true, Release);
 }
 
-/// Waits up to `most` for the thread to end; whether it has (or there was none).
+/// Waits for the thread to end, `most` at the longest. Returns whether it has ended or there was none.
 pub(crate) fn join(most: Duration) -> bool {
     let Some(thread) = THREAD.lock().unwrap_or_else(|e| e.into_inner()).take() else { return true };
     let start = Instant::now();
     while !thread.is_finished() {
         if start.elapsed() >= most {
-            // Let go of: it still runs in this module.
+            // The thread is detached; it is still executing code of this module.
             drop(thread);
             return false;
         }
@@ -322,7 +322,7 @@ pub(crate) fn join(most: Duration) -> bool {
 mod tests {
     use super::*;
 
-    /// The real request: `--ignored`, with a network.
+    /// Performs the actual request; needs `--ignored` and a network connection.
     #[test]
     #[ignore]
     fn github_answers() {
@@ -337,7 +337,7 @@ mod tests {
         let body = br#"{"url":"x","html_url":"y","id":1,"author":{"login":"kGierek"},"tag_name" :  "v0.2.6","name":"0.2.6","body":"see \"tag_name\": \"v9\""}"#;
         assert_eq!(tag_name(body), Some("v0.2.6"));
         assert_eq!(tag_name(br#"{"tag_name":"0.3.0"}"#), Some("0.3.0"));
-        assert_eq!(tag_name(br#"{"body":"no tag \"tag_name\": \"v9\""}"#), None, "escaped in a text is not it");
+        assert_eq!(tag_name(br#"{"body":"no tag \"tag_name\": \"v9\""}"#), None, "escaped within a text it does not count");
         let bad: [&[u8]; 6] = [b"", b"{}", br#"{"tag_name": 5}"#, br#"{"tag_name": "v1"#, br#"{"tag_name""#, br#"{"name": "v1"}"#];
         for bad in bad {
             assert_eq!(tag_name(bad), None, "{}", String::from_utf8_lossy(bad));
@@ -378,7 +378,8 @@ mod tests {
             assert_eq!(t.step(ms, ms % 40 == 0, true), None, "{ms}");
         }
         assert_eq!([28_000, 28_020, 34_499, 34_500, 34_520, 90_000].map(|ms| t.step(ms, false, true)), [Some(6_500), Some(6_480), Some(1), None, None, None]);
-        // Told later, or in front later: at once then, and for as long.
+        // The result arrives later, or the window comes to the front later: the notice appears immediately then, for
+        // the same time.
         let mut t = Turn::default();
         t.step(1_000, true, false);
         assert_eq!((t.step(60_000, false, false), t.step(61_000, false, true), t.step(67_499, false, false), t.step(67_500, false, true)), (None, Some(6_500), Some(1), None));
@@ -391,6 +392,6 @@ mod tests {
         assert_eq!(colours(200), [0x0E111874, 0xFF3E9A7F, 0xF2F2F77F]);
         assert_eq!(colours(0), [0x0E111800, 0xFF3E9A00, 0xF2F2F700]);
         assert!((Y - 0.814).abs() < 1e-6, "{Y}");
-        assert_eq!(crate::lang::fill(NOTICE, &["0.2.6", "0.2.5"]), "Enhanced Triggers 0.2.6 is out. You have 0.2.5.");
+        assert_eq!(crate::lang::fill(NOTICE, &["0.2.6", "0.2.5"]), "Enhanced DualSense 0.2.6 is out. You have 0.2.5.");
     }
 }

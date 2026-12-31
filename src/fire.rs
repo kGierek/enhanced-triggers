@@ -1,8 +1,10 @@
-//! The companion mod Berserk, for the touchpad swipes. It shares a memory page named `Local\FireMode.<pid>`
-//! (the mod's originally planned name), which indicates that it is running and accepts a request for the
-//! next fire rate. Berserk itself is switched by a key that its ini defines. Berserk creates the page; its
-//! layout is agreed between the two mods. Berserk may load after this mod, or unload and load again (a reload):
-//! while no instance is active behind the page known here, a page is looked up by its name.
+//! Interface to the companion mod Berserk, for the swipes on the touchpad and for its page in the menu (berserk.rs).
+//! Berserk creates a page of shared memory named `Local\FireMode.<pid>` (FireMode was the planned name of that mod).
+//! The page shows whether Berserk is running and accepts requests for the next or the previous fire rate; its layout is
+//! agreed between the two mods. Berserk itself is switched on and off by a key defined in its ini.
+//!
+//! Berserk may be loaded later than this mod, and may be unloaded and loaded again. As long as no running instance is
+//! behind the known page, the page is looked up by its name.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -13,61 +15,62 @@ use windows_sys::Win32::System::Memory::{FILE_MAP_READ, FILE_MAP_WRITE, MapViewO
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 
-/// The first number in it, there once the rest is.
+/// The first number in the page. Berserk writes it when the rest is complete.
 const MAGIC: u32 = 0x3144_4D46;
-/// How often the next fire rate was asked for, and the one before: anyone adds one.
+/// Offsets of the counters of requests for the next and for the previous fire rate. Each request adds 1.
 const NEXT: usize = 0x08;
 const BEFORE: usize = 0x0C;
-/// The clock's low half (ms) in the mod's last frame; 0: it has left. It stands still while
-/// the game is paused: that holds the scripts, and the mod is still there.
+/// Offset of the time of Berserk's last frame (lower half of the clock, ms); 0: it has been unloaded. The value does
+/// not change while the game is paused, as scripts are suspended then, although Berserk is still loaded.
 const ALIVE: usize = 0x10;
-/// Where in this process its functions are that list its options and choose one (64 bits each, 0: none).
+/// Offsets of the addresses of two functions in this process, one that lists Berserk's options and one that sets one of
+/// them (64 bits each, 0: none).
 const LENDS: [usize; 2] = [0x28, 0x30];
 const SIZE: usize = 4096;
-/// After this long without a frame (ms) the mod does nothing any more.
+/// After this time without a frame (ms), Berserk counts as not running.
 const STILL: u32 = 2000;
-/// How often its page is looked for (ms).
+/// Interval at which the page is looked up and Berserk's ini is read (ms).
 const EVERY: u64 = 2000;
 
-/// Where the page is mapped here (0: none yet). It stays mapped for good, also once its mod has
-/// left: the pad's thread writes to it.
+/// Address at which the page is mapped (0: none yet). It stays mapped even after Berserk has been unloaded, as the
+/// thread that reads the controller writes to it.
 static PAGE: AtomicUsize = AtomicUsize::new(0);
-/// The clock's low half at our script's first frame after a pause.
+/// Time of the first frame of this mod's script after a pause (lower half of the clock, ms).
 static BACK: AtomicU32 = AtomicU32::new(0);
 
 fn cell(page: usize, at: usize) -> &'static AtomicU32 {
-    // SAFETY: inside the page, which stays mapped, and aligned.
+    // SAFETY: within the page, which stays mapped, and aligned.
     unsafe { AtomicU32::from_ptr((page + at) as *mut u32) }
 }
 
 fn name() -> Vec<u16> {
-    // SAFETY: a plain query.
+    // SAFETY: only queries the id of the process.
     format!("Local\\FireMode.{}\0", unsafe { GetCurrentProcessId() }).encode_utf16().collect()
 }
 
-/// Whether the mod behind `page` is there and at work. After a pause its script has its first
-/// frame when ours has, or a moment later: the time counts from there.
+/// Whether the mod behind `page` is loaded and running. After a pause, its script may have its first frame slightly
+/// later than the script of this mod, so the time since that one counts, too.
 fn works(page: usize) -> bool {
     if page == 0 || cell(page, 0).load(Acquire) != MAGIC {
         return false;
     }
     let (alive, back) = (cell(page, ALIVE).load(Relaxed), BACK.load(Relaxed));
-    // Only now: neither is later than the clock then.
-    // SAFETY: only reads the clock.
+    // The clock is read last, so that neither of the two times is later. SAFETY: only reads the clock.
     let now = unsafe { GetTickCount64() } as u32;
     alive != 0 && (crate::paused() || [alive, back].into_iter().any(|at| now.wrapping_sub(at) < STILL))
 }
 
-/// The page that has the name now, if its mod is at work.
+/// The page that has this name at present, if its mod is running.
 fn find() -> Option<usize> {
-    // SAFETY: plain calls; a page that is not taken is known to nobody and goes again.
+    // SAFETY: a page that is not used is unmapped again, and its address has not been stored anywhere.
     unsafe {
         let map = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, 0, name().as_ptr());
         if map.is_null() {
             return None;
         }
         let at = MapViewOfFile(map, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, SIZE);
-        // The page is there without it, and its name goes with its mod: the next copy makes its own.
+        // The page stays mapped without this handle. As the handle is closed, the name disappears together with
+        // Berserk, and its next instance creates a page of its own.
         CloseHandle(map);
         let page = at.Value as usize;
         if works(page) {
@@ -80,19 +83,20 @@ fn find() -> Option<usize> {
     }
 }
 
-/// Its ini, beside ours; and the key there that switches berserk on and off (0: none).
+/// Berserk's ini, in the same folder as the one of this mod; and the key defined there that switches berserk on and off
+/// (0: none).
 static INI: OnceLock<PathBuf> = OnceLock::new();
 static SWITCH: AtomicU32 = AtomicU32::new(B);
 const B: u32 = 0x42;
 
-/// Where the mods are.
+/// Sets the folder of the mods.
 pub(crate) fn lives_in(dir: &Path) {
     _ = INI.set(dir.join("Berserk.ini"));
 }
 
-/// `BerserkKey` as it reads it; B where the file does not say.
+/// The key defined by `BerserkKey`, read as Berserk does; B if the file does not contain it.
 fn switch(ini: &[u8]) -> u32 {
-    // Notepad may have saved it as UTF-16.
+    // Notepad can save the file as UTF-16.
     let text = match ini {
         [0xFF, 0xFE, rest @ ..] => String::from_utf16_lossy(&rest.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()),
         _ => String::from_utf8_lossy(ini).into_owned(),
@@ -108,13 +112,13 @@ fn switch(ini: &[u8]) -> u32 {
     }
 }
 
-/// The key that switches berserk on and off, where the mod is there and has one. From any thread.
+/// The key that switches berserk on and off, if the mod is running and has one. Can be called from any thread.
 pub(crate) fn key() -> Option<u32> {
     let key = SWITCH.load(Relaxed);
     (key != 0 && runs()).then_some(key)
 }
 
-/// When the script had its last frame, and when it last looked for the page (ms).
+/// Times of the last frame of this mod's script and of the last lookup of the page (ms).
 struct Script {
     frame: u64,
     looked: u64,
@@ -129,7 +133,7 @@ impl Script {
             return;
         }
         self.looked = ms;
-        // The ini setting may be changed while the game is running.
+        // The ini may be changed while the game is running.
         if swiped && let Some(ini) = INI.get().and_then(|path| std::fs::read(path).ok()) {
             SWITCH.store(switch(&ini), Relaxed);
         }
@@ -143,19 +147,19 @@ impl Script {
     }
 }
 
-/// From the script, each frame; `swiped`: a swipe is for that mod.
+/// Called by the script each frame. `swiped`: whether one of the swipes is assigned to Berserk.
 pub(crate) fn frame(ms: u64, swiped: bool) {
     static SCRIPT: Mutex<Script> = Mutex::new(Script { frame: 0, looked: 0 });
     SCRIPT.lock().unwrap_or_else(|e| e.into_inner()).step(ms, swiped);
 }
 
-/// Whether the mod is there and at work.
+/// Whether Berserk is loaded and running.
 pub(crate) fn runs() -> bool {
     works(PAGE.load(Acquire))
 }
 
-/// The functions it lends (berserk.rs), while its script goes on: asked before each call and never kept, as that mod can
-/// be loaded anew at any time.
+/// The functions that Berserk provides (berserk.rs), while its script is running. They must be queried again before
+/// each call and not be stored, as Berserk can be loaded anew at any time.
 pub(crate) fn lends() -> Option<[usize; 2]> {
     let page = PAGE.load(Acquire);
     if page == 0 || cell(page, 0).load(Acquire) != MAGIC {
@@ -164,12 +168,12 @@ pub(crate) fn lends() -> Option<[usize; 2]> {
     let alive = cell(page, ALIVE).load(Acquire);
     // SAFETY: only reads the clock.
     let now = unsafe { GetTickCount64() } as u32;
-    // SAFETY: inside the page, which stays mapped, and aligned.
+    // SAFETY: within the page, which stays mapped, and aligned.
     let lends = LENDS.map(|at| unsafe { AtomicU64::from_ptr((page + at) as *mut u64) }.load(Acquire) as usize);
     (alive != 0 && now.wrapping_sub(alive) < STILL && !lends.contains(&0)).then_some(lends)
 }
 
-/// Asks for the next fire rate, or the one before; whether anyone is there to do it. From any thread.
+/// Requests the next or the previous fire rate. Returns whether Berserk is running. Can be called from any thread.
 pub(crate) fn rate(next: bool) -> bool {
     let page = PAGE.load(Acquire);
     works(page) && {
@@ -189,17 +193,17 @@ pub(crate) mod tests {
         unsafe { GetTickCount64() }
     }
 
-    /// The other mod's side.
+    /// The side of Berserk.
     struct Mod {
         map: HANDLE,
         view: MEMORY_MAPPED_VIEW_ADDRESS,
-        /// Its page was there already, from a copy before it.
+        /// The page existed already, from a previous instance.
         old: bool,
     }
 
     impl Mod {
         fn comes() -> Self {
-            // SAFETY: plain calls.
+            // SAFETY: creates and maps a page of its own.
             unsafe {
                 let map = CreateFileMappingW(INVALID_HANDLE_VALUE, std::ptr::null(), PAGE_READWRITE, 0, SIZE as u32, name().as_ptr());
                 let old = GetLastError() == ERROR_ALREADY_EXISTS;
@@ -210,13 +214,13 @@ pub(crate) mod tests {
         fn cell(&self, at: usize) -> &'static AtomicU32 {
             cell(self.view.Value as usize, at)
         }
-        /// Its last frame was `ago` ms ago.
+        /// Sets the time of the last frame to `ago` ms ago.
         fn frame(&self, ago: u64) {
             self.cell(ALIVE).store((now() - ago) as u32, Relaxed);
         }
         fn leaves(self) {
             self.cell(ALIVE).store(0, Relaxed);
-            // SAFETY: its own, used nowhere any more.
+            // SAFETY: the view and the handle of this instance, which are not used any more.
             unsafe {
                 UnmapViewOfFile(self.view);
                 CloseHandle(self.map);
@@ -224,19 +228,20 @@ pub(crate) mod tests {
         }
     }
 
-    /// Our script, `ms` after what it did last: only its own state is made older, not the clock.
+    /// Advances the script by `ms`. The clock cannot be changed; instead, the stored times are moved back.
     fn later(s: &mut Script, ms: u64) {
         (s.frame, s.looked) = (s.frame - ms, s.looked - ms);
         BACK.store(BACK.load(Relaxed).wrapping_sub(ms as u32), Relaxed);
     }
 
-    /// Its page as it is with these two functions lent, and its last frame so many ms ago; None: it has left.
+    /// Provides a page with these two functions, the last frame being the given number of ms ago. None: Berserk has
+    /// been unloaded.
     pub(crate) fn lent(what: Option<(usize, usize, u64)>) {
         static OWN: OnceLock<usize> = OnceLock::new();
         let page = *OWN.get_or_init(|| Box::leak(Box::new([0u64; SIZE / 8])).as_ptr() as usize);
         let (options, choose, ago) = what.unwrap_or((0, 0, 0));
         for (at, is) in LENDS.into_iter().zip([options, choose]) {
-            // SAFETY: inside the page, and aligned.
+            // SAFETY: within the page, and aligned.
             unsafe { AtomicU64::from_ptr((page + at) as *mut u64) }.store(is as u64, Relaxed);
         }
         cell(page, 0).store(MAGIC, Relaxed);
@@ -260,7 +265,7 @@ pub(crate) mod tests {
         s.step(now(), false);
         assert!(s.looked != 0 && !runs() && !rate(true), "nobody there");
 
-        // It comes later than this one, and is not ready at once.
+        // Berserk is loaded later than this mod, and is not ready immediately.
         let first = Mod::comes();
         first.cell(NEXT).store(41, Relaxed);
         first.frame(0);
@@ -281,7 +286,7 @@ pub(crate) mod tests {
         assert!(runs() && rate(true) && rate(false) && rate(false));
         assert_eq!([NEXT, BEFORE].map(|at| first.cell(at).load(Relaxed)), [42, 2]);
 
-        // It does nothing any more while our script goes on; then it does again, on the same page.
+        // Berserk stops while the script of this mod continues; then it runs again, with the same page.
         first.frame(3000);
         assert!(!runs() && !rate(true));
         look(&mut s);
@@ -291,7 +296,7 @@ pub(crate) mod tests {
         assert!(runs() && rate(true) && PAGE.load(Relaxed) == known);
         assert_eq!(first.cell(NEXT).load(Relaxed), 43);
 
-        // It leaves, and a newer copy makes a page of its own: the name is not held here.
+        // Berserk is unloaded, and a new instance creates a page of its own: this mod does not keep the name in use.
         first.leaves();
         assert!(!runs() && !rate(true));
         look(&mut s);
@@ -304,14 +309,14 @@ pub(crate) mod tests {
         assert!(runs() && rate(true) && PAGE.load(Relaxed) != known);
         assert_eq!((second.cell(NEXT).load(Relaxed), cell(known, NEXT).load(Relaxed)), (1, 43), "only the new one is asked");
 
-        // The pause menu: neither script has a frame for a minute, and ours has the first one.
+        // The pause menu: neither script has a frame for a minute, and this mod's script has the first one.
         second.frame(60_000);
-        assert!(!runs(), "our script went on: it stands still by itself");
+        assert!(!runs(), "this mod's script runs, only Berserk's has stopped");
         later(&mut s, 60_000);
         s.step(now(), true);
         assert!(runs() && rate(true), "just back from a pause: it is still there");
         let same = PAGE.load(Relaxed);
-        // Its own first frame never comes.
+        // Berserk's own first frame does not follow.
         for _ in 0..8 {
             later(&mut s, 300);
             s.step(now(), true);

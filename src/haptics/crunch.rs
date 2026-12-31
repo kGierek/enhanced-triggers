@@ -1,25 +1,33 @@
-//! Crunch of snow under the player's feet. Packed snow yields under a foot not in one impact but in many small
-//! breaks that are felt individually: each is a single round wave, no interval equals the previous one, a few
-//! are strong and most are weak. They swell as the weight shifts onto the foot and end in some late ones, first
-//! the heel, then the ball. Evenly spaced or evenly strong, they would be a hum, as from a phone speaker.
+//! Crunch of snow under the player's feet. Packed snow yields under a foot not in one impact but in many small breaks
+//! that are felt individually. Each break is a single round wave; the intervals between them vary, a few are strong and
+//! most are weak. Their level follows the weight on the foot, first for the heel, then for the ball. With equal
+//! intervals or equal levels, they would be perceived as a hum.
+//!
+//! With the feel "clear" (soft.rs), each press is one short burst of noise that varies as quickly as pieces of snow break
+//! (hiss.rs), as single breaks over a longer time are perceived as a rumble. Fresh snow yields for as long as the foot sinks in,
+//! packed snow briefly and hard, slush softly.
 
 use super::feet::{Gait, Gait::*, JOG, SNEAK, SPRINT, Step, WALK};
+use super::grain::hands;
+use super::hiss::{Hiss, Swell};
 use super::rain::{Dice, RATE, mix};
+use crate::snow::Under;
 use std::f32::consts::{PI, TAU};
 
-/// How strong the strongest breaks of a step are in deep snow: of what the actuators get at 100%, 1 is all they can.
+/// Level of the strongest breaks of a footstep in deep snow, per gait: at the actuators at a strength of 100%; 1 is
+/// their full scale.
 const SNEAKS: f32 = 0.064;
 const WALKS: f32 = 0.146;
 const JOGS: f32 = 0.215;
 const SPRINTS: f32 = 0.275;
-/// The same of a splash.
+/// The same for a splash, by gait.
 const SPLASHES: [f32; 4] = [0.055, 0.125, 0.155, 0.215];
-/// A step harder or softer than is usual in its gait is so here too, within this.
+/// Range of the factor for a footstep that is softer or harder than usual in its gait.
 const HARDER: [f32; 2] = [0.5, 1.12];
 
-/// A foot in snow: how strong, how long the heel's press is (s), how strong it is beside the ball's; when the ball's comes
-/// after it, at least and at most, and how long that is; and how close the breaks are, beside [`LIKE`]. Without a heel (0)
-/// there is one press.
+/// A footstep in snow: its level; the duration of the heel's press (s; 0: there is no separate one), and its level
+/// relative to that of the ball; the delay of the ball's press (s, minimum and maximum), and its duration (s); and a
+/// factor for the intervals between the breaks, relative to [`LIKE`].
 struct Feel {
     loud: f32,
     heel: f32,
@@ -38,74 +46,130 @@ const fn feel(gait: Gait) -> Feel {
     }
 }
 
-/// How the breaks are: the wave of the weakest and of the strongest (Hz), and how long it is from one to the next (s) on
-/// average as a press begins, where the most weight comes on, and at its end.
+/// Properties of the breaks: frequency of the weakest and of the strongest (Hz), and the average interval between two
+/// of them (s) at the beginning of a press, at its maximum and at its end.
 #[derive(Clone, Copy)]
 struct Like {
     hz: [f32; 2],
     gaps: [f32; 3],
-    /// The greater, the fewer of them are strong. With too few a press is one knock and some dust.
+    /// The greater the value, the fewer strong breaks there are. With too few of them, a press is perceived as a single
+    /// impact.
     few: f32,
 }
 const LIKE: Like = Like { hz: [160.0, 108.0], gaps: [0.0120, 0.0085, 0.0150], few: 0.9 };
 
-/// No break is sooner after the last one than this, and none later (s).
+/// Minimum and maximum interval between two breaks (s).
 const GAPS: [f32; 2] = [0.005, 0.022];
-/// Where in a press the most weight comes on; what of the strength there is at its beginning and at its end.
+/// Position of the maximum weight within a press; and the level at its beginning and at its end, relative to the
+/// maximum.
 const MIDDLE: f32 = 0.42;
 const SWELLS: [f32; 2] = [0.40, 0.45];
-/// The weakest breaks beside the strongest. What is over `STRONG` stands alone: within `ALONE` (s) of it there are only
-/// weak ones, or the hand could not tell them apart.
+/// Level of the weakest breaks relative to the strongest. Breaks above `STRONG` are isolated: within `ALONE` (s) of one
+/// there are only breaks up to `WEAK`, as the hand could not tell them apart otherwise.
 const WEAKEST: f32 = 0.12;
 const STRONG: f32 = 0.42;
 const ALONE: f32 = 0.012;
 const WEAK: f32 = 0.36;
-/// The ball's breaks are drier than the heel's: that much higher, and further apart.
+/// The breaks of the ball are drier than those of the heel: factor for their frequency and for their intervals.
 const DRIER: f32 = 1.10;
-/// Up to so much more or less, each for itself: the pitch of a break, the length and the strength of a press.
+/// Random variation (±) of the frequency of a break, and of the duration and the level of a press.
 const UNLIKE: f32 = 0.10;
-/// How much of it the other hand feels, at least and at most.
+/// Level in the other hand, as a share: minimum and maximum.
 const ACROSS: [f32; 2] = [0.15, 0.25];
-/// How long the presses are in the thinnest snow, beside those in deep snow.
+/// Duration of the presses in the thinnest snow, relative to deep snow.
 const THIN: f32 = 0.55;
 
-/// A break: so many waves long, with an edge of so many (1 to 2 ms), and the highest point that comes of it.
+/// Waveform of a break: its length and its attack, in oscillations (the attack takes 1 to 2 ms), and its peak before
+/// normalization.
 const WAVES: f32 = 1.45;
 const EDGE: f32 = 0.25;
 const TOP: f32 = 0.922;
-/// Breaks at once: those of two feet, and room.
+/// Maximum number of simultaneous breaks: those of two feet, with a reserve.
 const MOST: usize = 64;
 
-/// One break on its way.
+/// A break that is active or scheduled.
 #[derive(Clone, Copy)]
 struct Grain {
-    /// Frames since it began (below 0: still to come), and how much of a wave a frame is.
+    /// Frames since the start (negative: not started yet), and oscillations per frame.
     at: i32,
     pace: f32,
     sides: [f32; 2],
 }
 
-/// A break after so many waves of it: up at once but softly, and away.
+/// Waveform of a break after `turns` oscillations: a short, smooth attack and a decay.
 fn wave(turns: f32) -> f32 {
     let up = if turns < EDGE { 0.5 - 0.5 * (PI * turns / EDGE).cos() } else { 1.0 };
     up * (0.5 + 0.5 * (PI * turns / WAVES).cos()) * (TAU * turns).sin() / TOP
 }
 
-/// All that crunches, on the sound's thread.
+/// How a type of snow is compressed with the feel "clear": the noise of one press (hiss.rs).
+#[derive(Clone, Copy)]
+struct Snow {
+    /// Frequency at the crest and at the end (Hz).
+    hz: [f32; 2],
+    /// Level at the crest relative to that of the gait, and duration relative to that of the gait.
+    loud: f32,
+    long: f32,
+}
+/// Fresh snow; snow trodden by feet or wheels; and slush.
+const FRESH: Snow = Snow { hz: [215.0, 160.0], loud: 1.80, long: 0.80 };
+const FIRM: Snow = Snow { hz: [242.0, 198.0], loud: 2.00, long: 0.42 };
+const SLUSH: Snow = Snow { hz: [172.0, 128.0], loud: 1.45, long: 0.70 };
+/// Share of a press in which the noise rises: for a footstep, whose weight is applied gradually, and for a fall.
+const RISES: [f32; 2] = [0.38, 0.10];
+/// Lowest factor by which the level varies, the mean time between two changes, and the time constant of a change (s).
+const BREAKS: (f32, [f32; 2]) = (0.10, [0.012, 0.0025]);
+/// Duration and level of a press relative to the usual ones, in the thinnest and in the deepest snow. Trodden snow does
+/// not yield any further: the duration does not depend on its depth, and the level is `HELD`.
+const SINKS: [f32; 2] = [0.35, 1.33];
+const MUCH: [f32; 2] = [0.70, 1.04];
+const HELD: f32 = 0.95;
+/// Gain per gait. Sneaking is raised compared with the other feels, as it would not be perceptible otherwise.
+const LIFTS: [f32; 4] = [1.45, 1.0, 1.0, 1.0];
+
+impl Under {
+    /// The type of snow; and the duration and the level of a press into it, relative to those in snow of the usual
+    /// depth.
+    fn breaks(&self) -> (Snow, f32, f32) {
+        let is = if self.trodden { FIRM } else { FRESH }.to(SLUSH, self.wet.clamp(0.0, 1.0));
+        let deep = self.deep.min(1.0);
+        let (long, much) = if self.trodden { (1.0, HELD) } else { (mix(SINKS, deep), mix(MUCH, deep)) };
+        (is, is.long * long, is.loud * much)
+    }
+
+    /// Share of an impact on hard ground that is left in this snow.
+    pub(super) fn softens(&self) -> f32 {
+        1.0 - if self.trodden { GIVES[1] } else { GIVES[0] } * self.deep.clamp(0.0, 1.0)
+    }
+}
+/// Share of an impact that the deepest snow absorbs, fresh and trodden.
+const GIVES: [f32; 2] = [0.60, 0.30];
+
+impl Snow {
+    /// Interpolates between this type of snow and `to`.
+    fn to(self, to: Snow, part: f32) -> Snow {
+        let of = |a: f32, b: f32| mix([a, b], part);
+        Snow { hz: [of(self.hz[0], to.hz[0]), of(self.hz[1], to.hz[1])], loud: of(self.loud, to.loud), long: of(self.long, to.long) }
+    }
+}
+
+/// All breaks that are active or scheduled. Used on the audio thread.
 pub(super) struct Crunch {
     dice: Dice,
     like: Like,
     grains: [Option<Grain>; MOST],
-    /// How many of them there are.
+    /// Number of `grains` in use.
     left: usize,
+    /// The presses with the feel "clear".
+    anew: Hiss,
 }
 
 impl Crunch {
     pub(super) const fn new(seed: u64) -> Self {
-        Self { dice: Dice(seed | 1), like: LIKE, grains: [None; MOST], left: 0 }
+        Self { dice: Dice(seed | 1), like: LIKE, grains: [None; MOST], left: 0, anew: Hiss::coarse(!seed, BREAKS.0, BREAKS.1) }
     }
 
-    /// A foot comes down where so much snow lies (0 to 1).
+    /// Starts a footstep in snow of this amount (0 to 1).
     pub(super) fn begin(&mut self, step: &Step, snow: f32) {
         if !(snow > 0.0 && step.hard > 0.0) {
             return;
@@ -113,7 +177,7 @@ impl Crunch {
         let snow = snow.min(1.0);
         let feel = feel(step.gait);
         let usual = [SNEAK, WALK, JOG, SPRINT][step.gait as usize];
-        // Less snow, less to break: softer, and sooner through it.
+        // The less snow, the weaker and the shorter the presses.
         let loud = feel.loud * (step.hard / usual).clamp(HARDER[0], HARDER[1]) * snow.sqrt();
         let deep = mix([THIN, 1.0], snow);
         let mut after = step.after;
@@ -124,13 +188,47 @@ impl Crunch {
         self.press(step.right, after, feel.ball * deep, loud, DRIER, DRIER * feel.close);
     }
 
-    /// A foot comes down in a puddle, so many times as strong as at 100%: nothing breaks. The sole slaps on the water, that
-    /// swells aside and falls back, all of it low and round; and a few drops after it.
+    /// As [`Crunch::begin`], for the feel "clear": the step contains the depth of the snow and whether it is trodden;
+    /// `wet` is its wetness (0 to 1).
+    pub(super) fn breaks(&mut self, step: &Step, wet: f32) {
+        if !(step.deep > 0.0 && step.hard > 0.0) {
+            return;
+        }
+        let feel = feel(step.gait);
+        let usual = [SNEAK, WALK, JOG, SPRINT][step.gait as usize];
+        let loud = feel.loud * LIFTS[step.gait as usize] * (step.hard / usual).clamp(HARDER[0], HARDER[1]);
+        let (snow, side) = (Under { deep: step.deep, trodden: step.trodden, wet }, if step.right { 1.0 } else { -1.0 });
+        let mut after = step.after;
+        if feel.heel > 0.0 {
+            self.sinks(&snow, after, feel.heel, loud * feel.part, side, false);
+            after += mix(feel.later, self.dice.roll());
+        }
+        self.sinks(&snow, after, feel.ball, loud, side, false);
+    }
+
+    /// A foot or another part of the body sinks into this snow, `after` seconds from now. `long` and `loud`: duration
+    /// (s) and peak level for snow of the usual depth; `side`: -1 = left, 1 = right; `falls`: the full weight is
+    /// applied at once.
+    pub(super) fn sinks(&mut self, snow: &Under, after: f32, long: f32, loud: f32, side: f32, falls: bool) {
+        if snow.deep > 0.0 && loud > 0.0 {
+            let (is, longer, much) = snow.breaks();
+            self.gives(after, long * longer, loud * much, &is, side, falls);
+        }
+    }
+
+    /// Schedules the noise of one press.
+    fn gives(&mut self, after: f32, long: f32, loud: f32, is: &Snow, side: f32, falls: bool) {
+        let (long, loud, high) = (long * self.unlike(), loud * self.unlike(), self.unlike());
+        self.anew.swell(Swell { after, long, rises: RISES[usize::from(falls)], hz: is.hz.map(|hz| hz * high), loud: hands(side).map(|part| part * loud) });
+    }
+
+    /// Starts a footstep in a puddle, without any breaks: the impact of the sole on the water, and the water that is
+    /// displaced and flows back, all of it low and smooth, followed by a few drops. `gain`: strength relative to 100%.
     pub(super) fn splash(&mut self, step: &Step, gain: f32) {
         let i = step.gait as usize;
         let loud = SPLASHES[i] * (step.hard / [SNEAK, WALK, JOG, SPRINT][i]).clamp(HARDER[0], HARDER[1]) * gain;
         let quick = [1.15, 1.0, 0.85, 0.75][i];
-        // The slap; the water aside; and back.
+        // The impact; the displaced water; and its return.
         for (after, hz, part) in [(0.0, 74.0, 1.0), (0.034, 58.0, 0.55), (0.105, 50.0, 0.80), (0.138, 60.0, 0.35)] {
             let (at, hz, is) = (after * quick * self.unlike(), hz * self.unlike(), loud * part * self.unlike());
             self.touch(step.after + at, hz, is, step.right);
@@ -143,11 +241,11 @@ impl Crunch {
         }
     }
 
-    /// The breaks of one press, all of them at once: so it is the same however the blocks are cut.
+    /// Schedules all breaks of one press at once, so that the result does not depend on the block size.
     fn press(&mut self, right: bool, after: f32, long: f32, loud: f32, higher: f32, apart: f32) {
         let long = long * self.unlike();
         let loud = loud * self.unlike();
-        // One is the strongest, about where the most weight comes on; and when the last strong one was.
+        // Time of the strongest break, which is close to the maximum weight; and the time of the last strong one.
         let mut most = Some(long * mix([0.28, 0.50], self.dice.roll()));
         let (mut at, mut last) = (0.003 * self.dice.roll(), -1.0);
         loop {
@@ -156,16 +254,16 @@ impl Crunch {
                 most = None;
                 1.0
             } else {
-                // Few strong ones, many weak ones.
+                // Few strong breaks, many weak ones.
                 let luck = WEAKEST + (0.95 - WEAKEST) * self.dice.roll().powf(self.like.few);
-                // The strongest is still to come, and is to stand alone too.
+                // The strongest break is isolated on both sides, also from the breaks before it.
                 let near = at - last < ALONE || most.is_some_and(|most| most - at < ALONE);
                 if near { luck.min(WEAK * (0.6 + 0.4 * self.dice.roll())) } else { luck }
             };
             if luck > STRONG {
                 last = at;
             }
-            // The stronger, the lower: a larger piece breaks.
+            // The stronger a break, the lower its frequency, as with a larger piece.
             let hz = (mix(self.like.hz, luck.sqrt()) * higher * self.unlike()).clamp(90.0, 190.0);
             if at + WAVES / hz > long {
                 return;
@@ -176,32 +274,40 @@ impl Crunch {
         }
     }
 
-    /// Seconds to the next break from the place `x` in a press (0 to 1), where they are so many times as far `apart`.
+    /// Interval to the next break (s) at the position `x` of a press (0 to 1). `apart`: factor for the average
+    /// interval.
     fn gap(&mut self, x: f32, apart: f32) -> f32 {
         let [first, thick, last] = self.like.gaps;
         let mean = if x < MIDDLE { mix([first, thick], x / MIDDLE) } else { mix([thick, last], (x - MIDDLE) / (1.0 - MIDDLE)) };
         (GAPS[0] + self.dice.gap() * (mean * apart - GAPS[0]).max(0.0)).min(GAPS[1])
     }
 
-    /// About 1.
+    /// Random factor of 1 ± [`UNLIKE`].
     fn unlike(&mut self) -> f32 {
         1.0 + UNLIKE * (2.0 * self.dice.roll() - 1.0)
     }
 
-    /// One break in so many seconds. Up or down as it comes: so no two of them add up to a longer wave.
+    /// Schedules one break, `after` seconds from now. The polarity is random, so that successive breaks do not add up
+    /// to a longer wave.
     fn touch(&mut self, after: f32, hz: f32, loud: f32, right: bool) {
         let loud = if self.dice.roll() < 0.5 { loud } else { -loud };
         let over = loud * mix(ACROSS, self.dice.roll());
         let sides = if right { [over, loud] } else { [loud, over] };
-        // Where there is no room it is left out: nothing is cut off for it.
+        // Without a free slot, the break is omitted: active ones are never cut off.
         if let Some(to) = self.grains.iter_mut().find(|g| g.is_none()) {
             *to = Some(Grain { at: -((after * RATE) as i32), pace: hz / RATE, sides });
             self.left += 1;
         }
     }
 
-    /// Adds it to `block`, `gain` times as strong as at 100% at the very end. Nothing is done where nothing breaks.
+    /// Level of the strongest break that is active or starts within `frames`, with the feel "clear" (for order.rs).
+    pub(super) fn soon(&self, frames: i32) -> f32 {
+        self.anew.soon(frames)
+    }
+
+    /// Adds the breaks to `block`, multiplied by `gain`. Without any, the block is not modified.
     pub(super) fn add(&mut self, block: &mut [[f32; 2]], gain: f32) {
+        self.anew.add(block, gain);
         if self.left == 0 {
             return;
         }
@@ -236,10 +342,10 @@ mod tests {
     const ALL: [(Gait, f32); 4] = [(Sneak, SNEAK), (Walk, WALK), (Jog, JOG), (Sprint, SPRINT)];
 
     fn step(gait: Gait) -> Step {
-        Step { right: false, gait, hard: ALL[gait as usize].1, after: 0.0, wet: false }
+        Step { right: false, gait, hard: ALL[gait as usize].1, after: 0.0, wet: false, on: Default::default(), stair: Default::default(), deep: 1.0, trodden: false }
     }
 
-    /// One step after another of the left foot, half a second each.
+    /// `n` steps of the left foot, each in a signal of 0.5 s.
     fn steps(like: Like, gait: Gait, snow: f32, n: usize) -> Vec<Vec<[f32; 2]>> {
         let mut crunch = Crunch { like, ..Crunch::new(77) };
         let one = |_| {
@@ -256,32 +362,33 @@ mod tests {
         of.iter().map(|f| f[0]).collect()
     }
 
-    /// The value that so large a part is below.
+    /// The value below which the share `part` of all values lies.
     fn of(mut all: Vec<f32>, part: f32) -> f32 {
         all.sort_by(f32::total_cmp);
         all[((all.len() - 1) as f32 * part) as usize]
     }
 
-    /// From the first to the last that is over a twentieth of its highest point (ms).
+    /// Time from the first to the last sample above a twentieth of the peak (ms).
     fn length(of: &[f32]) -> f32 {
         let least = of.iter().fold(0.0f32, |a, x| a.max(x.abs())) / 20.0;
         let at = |x: &f32| x.abs() > least;
         (of.iter().rposition(at).unwrap() - of.iter().position(at).unwrap()) as f32 / 48.0
     }
 
-    /// How loud it is by the millisecond, over 6 ms.
+    /// RMS level over 6 ms, every millisecond.
     fn hull(of: &[f32]) -> Vec<f32> {
         let window: Vec<f32> = (0..288).map(|i| 0.5 - 0.5 * (TAU * i as f32 / 288.0).cos()).collect();
         of.windows(288).step_by(48).map(|w| (w.iter().zip(&window).map(|(x, w)| x * x * w).sum::<f32>() / 144.0).sqrt()).collect()
     }
 
-    /// How alike `of` is to itself, by how much later.
+    /// Normalized autocorrelation at the lag `later`.
     fn alike(of: &[f32], later: usize) -> f32 {
         let same: f32 = of.iter().map(|x| x * x).sum();
         of.iter().zip(&of[later..]).map(|(a, b)| a * b).sum::<f32>() / same
     }
 
-    /// The same for the loudness, at 6 to 40 ms: with the player's weight, which varies far more slowly, removed.
+    /// The same for the envelope, at lags of 6 to 40 ms. The influence of the player's weight, which changes far more
+    /// slowly, is removed.
     fn rhythm(of: &[f32]) -> Vec<f32> {
         let hull = hull(of);
         let from = hull.iter().position(|x| *x > 1e-4).unwrap();
@@ -294,7 +401,7 @@ mod tests {
         (6..=40.min(quick.len() - 10)).map(|later| alike(&quick, later)).collect()
     }
 
-    /// Breaks as a machine would make them: one every `gap`, all as strong.
+    /// A periodic sequence for comparison: one break every `gap` seconds, all with the same level.
     fn machine(gap: f32) -> Vec<f32> {
         let mut crunch = Crunch::new(3);
         (0..20).for_each(|i| crunch.touch(i as f32 * gap, 130.0, 0.15, false));
@@ -303,26 +410,29 @@ mod tests {
         own(&all)
     }
 
-    /// All that is told of one kind of step.
+    /// Measured properties of one type of footstep.
     #[derive(Debug)]
     struct Told {
         breaks: f32,
-        /// A tenth, half, nine tenths of the steps are below.
+        /// 10th, 50th and 90th percentile over the steps.
         long: [f32; 3],
         peak: [f32; 3],
         high: [f32; 2],
-        /// Distances between breaks (ms): on average, and how unlike they are (of that).
+        /// Intervals between the breaks: average (ms), and standard deviation relative to it.
         gap: f32,
         unlike: f32,
-        /// The most alike it is to itself later: half and nine tenths of the steps; and all of them together.
+        /// Maximum autocorrelation of the envelope: 50th and 90th percentile over the steps; and the maximum for the
+        /// average of all steps.
         rhythm: [f32; 2],
         together: f32,
-        /// The wave itself, a wave of 90 to 190 Hz later: 1 is a tone.
+        /// Maximum autocorrelation of the signal itself at a lag of one period of 90 to 190 Hz. 1: a tone.
         tone: f32,
-        /// How many breaks are a third as strong as the strongest or more; and that one's part of all the energy.
+        /// Number of breaks with at least a third of the strongest level; and the share of the strongest one in the
+        /// total energy.
         strong: f32,
         knock: f32,
-        /// How far it goes down between the breaks: the quiet tenth of the middle beside the loud one.
+        /// How far the level decreases between the breaks: 10th percentile of the envelope relative to the 90th, in the
+        /// middle of a step.
         between: f32,
     }
 
@@ -331,7 +441,7 @@ mod tests {
         let mut crunch = Crunch { like, ..Crunch::new(77) };
         let mut gaps = Vec::new();
         for _ in 0..N {
-            // One press, as its breaks come after each other.
+            // The breaks of a single press, in the order of time.
             crunch.press(false, 0.0, feel(gait).ball, 1.0, DRIER, DRIER * feel(gait).close);
             let mut at: Vec<f32> = crunch.grains.iter().flatten().map(|g| -g.at as f32 / 48.0).collect();
             at.sort_by(f32::total_cmp);
@@ -357,7 +467,7 @@ mod tests {
         let most = |r: &[f32]| r.iter().fold(-1.0f32, |a, x| a.max(*x));
         let least = rhythms.iter().map(|r| r.len()).min().unwrap();
         let mean_of: Vec<f32> = (0..least).map(|i| rhythms.iter().map(|r| r[i]).sum::<f32>() / N as f32).collect();
-        // That takes long: of some.
+        // Only for some of the steps, as this calculation is slow.
         let high = |hz| all[..12].iter().map(|s| above(&s[..14_400], hz)).sum::<f32>() / 12.0;
         Told {
             breaks: breaks as f32 / N as f32,
@@ -380,7 +490,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "only numbers"]
+    #[ignore = "only prints values"]
     fn numbers() {
         let gaps = LIKE.gaps;
         for (name, like) in [
@@ -401,8 +511,8 @@ mod tests {
         }
     }
 
-    /// A walk 160 to 260 ms, a sprint 80 to 140 (all over a twentieth of its strength), and then nothing at all: long before
-    /// the same foot comes again. In thin snow it is over sooner, and softer.
+    /// A step lasts 160 to 260 ms while walking and 80 to 140 ms while sprinting (above a twentieth of its peak). After
+    /// that the signal is 0, well before the next step of the same foot. In thin snow, a step is shorter and weaker.
     #[test]
     fn it_lasts_as_long_as_the_foot_presses() {
         for (gait, long, peak) in [
@@ -426,14 +536,15 @@ mod tests {
         }
     }
 
-    /// Many breaks, each by itself, and neither a tone nor a knock. A machine's are seen by the same measure.
+    /// Many separate breaks, which are neither a tone nor a single impact. A periodic sequence is detected by the same
+    /// measure.
     #[test]
     fn it_crunches_and_does_not_buzz() {
         for (gait, _) in ALL {
             let is = told(LIKE, gait, 1.0);
             println!("{gait:?}: {is:.3?}");
             assert!(is.high[0] < 0.08 && is.high[1] < 0.02, "{gait:?}: it is heard");
-            assert!((6.0..14.0).contains(&is.gap) && is.unlike > 0.33, "{gait:?}: as evenly as a machine");
+            assert!((6.0..14.0).contains(&is.gap) && is.unlike > 0.33, "{gait:?}: the intervals are too regular");
             assert!(is.together < 0.25 && is.rhythm[0] < 0.45 && is.tone < 0.25, "{gait:?}: a rhythm");
             assert!(is.between < 0.25, "{gait:?}: they run into one another");
             assert!(is.strong > 3.5 && is.strong < is.breaks * 0.5 && is.knock < 0.5, "{gait:?}: a knock");
@@ -443,7 +554,7 @@ mod tests {
         }
     }
 
-    /// One push and a smaller one back: what comes after them is next to nothing.
+    /// One push and a smaller opposite one; everything after them is negligible.
     #[test]
     fn a_break_is_one_round_wave() {
         for hz in [90.0f32, 130.0, 190.0] {
@@ -458,7 +569,7 @@ mod tests {
             }
             println!("{hz}: {pushes:.2?}, {:.1} ms", x.len() as f32 / 48.0);
             assert!((pushes[0] - 1.0).abs() < 0.01 && pushes[1] < 0.6 && pushes[2..].iter().all(|p| *p < 0.15));
-            // Up softly, and gone at its end.
+            // Smooth attack, and 0 at the end.
             let up = x.iter().position(|x| *x > 0.9).unwrap() as f32 / 48.0;
             assert!((0.8..2.5).contains(&up) && x[1] < 0.001 && x.last().unwrap().abs() < 0.001, "{up}");
         }
@@ -481,7 +592,8 @@ mod tests {
         }
     }
 
-    /// Far sooner after each other than anybody runs: still room for all, no click, within what the actuators can.
+    /// Steps in far quicker succession than in the game: there are enough slots, no click, and the level stays within
+    /// the range of the actuators.
     #[test]
     fn feet_on_top_of_each_other_do_not_click() {
         let steepest = |of: &[[f32; 2]]| of.windows(2).fold(0.0, |a: f32, w| a.max((w[1][0] - w[0][0]).abs()).max((w[1][1] - w[0][1]).abs()));
@@ -521,6 +633,103 @@ mod tests {
         }
     }
 
+    /// `n` steps of the left foot with the feel "clear", each by itself, for snow of this depth and wetness, trodden or
+    /// not.
+    fn broken(gait: Gait, deep: f32, trodden: bool, wet: f32, n: usize) -> Vec<Vec<f32>> {
+        let mut crunch = Crunch::new(31);
+        let one = |_| {
+            crunch.breaks(&Step { deep, trodden, ..step(gait) }, wet);
+            let mut all = vec![[0.0; 2]; 19_200];
+            all.chunks_mut(480).for_each(|block| crunch.add(block, 1.0));
+            assert!(crunch.soon(4800) == 0.0 && crunch.left == 0, "it is over");
+            own(&all)
+        };
+        (0..n).map(one).collect()
+    }
+
+    /// Depth, trodden, wetness: snow of the usual depth, deeper than the ankles, and very thin; trodden snow; and
+    /// slush.
+    const SNOWS: [(f32, bool, f32); 5] = [(0.67, false, 0.0), (1.0, false, 0.0), (0.3, false, 0.0), (0.45, true, 0.0), (0.67, false, 1.0)];
+
+    /// For each of [`SNOWS`], the median of 60 steps: duration (ms), frequency (Hz), peak level and energy.
+    fn like(gait: Gait) -> [[f32; 4]; 5] {
+        SNOWS.map(|(deep, trodden, wet)| {
+            let all = broken(gait, deep, trodden, wet, 60);
+            let by = |f: &dyn Fn(&[f32]) -> f32| of(all.iter().map(|s| f(s)).collect(), 0.5);
+            let energy = |s: &[f32]| s.iter().map(|x| x * x).sum::<f32>().sqrt();
+            let high = |s: &[f32]| s.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f32>().sqrt() / energy(s) * RATE / TAU;
+            [by(&length), by(&high), by(&|s| s.iter().fold(0.0, |a: f32, x| a.max(x.abs()))), by(&energy)]
+        })
+    }
+
+    #[test]
+    fn each_snow_yields_in_a_way_of_its_own() {
+        for gait in [Walk, Jog, Sprint] {
+            let all = like(gait);
+            println!("{gait:?}: {all:.3?}");
+            let [usual, deepest, least, firm, slush] = all;
+            assert!(deepest[0] > 1.05 * usual[0] && usual[0] > 1.05 * least[0], "{gait:?}: the deeper, the longer: {all:?}");
+            assert!(firm[0] < 0.85 * usual[0] && firm[1] > 1.12 * usual[1], "{gait:?}: trodden it is short and hard: {all:?}");
+            assert!(slush[1] < 0.9 * usual[1] && slush[3] < 0.95 * usual[3], "{gait:?}: slush is soft: {all:?}");
+            assert!(deepest[3] > 1.10 * usual[3] && usual[3] > 1.1 * least[3], "{gait:?}: the deeper, the more: {all:?}");
+        }
+    }
+
+    /// In a footstep the weight is applied gradually, in a fall all at once.
+    #[test]
+    fn a_fall_presses_most_of_it_at_first() {
+        let snow = Under { deep: 0.67, trodden: false, wet: 0.0 };
+        let parts = |falls: bool| {
+            let (mut crunch, mut parts) = (Crunch::new(17), [0.0f32; 2]);
+            for _ in 0..60 {
+                crunch.sinks(&snow, 0.0, 0.120, 0.2, 0.0, falls);
+                let mut all = vec![[0.0; 2]; 9_600];
+                crunch.add(&mut all, 1.0);
+                assert!(own(&all).iter().all(|x| x.abs() < 0.4) && crunch.anew.rests());
+                [&all[..1_500], &all[1_500..]].iter().zip(&mut parts).for_each(|(of, to)| *to += of.iter().map(|x| x[0] * x[0]).sum::<f32>());
+            }
+            parts[0] / parts[1]
+        };
+        let [treads, falls] = [parts(false), parts(true)];
+        assert!(falls > 2.0 * treads, "{treads} {falls}");
+        let mut crunch = Crunch::new(1);
+        for (deep, loud) in [(0.0, 0.2), (0.7, 0.0), (f32::NAN, 0.2), (0.7, f32::NAN)] {
+            crunch.sinks(&Under { deep, ..snow }, 0.0, 0.120, loud, 0.0, true);
+        }
+        assert!(crunch.anew.rests());
+        // Share of an impact that is left.
+        assert_eq!([(0.0, false), (1.0, false), (1.0, true), (9.0, false)].map(|(deep, trodden)| (Under { deep, trodden, wet: 0.0 }.softens() * 100.0).round()), [100.0, 40.0, 70.0, 40.0]);
+    }
+
+    /// It is coarse: the level varies strongly from one moment to the next, without a rhythm.
+    #[test]
+    fn it_is_coarse_and_has_no_rhythm() {
+        for (deep, trodden, wet) in SNOWS {
+            let (mut varies, mut rhythms) = (vec![], vec![]);
+            for one in broken(Walk, deep, trodden, wet, 60) {
+                let hull = hull(&one);
+                let top = hull.iter().fold(0.0f32, |a, x| a.max(*x));
+                let inside: Vec<f32> = hull.iter().copied().filter(|x| *x > 0.03 * top).collect();
+                let steps = inside.windows(9).map(|w| (w[8] - w[0]).abs() / w[0].max(w[8])).sum::<f32>() / (inside.len() - 8) as f32;
+                varies.push(steps);
+                rhythms.push(rhythm(&one).iter().fold(-1.0f32, |a, x| a.max(*x)));
+            }
+            let (varies, beats) = (of(varies, 0.5), of(rhythms, 0.5));
+            println!("{deep} {trodden} {wet}: varies by {varies:.2}, rhythm {beats:.2}");
+            assert!(varies > 0.30 && beats < 0.45, "{deep} {trodden} {wet}: {varies} {beats}");
+        }
+    }
+
+    #[test]
+    fn nothing_low_is_under_it_and_nothing_is_heard() {
+        use super::super::grain::tests::between;
+        for (deep, trodden, wet) in SNOWS {
+            let all = broken(Jog, deep, trodden, wet, 8);
+            let [low, high] = [(5, 80), (320, 800)].map(|(from, to)| all.iter().map(|s| between(s, from, to)).sum::<f32>() / 8.0);
+            assert!(low < 0.08 && high < 0.15, "{deep} {trodden} {wet}: {low} under 80 Hz, {high} over 320");
+        }
+    }
+
     #[test]
     fn where_no_snow_lies_nothing_is_done() {
         let mut crunch = Crunch::new(1);
@@ -530,9 +739,17 @@ mod tests {
             crunch.add(&mut block, 1.0);
         }
         assert!(crunch.left == 0 && block.as_flattened().iter().all(|x| x.is_sign_negative()));
-        // And no more than all of it.
+        // An amount above 1 counts as 1.
         crunch.begin(&step(Walk), f32::INFINITY);
         crunch.add(&mut block, 1.0);
         assert!(crunch.left > 5 && block.as_flattened().iter().all(|x| x.abs() < 0.2));
+        // The same with the feel "clear"; NaN has no effect either.
+        let mut crunch = Crunch::new(1);
+        for (deep, wet) in [(0.0, 0.0), (-1.0, 1.0), (f32::NAN, 0.0), (0.7, f32::NAN)] {
+            crunch.breaks(&Step { deep, ..step(Walk) }, wet);
+            assert!(crunch.anew.rests(), "{deep} {wet}");
+        }
+        crunch.breaks(&Step { deep: 9.0, ..step(Sprint) }, 9.0);
+        assert!(crunch.soon(4800) < 0.75 && !crunch.anew.rests());
     }
 }

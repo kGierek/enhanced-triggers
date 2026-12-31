@@ -1,24 +1,23 @@
-//! The police case against the player, in the title's memory. While a crime is only reported, the
-//! wanted level is still 0 for every native, but the case already has its stars: those that the
-//! screen shows dim. The layout is from VISE's docs/re-deep/law-peds-world-1.0.2.1.md and was
-//! confirmed by an in-game log (2 in the case when the crime was reported, 2 stars when the police
-//! arrived 39 s later).
+//! The police case against the player, read from the title's memory. As long as a crime has only been reported, all
+//! natives return a wanted level of 0, but the case already contains the stars that the screen shows dimmed (measured:
+//! the same number as the wanted level when the police arrive). The layout is that of VISE's
+//! docs/re-deep/law-peds-world-1.0.2.1.md.
 
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use crate::loader::peek;
 
-/// Where the pool of all cases is told, from the title's base: where they begin, how large one
-/// is and how many there may be.
+/// Offset of the pointer to the description of the pool of all cases, from the title's base: address of the first case,
+/// size of a case (bytes) and number of cases. Expected size, and maximum number.
 const POOL: usize = 0x0A02_CEB8;
 const SIZE: usize = 0xB2C0;
 const MOST: usize = 256;
-/// In a case: its kind (1: the police's), its number and its stars.
+/// Offsets within a case: its type (1: police), its number and its stars.
 const KIND: usize = 0x2B58;
 const NUMBER: usize = 0x2C2C;
 const STARS: usize = 0xB224;
 
-/// The stars (0 to 6) of case `number`; None: not found.
+/// Number of stars (0 to 6) of the case `number`. None: not found.
 pub(crate) fn stars(number: i32) -> Option<i32> {
     stars_in(crate::title::base() + POOL, number)
 }
@@ -34,7 +33,7 @@ fn stars_in(pool: usize, number: i32) -> Option<i32> {
 fn find(pool: usize, is: impl Fn(&usize) -> bool) -> Option<usize> {
     let [first, sizes] = peek::<[u64; 2]>(peek::<usize>(pool)?)?;
     let (size, many) = (sizes as u32 as usize, (sizes >> 32) as usize);
-    // Another layout than the one known.
+    // The layout differs from the known one.
     if size != SIZE || many > MOST {
         return None;
     }
@@ -53,7 +52,7 @@ mod tests {
             let shift = at % 8 * 8;
             cases[at / 8] = cases[at / 8] & !(0xFFFF_FFFF << shift) | u64::from(value as u32) << shift;
         };
-        // The first entry is the ambulance's, with the same number; the second is the player's.
+        // The first case belongs to the ambulance and has the same number; the second one is the player's.
         for (n, off, value) in [(0, KIND, 2), (0, NUMBER, 70_007), (0, STARS, 5), (1, KIND, 1), (1, NUMBER, 70_007), (1, STARS, 2), (2, KIND, 1), (2, NUMBER, 70_008)] {
             put(n, off, value);
         }
@@ -71,7 +70,7 @@ mod tests {
         };
         let head = [begin as u64, SIZE as u64 | 3 << 32];
         assert_eq!([70_007, 70_008, 9].map(|n| look(head, n)), [Some(begin + SIZE), Some(begin + 2 * SIZE), None]);
-        // One without stars is not one that is not found; and the next is looked up anew.
+        // A case without stars results in 0, not in None. If the number changes, the case is searched for again.
         within(head, &|pool| assert_eq!([70_007, 70_008, 9, 70_007].map(|n| stars_in(pool, n)), [Some(2), Some(0), None, Some(2)]));
         assert_eq!(look([begin as u64, 0x100 | 3 << 32], 70_007), None, "another layout");
         assert_eq!(look([0x10, SIZE as u64 | 3 << 32], 70_007), None, "nothing there");

@@ -1,33 +1,32 @@
-//! The title's vehicle models by id, from ViceMenu's list (menu/spawnlist.h of
-//! https://github.com/0x000NULL/vicehook, Copyright (c) 2026 Ethan Aldrich, MIT
-//! licence; see THIRD-PARTY.txt). Sorted.
+//! Ids of the title's vehicle models by type, from ViceMenu's list (menu/spawnlist.h of
+//! https://github.com/0x000NULL/vicehook, Copyright (c) 2026 Ethan Aldrich, MIT licence; see THIRD-PARTY.txt). Each
+//! list is sorted, for binary search.
 
-/// Its group Motorbikes.
+/// The group Motorbikes of that list.
 pub(crate) const MOTORCYCLES: [u64; 17] = [
     0x036FE6FD0A3959A0, 0x0664E3ECEF2012C2, 0x074C429DDE950BC5, 0x10D323D555AC74DB, 0x303FCE14BF767611, 0x3E6C5CF47EB6609D,
     0x502184DCCEADEC47, 0x5CC62112F58B4E42, 0x736D06980A834213, 0x87B6C9B709DD0B2F, 0x94A0AD092C470C9D, 0x9E726DFFC8D22DEC,
     0xA31EFFE428B7274C, 0xABC6A0AF403D7B74, 0xBBE573F0B7DA49A8, 0xC63881012176A9D4, 0xC7F646CD87F9A2F4,
 ];
 
-/// Its group Bicycles, scooters, mobility.
+/// The group Bicycles, scooters, mobility.
 pub(crate) const BICYCLES: [u64; 12] = [
     0x3CBD42C50F146E14, 0x475005FA83394E3E, 0x51FE21298AB08763, 0x64C00B97DCD65192, 0x70D54E4D43616BCB, 0x7F6580222551992E,
     0x80E3E11FE143AFD4, 0x8EA8FC103C513F9A, 0xA4E829B7E368EF47, 0xB8A9409BD69C586C, 0xC6886898E7AAE4AF, 0xC90B5928E300DA7F,
 ];
 
-/// The jet skis among the boats (VISE's vehicle catalog: Hydroblast, Seashark Azure,
-/// Seashark Sedna): treated as motorcycles.
+/// The jet skis among the boats (Hydroblast, Seashark Azure, Seashark Sedna in VISE's vehicle catalog), which are
+/// treated as motorcycles.
 pub(crate) const JETSKIS: [u64; 3] = [0x22E9AE3CD4DC5EFF, 0x56A1339AB42CC155, 0x5C11A6E01395A464];
 
 /// The kayak (Crest Kayak), paddled by hand.
 pub(crate) const KAYAKS: [u64; 1] = [0x590417B30B283C70];
-/// The inflatables (Inflatable Flamingo, Inflatable Towring): paddled by hand while R2
-/// is held.
+/// The inflatables (Inflatable Flamingo, Inflatable Towring), paddled by hand while R2 is held.
 pub(crate) const INFLATABLES: [u64; 2] = [0x3B2B126772B99471, 0xB65A13C589DAA389];
-/// The airboat (Airgator Airboat 09): one long lever.
+/// The airboat (Airgator Airboat 09), whose throttle is a single long lever.
 pub(crate) const AIRBOATS: [u64; 1] = [0x10880FEC5B245C35];
 
-/// Its groups Boats (fishing to yachts).
+/// The groups of boats, from fishing boats to yachts.
 pub(crate) const BOATS: [u64; 31] = [
     0x00408EADCA42BEF4, 0x0AF5430C4343839E, 0x10880FEC5B245C35, 0x132AA45AE110FEDB, 0x13BE53D008CE965F, 0x14B868D41CBF2B96,
     0x1894B0C683E7E218, 0x1D607A69053F1E1D, 0x22E9AE3CD4DC5EFF, 0x253F459366E7DC59, 0x32C29D59D28ACF7A, 0x3B2B126772B99471,
@@ -37,8 +36,8 @@ pub(crate) const BOATS: [u64; 31] = [
     0xFA7E8F53297907DC,
 ];
 
-/// Its group Flyers, and what flies among Military (Lazer, Cargobob, Valkyrie) and Police
-/// (Maverick): the helicopters, by their names, and the others.
+/// The group Flyers, and the aircraft of the groups Military (Lazer, Cargobob, Valkyrie) and Police (Maverick): the
+/// helicopters, identified by their names, and all others.
 pub(crate) const HELICOPTERS: [u64; 9] = [
     0x1B71D2901009EB57, 0x27169B29EB40B641, 0x58FC7079F9A30ABA, 0x7261F9EAA39B720E, 0x82DB2B6C2C21A79A, 0x8BE72B3190F3264E,
     0x964E35F77D2E6F77, 0xA71A14DE62ABC578, 0xD1AC77F0E14DBC67,
@@ -49,15 +48,15 @@ pub(crate) const PLANES: [u64; 14] = [
     0xE083106878133705, 0xF9C61F0E90752BED,
 ];
 
-/// Planes whose engine starts with a switch, not a lever: the Lazer (observed in game).
+/// Planes whose engine is started with a switch instead of a lever: the Lazer.
 pub(crate) const SWITCHED: [u64; 1] = [0x6C0088BE0B1440A1];
 
-/// Drones (216cstreamer, dzy, dzy80, dzy200): no engine start.
+/// Drones (216cstreamer, dzy, dzy80, dzy200), which have no engine start.
 pub(crate) const DRONES: [u64; 4] = [
     0x82626DC593D0A997, 0xA10BB1F7EDA7D841, 0xA63BAA8E11CBBCFF, 0xBDA59CADE99A8DD5,
 ];
 
-/// All of them.
+/// All vehicles.
 pub(crate) const VEHICLES: [u64; 325] = [
     0x00408EADCA42BEF4, 0x006FB8715D528CAE, 0x01707A893E970344, 0x01A1AE9AB2380F78, 0x036FE6FD0A3959A0, 0x047F7E807B407545,
     0x0664E3ECEF2012C2, 0x071F190F26C024CC, 0x074C429DDE950BC5, 0x08B52B6B0C6D8F2C, 0x090032E09079F6FE, 0x096412BE222F408B,
@@ -115,8 +114,8 @@ pub(crate) const VEHICLES: [u64; 325] = [
     0xFD51227D82ADB62F, 0xFD7543F31248CA3A, 0xFD9FB6022CD2E727, 0xFDA9BEA1D416F987, 0xFDC2384703533C75, 0xFDF0D712CD97F52C,
     0xFE29572E616C25AD,
 ];
-/// Its groups Bus, Construction, Fire, Trucks, the tractor of Farm and what drives on
-/// the ground among Military: heavy vehicles, for a firmer brake.
+/// Heavy vehicles, for a firmer brake: the groups Bus, Construction, Fire and Trucks, the tractor of the group Farm,
+/// and the ground vehicles of the group Military.
 pub(crate) const HEAVY: [u64; 27] = [
     0x14A504B2366C4081, 0x2E5F37F8732E594F, 0x384976E3228FB145, 0x3E44C05A19E2EBBD, 0x3F0D910B190DB6FC, 0x449A8943A9DA8B26,
     0x49BCB0CD2D5CEE43, 0x4F0A932DE35A0E73, 0x4F973E5E23201EB3, 0x684A6B97B6B0AC27, 0x81641535832FBD74, 0x833F7939ECB6A4E3,

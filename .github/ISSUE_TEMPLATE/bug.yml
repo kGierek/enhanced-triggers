@@ -13,8 +13,8 @@ body:
     id: versions
     attributes:
       label: Versions
-      description: This mod, your layer (VODKA, larp, VIctory, darner...) and ViceHook
-      placeholder: "mod 0.2.4, VODKA 0.8.1, ViceHook 0.11.0"
+      description: This mod, your launcher, and ViceHook or VISE
+      placeholder: "mod 1.0, launcher 0.8.1, ViceHook 0.36.0"
     validations:
       required: true
   - type: dropdown
@@ -40,6 +40,6 @@ body:
     id: files
     attributes:
       label: Log and settings
-      description: Drag in EnhancedTriggers.log and EnhancedTriggers.ini from the mods folder. Copy the log before you start the game again, because each start overwrites it.
+      description: Drag in EnhancedTriggers.log and EnhancedTriggers.ini from the folder the mod is in (mods, or plugins with VISE). Copy the log before you start the game again, because each start overwrites it.
     validations:
       required: true

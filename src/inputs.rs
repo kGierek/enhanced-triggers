@@ -1,11 +1,11 @@
-//! What opens the menu: a key and a pad combination, by the names they have in
-//! `EnhancedTriggers.ini`. The menu offers a few; the file takes any.
+//! The key and the controller combination that open the menu, by their names in `EnhancedTriggers.ini`. The menu offers
+//! a few of them; the ini accepts any.
 
 use std::sync::Mutex;
 
 use crate::pad::*;
 
-/// Offered by the menu; one only the file has is kept beside them.
+/// Offered by the menu. A different one from the ini is kept in addition to these.
 const KEYS: [&str; 5] = ["F3", "F2", "End", "Page Down", "F12"];
 const PADS: [&str; 4] = ["R1 + Down", "L1 + Down", "L1 + Left", "off"];
 
@@ -15,10 +15,10 @@ const KEY_NAMES: &[(&str, u32)] = &[
     ("Down", 0x28), ("Insert", 0x2D), ("Delete", 0x2E), ("Num *", 0x6A), ("Num +", 0x6B), ("Num -", 0x6D), ("Num .", 0x6E),
     ("Num /", 0x6F), ("Scroll Lock", 0x91),
 ];
-/// The keys that work the menu: they cannot open it too.
+/// The keys that control the menu; they cannot open it.
 const TAKEN: [u32; 6] = [0x08, 0x0D, 0x25, 0x26, 0x27, 0x28];
 
-/// Pad buttons, each with its Xbox name.
+/// The buttons of the controller, with their Xbox names, too.
 const BUTTONS: &[(&str, u32)] = &[
     ("Up", UP), ("Down", DOWN), ("Left", LEFT), ("Right", RIGHT), ("Cross", A), ("A", A), ("Circle", B), ("B", B),
     ("Square", X), ("X", X), ("Triangle", Y), ("Y", Y), ("L1", L1), ("LB", L1), ("R1", R1), ("RB", R1), ("L2", L2), ("LT", L2),
@@ -26,17 +26,17 @@ const BUTTONS: &[(&str, u32)] = &[
     ("Options", OPTIONS), ("Menu", OPTIONS), ("Touchpad", TOUCH),
 ];
 
-/// `Page Down`, `pagedown` and `PAGE_DOWN` are one name.
+/// Normalizes a name: `Page Down`, `pagedown` and `PAGE_DOWN` are the same.
 fn plain(name: &str) -> String {
     name.chars().filter(|c| !matches!(c, ' ' | '_')).collect::<String>().to_ascii_lowercase()
 }
 
-/// The virtual-key code of a key's name (0: none), if it is one that can open the menu.
+/// The virtual-key code of a key (0 for `off`). None: the name is not valid, or the key cannot open the menu.
 fn key_code(name: &str) -> Option<u32> {
     code_of(name).filter(|code| !TAKEN.contains(code))
 }
 
-/// The virtual-key code of a key's name (0: none).
+/// The virtual-key code of a key (0 for `off`). None: the name is not valid.
 pub(crate) fn code_of(name: &str) -> Option<u32> {
     let want = plain(name);
     Some(if let Some(&(_, code)) = KEY_NAMES.iter().find(|(n, _)| plain(n) == want) {
@@ -52,7 +52,7 @@ pub(crate) fn code_of(name: &str) -> Option<u32> {
     })
 }
 
-/// The name of a key's code, as [`code_of`] reads it.
+/// The name of a virtual-key code, in the format that [`code_of`] reads.
 pub(crate) fn key_name(code: u32) -> String {
     match code {
         0x30..=0x39 | 0x41..=0x5A => char::from(code as u8).to_string(),
@@ -62,20 +62,20 @@ pub(crate) fn key_name(code: u32) -> String {
     }
 }
 
-/// The name of a pad button, by its bit.
+/// The name of a controller button, given by its bit.
 pub(crate) fn button_name(bit: u32) -> &'static str {
     BUTTONS.iter().find(|b| b.1 == bit).map_or("", |b| b.0)
 }
 
-/// The pad button of that name.
+/// The controller button with this name.
 pub(crate) fn button(name: &str) -> Option<u32> {
     let want = plain(name);
     BUTTONS.iter().find(|(n, _)| plain(n) == want).map(|b| b.1)
 }
 
-/// (held, pressed) of `R1 + Left` or of one button: the last one is pressed
-/// while the others are held. `off`: never.
-fn combo(name: &str) -> Option<(u32, u32)> {
+/// The buttons (held, pressed) of a combination such as `R1 + Left`, or of a single button: the last one is pressed
+/// while the others are held. (0, 0) for `off`. None: not valid.
+pub(crate) fn combo(name: &str) -> Option<(u32, u32)> {
     if plain(name) == "off" {
         return Some((0, 0));
     }
@@ -85,7 +85,7 @@ fn combo(name: &str) -> Option<(u32, u32)> {
     }
     let press = bits.pop()?;
     let hold = bits.iter().fold(0, |all, b| all | b);
-    // One button alone that the menu itself uses would close it at every step.
+    // A single button that the menu uses itself is not permitted: each use would close the menu.
     (hold & press == 0 && bits.len() <= 2 && (hold != 0 || press & NAV == 0)).then_some((hold, press))
 }
 
@@ -94,7 +94,7 @@ struct Inputs {
     code: u32,
     pad: String,
     combo: (u32, u32),
-    /// The file's own, when the menu does not offer them.
+    /// The key and the combination from the ini, if the menu does not offer them.
     own_key: Option<String>,
     own_pad: Option<String>,
 }
@@ -117,7 +117,7 @@ fn with<R>(f: impl FnOnce(&mut Inputs) -> R) -> R {
     f(&mut i)
 }
 
-/// Takes a key by name; false (and no change) when it is not one.
+/// Sets the key by its name. False: the name is not valid, and nothing is changed.
 pub(crate) fn set_key(name: &str) -> bool {
     let Some(code) = key_code(name) else { return false };
     with(|i| {
@@ -131,7 +131,7 @@ pub(crate) fn set_key(name: &str) -> bool {
     true
 }
 
-/// Takes a pad combination by name; false (and no change) when it is not one.
+/// Sets the controller combination by its name. False: the name is not valid, and nothing is changed.
 pub(crate) fn set_pad(name: &str) -> bool {
     let Some(bits) = combo(name) else { return false };
     with(|i| {
@@ -152,7 +152,7 @@ fn next(offered: &[&str], own: Option<String>, now: &str, by: i32) -> String {
     all[(at + by).rem_euclid(all.len() as i32) as usize].clone()
 }
 
-/// The menu's row: the next key offered.
+/// Called by the row in the menu: selects the next or the previous key that is offered.
 pub(crate) fn step_key(by: i32) {
     let to = with(|i| next(&KEYS, i.own_key.clone(), &i.key, by));
     set_key(&to);
@@ -186,7 +186,7 @@ mod tests {
         assert_eq!(key_code("page_down"), Some(0x22));
         assert_eq!((key_code("k"), key_code("5"), key_code("Num 5"), key_code("num+")), (Some(0x4B), Some(0x35), Some(0x65), Some(0x6B)));
         assert_eq!((key_code("0xDC"), key_code("off")), (Some(0xDC), Some(0)));
-        for bad in ["", "F25", "F0", "Enter", "left", "banana", "0x01", "0xFFF", "ż"] {
+        for bad in ["", "F25", "F0", "Enter", "left", "unknown", "0x01", "0xFFF", "ż"] {
             assert_eq!(key_code(bad), None, "{bad}");
         }
         assert_eq!([0x42, 0x35, 0x65, 0x77, 0x87, 0x21, 0x0D, 0xDC, 0x10].map(key_name), ["B", "5", "Num 5", "F8", "F24", "Page Up", "Enter", "0xDC", "0x10"]);
@@ -202,7 +202,7 @@ mod tests {
         }
         assert!(KEYS.iter().all(|k| key_code(k).is_some()) && PADS.iter().all(|p| combo(p).is_some()));
         assert!(!PADS.contains(&"L3 + R3"));
-        // One of the file's own stays in the menu's round.
+        // A combination from the ini remains among the choices of the menu.
         assert_eq!(next(&PADS, Some("L2 + Up".into()), "off", 1), "L2 + Up");
         assert_eq!(next(&PADS, Some("L2 + Up".into()), "L2 + Up", 1), PADS[0]);
         assert_eq!(next(&PADS, None, PADS[0], -1), "off");

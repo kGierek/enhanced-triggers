@@ -1,42 +1,47 @@
-//! Whether the player's vehicle has a roof overhead: a convertible's folds down, a jeep or buggy has none,
-//! a boat or helicopter may have a cabin. Two sources verify each other: the title's vehicle data and its rays
-//! just above the player's head, which only detect vehicles, glass and objects. Bridges etc.: see cover.rs.
+//! Whether the player's vehicle has a roof overhead: a convertible's folds down, a jeep or buggy has none, a boat or
+//! helicopter may have a cabin. Two sources verify each other: the title's vehicle data, and rays cast by the title
+//! just above the player's head, which only detect vehicles, glass and objects. Bridges and similar cover: see
+//! cover.rs.
 
 use crate::ammo::PLAYER_PED_ID;
 use crate::ride::{Kind, VEHICLE_USING};
 use crate::vh::Api;
 
-/// DOES_VEHICLE_HAVE_ROOF (vehicle) -> bool; IS_VEHICLE_A_CONVERTIBLE (vehicle, one whose roof was taken off too) -> bool;
-/// GET_CONVERTIBLE_ROOF_STATE (vehicle) -> [`STATES`]. All three read in the title's code (build 1.0.2.1): it asks the same
-/// three for its own condition of NoRoof, HasRoof, RoofIsDown (2) and RoofIsUp (0).
+/// DOES_VEHICLE_HAVE_ROOF (vehicle) -> bool; IS_VEHICLE_A_CONVERTIBLE (vehicle, whether one without its roof counts
+/// too) -> bool; GET_CONVERTIBLE_ROOF_STATE (vehicle) -> index into [`STATES`]. Identified in the title's code (build
+/// 1.0.2.1), which uses the same three for its conditions NoRoof, HasRoof, RoofIsDown (2) and RoofIsUp (0).
 const HAS_ROOF: u64 = 0x1D78_6AA9_6BCE_2FAF;
 const FOLDS: u64 = 0x4393_C2F1_8484_220C;
 const STATE: u64 = 0xB0FD_0B99_6326_BA85;
 const STATES: [&str; 7] = ["up", "going down", "down", "going up", "moving", "stuck up", "stuck down"];
 /// IS_PED_SITTING_IN_ANY_VEHICLE (ped) -> bool: also true for a passenger, but not while entering or exiting.
 const SITS: u64 = 0x1246_0107_7D95_5A79;
-/// GET_PED_IN_VEHICLE_SEAT (vehicle, seat; -1 the driver's) -> ped.
+/// GET_PED_IN_VEHICLE_SEAT (vehicle, seat; -1: the driver's seat) -> ped.
 const IN_SEAT: u64 = 0x8F49_AC99_44BF_22DD;
-/// GET_PED_BONE_INDEX, GET_PED_BONE_COORDS (as in steps.rs), and the head's number, as in RDR2: so are the feet's.
+/// GET_PED_BONE_INDEX, GET_PED_BONE_COORDS (as in steps.rs); and the id of the head bone. The title uses the same bone
+/// ids as RDR2.
 const BONE_INDEX: u64 = 0x41A5_51CE_C0BD_72F7;
 const BONE_COORDS: u64 = 0xBF17_94B1_E83F_8039;
 const HEAD: u64 = 21030;
 
-/// What stops these rays: vehicles (2), things (16), glass (64). Nothing built: a bridge is no top.
+/// Collision types that stop the rays: vehicles (2), objects (16), glass (64). Buildings are excluded, as a bridge is
+/// not a roof of the vehicle.
 const STOPS: u32 = 2 | 16 | 64;
 /// Height of the ray origin above the head joint (m): about the crown, below the outer surface of any roof.
 /// `SITTING`: height above the player's centre, used if the joint is not known.
 const CROWN: f32 = 0.15;
 const SITTING: f32 = 0.75;
-/// So far up they look (m).
+/// Length of the rays (m).
 const HIGH: f32 = 2.0;
-/// Five places in a ring this wide (m): no straight bar of up to 10 cm is over more than two of them.
+/// Radius of the ring on which the rays start (m), and their number: a straight bar up to 10 cm wide covers at most two
+/// of them.
 const RING: f32 = 0.15;
 const PLACES: usize = 5;
-/// From so many covered places on it is a top; up to so many it is open (a roll bar, a frame). Between: as it was.
+/// Minimum number of covered positions that indicates a roof; and maximum number at which the vehicle counts as open (a
+/// roll bar, a frame). In between, the previous result is kept.
 const TOP: usize = 4;
 const BARS: usize = 2;
-/// Only what the rays say for so long counts (s).
+/// Time for which the result of the rays must be stable before it is used (s).
 const STEADY: f32 = 1.0;
 
 /// The seat occupied by the player.
@@ -49,7 +54,8 @@ pub(crate) struct Seat {
     pub drives: bool,
 }
 
-/// None: on foot. A passenger also counts as seated, regardless of what the title's trigger code reports.
+/// The player's seat. None: on foot. A passenger also counts as seated, regardless of what the title's trigger code
+/// reports.
 pub(crate) fn seat(api: &Api) -> Option<Seat> {
     let driving = crate::title::driving();
     let yes = |id: u64, cells: &[u64]| api.has(id) && api.ask(id, cells)[0] & 0xFF != 0;
@@ -73,16 +79,16 @@ pub(crate) fn seat(api: &Api) -> Option<Seat> {
     Some(Seat { me, vehicle, kind, drives })
 }
 
-/// What the title says of its roof.
+/// State of the roof as reported by the title.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Word {
-    /// None at all.
+    /// There is no roof.
     None,
     Up,
     Down,
 }
 
-/// The title's three answers: it has a roof, that folds, and how far that is (as [`STATES`]).
+/// Results of the three natives: the vehicle has a roof; the roof folds; its state (index into [`STATES`]).
 type Says = (bool, bool, u32);
 
 fn says(api: &Api, vehicle: [u64; 2]) -> Option<Says> {
@@ -95,7 +101,8 @@ fn says(api: &Api, vehicle: [u64; 2]) -> Option<Says> {
     (state < STATES.len() as u32).then_some((has, folds, state))
 }
 
-/// On its way it counts as what it was: open once it is all down, closed once it is up.
+/// While the roof is moving, its previous state is kept: it counts as open only when fully down, and as closed only
+/// when fully up.
 fn means((has, folds, state): Says, was: Option<Word>) -> Word {
     match state {
         2 | 6 if folds => Word::Down,
@@ -105,9 +112,10 @@ fn means((has, folds, state): Says, was: Option<Word>) -> Word {
     }
 }
 
-/// Whether precipitation reaches the player. `rays`: sky visible; `proven`: a roof was detected before, so a
-/// miss may mean no roof. The title's state is of no use for boats, planes or helicopters; in a car it counts,
-/// above all a reported roof: no snow in a closed car. Only a passenger may sit outside it (a pickup's bed).
+/// Whether precipitation reaches the player. `rays`: whether the rays reach the sky; `proven`: the rays have detected a
+/// roof before, so that a miss is reliable. The state reported by the title is of no use for boats, planes and
+/// helicopters. In a car it takes priority, in particular a reported roof: only a passenger may sit outside of it (the
+/// bed of a pickup).
 fn open(kind: Kind, word: Option<Word>, rays: Option<bool>, proven: bool, drives: bool) -> bool {
     let sky = proven && rays == Some(true);
     match (kind, word) {
@@ -118,14 +126,20 @@ fn open(kind: Kind, word: Option<Word>, rays: Option<bool>, proven: bool, drives
     }
 }
 
+/// Whether nothing is above the occupied seat, by the title's data alone and without delay (passing.rs).
+pub(crate) fn bare(api: &Api, seat: &Seat) -> bool {
+    open(seat.kind, says(api, seat.vehicle).map(|says| means(says, None)), None, false, seat.drives)
+}
+
 /// Results of the rays cast above the player's head.
 struct Rays {
-    /// Of each place: something there, seen from below, and from above.
+    /// For each position: whether a ray from below and a ray from above hit something.
     hits: [[bool; 2]; PLACES],
-    /// Which comes next, and how many have answered.
+    /// Index of the next ray, and number of rays with a result so far.
     next: usize,
     answers: usize,
-    /// They see the sky; None: not known yet. And what else they say by now, and for how long.
+    /// Whether the sky is visible (None: not known yet); and the current result, with the time for which it has been
+    /// stable (s).
     sky: Option<bool>,
     leans: (Option<bool>, f32),
 }
@@ -133,7 +147,8 @@ struct Rays {
 impl Rays {
     const NEW: Self = Self { hits: [[false; 2]; PLACES], next: 0, answers: 0, sky: None, leans: (None, 0.0) };
 
-    /// The next ray. One from below may begin inside of what it is to find and miss it, one from above does not: so both.
+    /// Casts the next ray. A ray from below can start inside the roof and miss it, a ray from above cannot, so both are
+    /// used.
     fn ask(&mut self, api: &Api, me: [u64; 2], from: [f32; 3]) {
         let (place, above) = (self.next / 2, self.next % 2 == 1);
         let (y, x) = (std::f32::consts::TAU * place as f32 / PLACES as f32).sin_cos();
@@ -169,18 +184,18 @@ impl Rays {
 }
 
 pub(crate) struct Top {
-    /// Which seat all of this is of.
+    /// The seat to which this state applies.
     seat: Option<Seat>,
     says: Option<Says>,
     word: Option<Word>,
     rays: Rays,
-    /// The rays have seen a top, in whatever vehicle.
+    /// The rays have detected a roof at least once, in any vehicle.
     proven: bool,
     open: bool,
     /// Whether the player's head joint is known, and its last known height above the player's centre.
     joint: bool,
     head: f32,
-    /// What the log was last told, and how often.
+    /// The state last written to the log, and the number of entries.
     told: Option<(Option<Word>, Option<bool>, bool)>,
     lines: u32,
 }
@@ -189,7 +204,7 @@ impl Top {
     pub(crate) const NEW: Self =
         Self { seat: None, says: None, word: None, rays: Rays::NEW, proven: false, open: false, joint: false, head: f32::NAN, told: None, lines: 0 };
 
-    /// On foot, or nothing falls: all is looked at again next time.
+    /// Resets the state, on foot or without precipitation.
     pub(crate) fn rest(&mut self) {
         if self.seat.is_some() {
             *self = Self { proven: self.proven, lines: self.lines, ..Self::NEW };
@@ -201,7 +216,7 @@ impl Top {
         self.open
     }
 
-    /// Some ten times a second: what the title says of it.
+    /// Updates the state reported by the title; called about ten times per second.
     pub(crate) fn look(&mut self, api: &Api, seat: Seat) {
         if self.seat != Some(seat) {
             self.rest();
@@ -225,7 +240,7 @@ impl Top {
         self.decide();
     }
 
-    /// Whether there is anything to find out at all: nothing has a top that is ridden astride.
+    /// Whether the vehicle can have a roof at all: motorcycles and bicycles cannot.
     pub(crate) fn unsure(seat: &Seat) -> bool {
         !matches!(seat.kind, Kind::Motorcycle | Kind::Bicycle)
     }
@@ -234,7 +249,7 @@ impl Top {
         self.open = self.seat.is_some_and(|s| open(s.kind, self.word, self.rays.sky, self.proven, s.drives));
     }
 
-    /// Where the rays begin.
+    /// Starting point of the rays.
     fn head(&mut self, api: &Api, me: [u64; 2], [x, y, z]: [f32; 3]) -> [f32; 3] {
         if self.joint {
             let [xy, high] = api.ask(BONE_COORDS, &[me[0], me[1], HEAD, 0, 0]);
@@ -247,7 +262,7 @@ impl Top {
         [x, y, z + SITTING]
     }
 
-    /// For the log: what each of the two says, and what comes of it.
+    /// For the log: the results of both sources, and the resulting state.
     pub(crate) fn tells(&self) -> String {
         let Some(seat) = self.seat.filter(Self::unsure) else { return String::new() };
         let seen = |i: usize| self.rays.hits.iter().filter(|h| h[i]).count();
@@ -263,13 +278,13 @@ impl Top {
             _ => "",
         };
         format!(
-            "top: rays {sky} ({} of {PLACES} covered, {} from below, {} from above{}), by the title {word}{agree}; {:?}, he {}, head {:.2} m up: {}",
+            "top: rays {sky} ({} of {PLACES} covered, {} from below, {} from above{}), by the title {word}{agree}; {:?}, the player {}, head {:.2} m up: {}",
             self.rays.covered(), seen(0), seen(1), if self.proven { "" } else { "; no top seen yet" }, seat.kind,
             if seat.drives { "drives" } else { "is a passenger" }, self.head, if self.open { "open" } else { "closed" },
         )
     }
 
-    /// The same, once for each change of any of it.
+    /// The same, but only if something has changed since the last entry.
     pub(crate) fn news(&mut self) -> Option<String> {
         self.seat.filter(Self::unsure)?;
         let now = Some((self.word, self.rays.sky, self.open));
@@ -289,10 +304,10 @@ pub(crate) mod tests {
 
     /// Values of the mock title: player seated in a vehicle, driving it, roof present, roof foldable, roof state.
     pub(crate) static SAYS: [AtomicU32; 5] = [const { AtomicU32::new(0) }; 5];
-    /// What there is over a made-up vehicle: from where to where (x and y), and how high (z).
+    /// An obstacle above the mock vehicle: its extent in x and y, and its height (z).
     pub(crate) type Thing = ([f32; 2], [f32; 2], f32);
     pub(crate) static OVER: Mutex<Vec<Thing>> = Mutex::new(Vec::new());
-    /// A ray from below misses it, as if it began in it.
+    /// Nonzero: rays from below miss the obstacles, as if they started inside them.
     static WITHIN: AtomicU32 = AtomicU32::new(0);
 
     pub(crate) fn title(id: u64, cells: &[u64]) -> Option<[u64; 2]> {
@@ -315,7 +330,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Where a ray that sees vehicles ends.
+    /// Height at which a ray that detects vehicles ends.
     pub(crate) fn ends(x: f32, y: f32, from: f32, to: f32) -> Option<f32> {
         if to > from && WITHIN.load(Relaxed) != 0 {
             return None;
@@ -351,11 +366,11 @@ pub(crate) mod tests {
     fn a_top_goes_down_and_up_again() {
         let api = api();
         let mut top = Top::NEW;
-        // Closed from the first look on, and still so once the rays have seen it.
+        // Closed from the first check on, and still closed once the rays have detected the roof.
         is([1, 1, 0], &[ROOF]);
         assert!(!runs(&mut top, &api, SEAT, 0.1) && !runs(&mut top, &api, SEAT, 3.0));
         assert_eq!((top.rays.sky, top.proven, top.rays.hits), (Some(false), true, [[true; 2]; 5]));
-        assert!(top.news().unwrap().starts_with("top: rays covered (5 of 5 covered, 5 from below, 5 from above), by the title a roof that folds, up; Other, he drives"));
+        assert!(top.news().unwrap().starts_with("top: rays covered (5 of 5 covered, 5 from below, 5 from above), by the title a roof that folds, up; Other, the player drives"));
         assert_eq!(top.news(), None, "once");
         // Roof folding down: the rays no longer detect it above the player, still closed. Fully down: open immediately.
         is([1, 1, 1], &[]);
@@ -364,12 +379,12 @@ pub(crate) mod tests {
         is([1, 1, 2], &[]);
         assert!(runs(&mut top, &api, SEAT, 0.1));
         assert!(top.news().unwrap().ends_with(": open"));
-        // On its way up: open until it is there.
+        // Roof closing: open until it is fully up.
         is([1, 1, 3], &[ROOF]);
         assert!(runs(&mut top, &api, SEAT, 3.0));
         is([1, 1, 0], &[ROOF]);
         assert!(!runs(&mut top, &api, SEAT, 0.1));
-        // Its collision may stay up: the title's word counts.
+        // The collision model of the roof may remain in place: the state reported by the title takes priority.
         is([1, 1, 2], &[ROOF]);
         assert!(runs(&mut top, &api, SEAT, 3.0));
         // The player enters while the roof is moving: closed until the state is known.
@@ -391,7 +406,7 @@ pub(crate) mod tests {
                 assert!(runs(&mut top, &api, SEAT, 3.0) && top.rays.sky == Some(true), "{at}: {:?}", top.rays.hits);
             }
         }
-        // No roof to the title, yet there is a canopy (a golf cart): the rays know better.
+        // The title reports no roof, but there is a canopy (a golf cart): the rays take priority.
         let mut top = Top::NEW;
         is([0, 0, 0], &[ROOF]);
         assert!(runs(&mut top, &api, SEAT, 0.5));
@@ -413,10 +428,10 @@ pub(crate) mod tests {
             let mut top = Top { proven, ..Top::NEW };
             is([1, 0, 0], &[]);
             assert!(!runs(&mut top, &api, SEAT, 5.0));
-            // A passenger in a pickup's bed; but not by rays that see no roof anywhere.
+            // A passenger in the bed of a pickup is in the open, but only if the rays have detected a roof before.
             assert_eq!(runs(&mut top, &api, Seat { drives: false, ..SEAT }, 5.0), proven);
         }
-        // Rays from below begin in it: those from above still find it.
+        // Rays from below start inside the roof: those from above still detect it.
         WITHIN.store(1, Relaxed);
         is([1, 0, 0], &[ROOF]);
         let mut top = Top::NEW;
@@ -435,12 +450,13 @@ pub(crate) mod tests {
             let seat = Seat { kind, ..SEAT };
             [runs(&mut top, &api, seat, 0.1), runs(&mut top, &api, seat, 3.0)]
         };
-        // A motorcycle asks for none; a boat is open but for its cabin, a helicopter closed until known better.
+        // A motorcycle needs no rays; a boat is open unless a cabin is detected; a helicopter is closed until the rays
+        // reach the sky, and stays closed if they have never detected a roof.
         assert_eq!([Kind::Motorcycle, Kind::Bicycle].map(|k| of(k, &[ROOF], true)), [[true; 2]; 2]);
         assert_eq!((of(Kind::Boat, &[], false), of(Kind::Boat, &[ROOF], false)), ([true; 2], [true, false]));
         assert_eq!((of(Kind::Helicopter, &[ROOF], true), of(Kind::Helicopter, &[], true), of(Kind::Helicopter, &[], false)), ([false; 2], [false, true], [false; 2]));
         assert_eq!(of(Kind::Plane, &[], true), [false, true]);
-        // The title cannot be asked: the rays alone.
+        // The natives are not available: the rays alone decide.
         assert!(!open(Kind::Other, None, Some(true), false, true) && open(Kind::Other, None, Some(true), true, true) && !open(Kind::Other, None, None, true, true));
         is([0; 3], &[]);
     }
@@ -465,7 +481,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_rays_begin_at_his_head() {
+    fn the_rays_begin_at_the_head() {
         static JOINT: Mutex<[f32; 3]> = Mutex::new([0.0; 3]);
         let api = crate::vh::fake::game(Box::new(|id, cells| match id {
             BONE_INDEX => Some([u64::from(cells == [7, 1, HEAD]), 0]),
