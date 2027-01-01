@@ -283,13 +283,15 @@ Copy the log **before starting the game again**: each start overwrites it.
 - **lagman** (kGierek): idea, design, testing, this mod
 - **VIctory-xmem** (PR #273): the PS5 trigger effects and their encoding, which this mod builds on
 - **VODKA** project: the game addresses this mod uses
-- **VIctory-xmem** (PR #273, k-qno1) and **VODKA** (pull request #3451: a-elkaim, swad231, scratchyone, RomanFama592): the idea of playing the game's own PS5 haptics on the controller
+- **mitschud** (VODKA pull request #3695): how to read the car's gear, and the timing of the gear-change effect in the trigger
 - **ViceHook** and **ViceMenu** (Ethan Aldrich): the plugin loader and the vehicle list
 - **YFTX04** ([YF04 fork](https://github.com/YFTX04/enhanced-triggers_zh-CN)): reading the engine's revolutions, for the rev limiter and the light bar; the K17 as an automatic pistol, and which weapons fire on and how fast; the ideas of an ABS pedal, of the brake's longer free travel, of the game's own gas trigger as a choice and of a buzz at each weapon's own pace
 - **Kerosene** (ACDevkit): the engine's component chain those revolutions are read from, how fast the wheels turn, and how the game keeps the criminal profile and the relationship
 - **VISE**: its notes on the game's vehicles and police, where the wheels and the stars of a reported crime were found
 - **Linux** (hid-playstation, Sony): where the fingers are in the DualSense's reports
-- **mitschud** (VODKA pull request #3695): reading the car's gear, and the timing of the gear-change click
+
+The haptic feedback is written from scratch, without code from other haptics mods. The idea of playing the game's own PS5 haptics on the
+controller came from **VIctory-xmem** (PR #273, k-qno1) and VODKA pull request #3451.
 
 Based on my trigger effects from VODKA pull request
 [#2443](https://github.com/skuza-oss/vodka/pull/2443), rebuilt as a ViceHook plugin.
