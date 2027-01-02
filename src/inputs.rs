@@ -6,8 +6,8 @@ use std::sync::Mutex;
 use crate::pad::*;
 
 /// Offered by the menu. A different one from the ini is kept in addition to these.
-const KEYS: [&str; 5] = ["F3", "F2", "End", "Page Down", "F12"];
-const PADS: [&str; 4] = ["R1 + Down", "L1 + Down", "L1 + Left", "off"];
+pub(crate) const KEYS: [&str; 5] = ["F3", "F2", "End", "Page Down", "F12"];
+pub(crate) const PADS: [&str; 4] = ["R1 + Down", "L1 + Down", "L1 + Left", "off"];
 
 const KEY_NAMES: &[(&str, u32)] = &[
     ("off", 0), ("Backspace", 0x08), ("Tab", 0x09), ("Enter", 0x0D), ("Pause", 0x13), ("Caps Lock", 0x14), ("Space", 0x20),

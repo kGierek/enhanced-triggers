@@ -1,1 +1,4 @@
 target/
+# Render traces written by the menu tests.
+/shot_*.txt
+/EnhancedTriggers.asi

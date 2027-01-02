@@ -1415,6 +1415,7 @@ pub(crate) fn set_order(of: usize, order: Order) {
 
 /// Resets everything to the state of a first start.
 pub(crate) fn reset() {
+    VISE_OVERLAY.store(false, Relaxed);
     (0..CHOICES.len()).for_each(|i| {
         to_default(i);
     });
@@ -3036,6 +3037,10 @@ pub(crate) fn answer(new: bool) {
 
 static FILE: OnceLock<PathBuf> = OnceLock::new();
 
+/// A local UI preference. Loading another player's effect profile must not
+/// re-enable shortcuts reserved by other VISE plugins.
+pub(crate) static VISE_OVERLAY: AtomicBool = AtomicBool::new(false);
+
 const HEAD: &str = "\
 ; Enhanced DualSense
 ; The menu writes this file. Change it here with the game closed.
@@ -3071,6 +3076,9 @@ fn in_the_ini(i: usize) -> bool {
 pub(crate) fn text() -> String {
     let mut out = HEAD.replace('\n', "\r\n");
     out.push_str(&format!("version = {}\r\n", env!("CARGO_PKG_VERSION")));
+    if VISE_OVERLAY.load(Relaxed) {
+        out.push_str("vise_overlay = on\r\n");
+    }
     out.push_str(&format!("menu_key = {}\r\nmenu_pad = {}\r\n\r\n", crate::inputs::key().0, crate::inputs::pad().0));
     for (i, c) in CHOICES.iter().enumerate().filter(|(i, _)| in_the_ini(*i)) {
         out.push_str(&format!("{} = {}\r\n", c.key, name_of(i, value(i))));
@@ -3137,7 +3145,7 @@ pub(crate) fn same(now: &str, profile: &str) -> bool {
         _ if OWN_KEYS.contains(&key) => OWN_KEYS.iter().zip(&own).find(|own| *own.0 == key).map(|own| own.1.as_str()),
         _ => CHOICES.iter().find(|c| c.key == key).map(|c| c.choices[usize::from(c.default)]),
     };
-    let apart = |key: &str| ["version", "unseen", "new_defaults"].contains(&key) || STAY.iter().any(|&i| CHOICES[i].key == key);
+    let apart = |key: &str| ["version", "unseen", "new_defaults", "vise_overlay"].contains(&key) || STAY.iter().any(|&i| CHOICES[i].key == key);
     lines(now).filter(|line| !apart(line.0)).all(|(key, val)| has.get(key).copied().or_else(|| default(key)) == Some(val))
 }
 
@@ -3156,6 +3164,10 @@ fn apply(text: &str, alone: bool) -> Wrote {
     // The unused places of an order keep their own number.
     let mut saved = ORDERS.map(|(places, _)| std::array::from_fn(|n| (n >= places.len()).then_some(n as u8)));
     for (key, val) in lines(text) {
+        if key == "vise_overlay" {
+            if !alone { VISE_OVERLAY.store(val == "on", Relaxed); }
+            continue;
+        }
         if key == "version" {
             wrote.version = crate::update::parse(val);
             continue;
