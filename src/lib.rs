@@ -447,7 +447,7 @@ fn start(api: &vh::Api) {
     api.notify(&format!(
         "{DISPLAY_NAME}{}   {}",
         if problem.is_some() { format!(": {}", lang::tr("NOT running")) } else { String::new() },
-        menu::opened_by(),
+        menu::startup_hint(),
     ));
     update::start();
     if problem.is_none() {

@@ -15,6 +15,12 @@ use crate::Problem;
 use crate::profiles::{self, Loaded, Profile};
 use crate::{device, inputs, pad, presets, settings as s};
 
+mod native;
+
+pub(crate) fn startup_hint() -> String {
+    if native::registered() { "Pause menu".into() } else { opened_by() }
+}
+
 /// Shown when enabling an option has disabled options that conflict with it, and when these are enabled again; followed
 /// by their names.
 const NOT_TOGETHER: &str = "These do not work together. Off now: {}";
@@ -701,6 +707,7 @@ impl Menu {
 
     fn act(&mut self, what: Do) {
         if what == Do::Toggle {
+            if !self.open && !native::overlay() { return }
             if self.open { self.close() } else { self.open() }
             return;
         }
@@ -1485,7 +1492,9 @@ pub(crate) fn frame(api: &Api) {
         settings::save();
         menu.dirty_at = None;
     }
-    pad::set(menu.open, inputs::pad().1);
+    let overlay = native::overlay() || menu.open;
+    let shortcut = if overlay { inputs::pad().1 } else { (0, 0) };
+    pad::set(menu.open, shortcut);
     let (pressed, held) = pad::poll(api);
     if menu.listen.is_some() {
         // While a swipe waits, the menu's own combination can be assigned like any other.
@@ -1498,7 +1507,7 @@ pub(crate) fn frame(api: &Api) {
     menu.mixes(crate::swipe::point);
     // SAFETY: only queries the state of a key.
     menu.held_key(Instant::now(), |key| unsafe { GetAsyncKeyState(key as i32) } < 0);
-    pad::set(menu.open, inputs::pad().1);
+    pad::set(menu.open, if overlay { inputs::pad().1 } else { (0, 0) });
     pad::keep_all(menu.listen.is_some());
     settings::pick(menu.picks());
     crate::tempo::poll(api, if menu.open { settings::menu_speed() } else { None });
@@ -1518,7 +1527,7 @@ pub(crate) fn frame(api: &Api) {
         if let Some((key, _)) = menu.shut {
             api.block_one(key as i32);
         }
-        menu.prepare(api);
+        if overlay { menu.prepare(api); }
     }
 }
 
