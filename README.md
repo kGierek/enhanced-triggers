@@ -9,9 +9,65 @@ Up to 0.3.0 this mod was called Enhanced Triggers. Its files keep that name (`En
 
 This is an unofficial mod. It is not affiliated with or endorsed by Sony or Rockstar Games. DualSense is a trademark of Sony Interactive Entertainment.
 
+## Native settings in VISE
+
+After loading a save, open **Pause → VISE Plugins → Enhanced DualSense**. If your pause menu lists plugins separately, choose **Enhanced DualSense** directly. Use **L1** and **R1** to switch tabs. Each row explains what it does on the right. Changes are saved to `EnhancedTriggers.ini` as you make them.
+
+![Haptics tab with the native strength slider and its description](screenshots/06-haptics.jpg)
+
+Use left and right on the 90 sliders to adjust values in their own units. For example, **Haptics → Strength** controls both grips together. **World → Steps: walking** changes just the strength of each footstep, from 0% to 300% in 5% steps.
+
+**General** has presets, overall strength and saved profiles. To load or delete a profile, press the same action twice within five seconds. Moving away cancels it. Reopen the page to see the file list after saving or deleting a profile.
+
+<details>
+<summary>Where to find the menu and the other seven tabs</summary>
+
+| Pause menu | Shared plugin list |
+| --- | --- |
+| ![VISE Plugins](screenshots/01-pause.jpg) | ![Enhanced DualSense](screenshots/02-vise-plugins.jpg) |
+
+| General | Triggers |
+| --- | --- |
+| ![Presets and profiles](screenshots/03-general.jpg) | ![Weapons and trigger effects](screenshots/04-triggers.jpg) |
+
+| Driving | World |
+| --- | --- |
+| ![Pedals and vehicles](screenshots/05-driving.jpg) | ![Steps and environmental effects](screenshots/07-world.jpg) |
+
+| Light bar | Signals |
+| --- | --- |
+| ![Colours and brightness](screenshots/08-light-bar.jpg) | ![Police, health and story effects](screenshots/09-signals.jpg) |
+
+![Controls tab with touchpad gestures and optional overlay settings](screenshots/10-controls.jpg)
+
+</details>
+
+### Help for the selected value
+
+For 37 settings the description follows the selected value. For example, **By weapon** changes R2 resistance to match the gun. **At the shot** also lets the trigger give way when the gun fires.
+
+| By weapon | Unchanged | At the shot |
+| --- | --- | --- |
+| ![By weapon](screenshots/11-by-weapon.jpg) | ![Unchanged](screenshots/12-unchanged.jpg) | ![At the shot](screenshots/13-at-the-shot.jpg) |
+
+VISE 1.2.2 and 1.3.0 can leave the old text on screen until you move away and back. The setting itself takes effect immediately. The screenshots use the [VISE refresh fix](https://github.com/letilav0/VISE/pull/819) so the description changes while the same row stays selected.
+
+<details>
+<summary>Compare the three recoil styles on the Haptics tab</summary>
+
+| A · Dry | B · Deep | C · Deepest |
+| --- | --- | --- |
+| ![A · Dry](screenshots/14-recoil-dry.jpg) | ![B · Deep](screenshots/15-recoil-deep.jpg) | ![C · Deepest](screenshots/16-recoil-deepest.jpg) |
+
+</details>
+
+The screenshots show the English plugin in a French game at 1920 × 1080 in SDR. VISE draws the shared plugin list when `pause_plugins_submenu` and its own overlay are enabled. The settings page uses the game's interface.
+
+The plugin's own overlay is off by default when the native page is available. Turn on **Controls → Enable overlay** for live trigger graphs, recording custom button combinations or the Berserk page. Standalone ViceHook and VISE versions without the required settings API keep the original overlay.
+
 ## Features
 
-The menu has four sections: **Triggers**, **Haptics**, **Light bar** and **Settings**. Nearly every effect can be switched off there. The presets and your profiles are at the top of Settings.
+The menu paths below refer to the original overlay. It has four sections: **Triggers**, **Haptics**, **Light bar** and **Settings**. Nearly every effect can be switched off there. The presets and your profiles are at the top of Settings.
 
 ### Presets and overall strength
 
@@ -114,7 +170,7 @@ On from the start. The first row of its page sets all of it: *on* (the effects b
 
 You choose the brightness, which effect comes first, and one of 26 colours, one of four that you mix yourself, or none, for nearly every effect. You mix one by its hue, saturation and brightness, or with a finger that slides over the touchpad. While you do, or select any other colour in the menu, the bar shows it live. However many effects come together, the bar does not flash more than three times a second. There is one exception, which you have to choose: with **Metal detector lamp** (Light bar > Flashlight, fire, water, weather) at *as its lamp* the bar follows that lamp, up to seven flashes a second near a find. Leave it at *no fast flashes* if you are sensitive to flashing light. Only the lights' colour is changed, never where DualSense PS5 or DualSense+ has the light bar.
 
-### Menu
+### Overlay menu
 
 - For keyboard and controller. **L1** and **R1**, or **Q** and **E**, go from one section to the next, and the line at the bottom shows the buttons of what you use: PlayStation, Xbox, Nintendo or the keyboard
 - A star marks what is new since your last version. An option that depends on another one is right below it and appears with it. If the other one is on another page, it is dimmed until that is on, and tells you which
@@ -139,7 +195,7 @@ The haptics play through the controller's own actuators. They need the USB cable
 **Haptic feedback** is at *launcher's* by default: then this mod plays none, and your launcher's haptics or those of another mod stay as they are. To use this mod's:
 
 1. **Set the vibration in the game's own menu to 0, and turn off the vibration and haptic feedback in your launcher.** Otherwise you feel everything twice. Leave your launcher's support for the DualSense itself on.
-2. Press **F3**, open the **Haptics** page and set **Haptic feedback** to *on*.
+2. Open **Haptics** in the [native settings](#native-settings-in-vise) or the overlay and enable haptic feedback.
 3. Look at **Feel**: it should be at *clear*. A new installation starts with that, an update keeps what you had. Most of the effects below are only there with *clear*.
 4. Choose a **Preset** (Settings > Presets), or set each strength yourself. A preset also sets **Feel** to *clear*.
 
@@ -221,14 +277,12 @@ You need one of these two, already working in your game: **ViceHook** (https://g
    - **ViceHook:** the folder that has `ViceHook.dll` in it, usually called `mods`.
 3. Connect your DualSense, by USB or Bluetooth.
 4. Start the game and load your save.
-5. Press **F3**, or hold **R1** and press **D-pad Down**. The mod's menu opens.
-6. Look at the bottom left of the menu: if your DualSense is named there, everything works.
+5. With VISE, open [Enhanced DualSense from Pause](#native-settings-in-vise). With standalone ViceHook or the optional overlay, press **F3** or hold **R1** and press **D-pad Down**. The overlay shows the connected controller at the bottom left.
 
 ### Good to know
 
 - Copy the file to **one** place only, never to both folders.
-- If F3 already does something else, open the menu with the controller, or change the key (see Settings).
-- The mod gVIro-Aim opens its menu with R1 + D-pad Down too. Choose another combination for this one: Settings > Menu on the pad.
+- The native page leaves F3 and R1 + D-pad Down free for other mods such as gVIro Aim. If you enable the overlay, you can change its shortcuts under **Controls**.
 - Your launcher's own DualSense trigger option can stay on or off. The mod replaces its effects.
 - An old ViceHook works too, but before 0.10.0 some effects are missing or only partly there: the click of a photo and of an opened safe, the metal detector, fishing, the tuning shop, and lights and radios that you switch. `EnhancedTriggers.log` says so.
 
@@ -251,20 +305,20 @@ After an update from 0.3.0 the menu asks once whether to use the new defaults. Y
 
 ## Settings
 
-The menu saves to `EnhancedTriggers.ini`, next to the mod. Its section Settings offers a few keys and pad
+The menu saves to `EnhancedTriggers.ini`, next to the mod. The overlay’s Settings section offers a few keys and pad
 combinations. For any other, close the game and edit `menu_key` and `menu_pad`; the names are listed at the top of the file, and so is what a swipe can be set to.
 
 The menu's pictures are kept in the folder `EnhancedTriggers` of Windows' temporary files (`%TEMP%`), a few MB at most.
 
-**Update check:** on start the mod asks GitHub once (one HTTPS request to api.github.com, with the mod's version in its User-Agent) whether a newer version is out, and if so shows a short notice in the game. Nothing is downloaded or installed. To turn it off: Settings > Check for updates, or `check_updates = off` in `EnhancedTriggers.ini`.
+**Update check:** on start the mod asks GitHub once (one HTTPS request to api.github.com, with the mod's version in its User-Agent) whether a newer version is out, and if so shows a short notice in the game. Nothing is downloaded or installed. Turn it off in **General** on the native page, in **Settings** on the overlay, or with `check_updates = off` in `EnhancedTriggers.ini`.
 
 ## If you feel nothing
 
-- The bottom left of the menu shows your controller and how it is connected. If it says that no DualSense was found, turn on your launcher's DualSense options, or unplug the controller and plug it in again.
+- The bottom left of the overlay shows your controller and how it is connected. If it says that no DualSense was found, turn on your launcher's DualSense options, or unplug the controller and plug it in again.
 - Close Steam Input, DS4Windows and DSX. They can hide the controller or set the triggers themselves.
 - If another mod or your launcher also drives the triggers, turn its adaptive triggers off. Its vibration and haptics can stay on only while this mod's Haptic feedback is at *launcher's*.
 - If you feel things twice, set the vibration in the game's menu to 0 and turn off the vibration and haptic feedback in your launcher.
-- Haptic feedback needs the USB cable, and the DualSense has to be among Windows' sound outputs with four channels. The menu's Haptics page tells you what is missing.
+- Haptic feedback needs the USB cable, and the DualSense has to be among Windows' sound outputs with four channels. The overlay's Haptics page tells you what is missing.
 - If only a few haptic effects are felt, set **Feel** to *clear* on the same page.
 - If the menu does not open either, look into `EnhancedTriggers.log` next to the mod. When there is no ViceHook that the mod can use, the log says so a minute after the start of the game. If there is no log, the mod has not been loaded.
 
